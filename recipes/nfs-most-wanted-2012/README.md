@@ -1,6 +1,6 @@
 # Need for Speed: Most Wanted (2012)
 
-**It installs, starts and drives.** On the Wine 8.16 engine with DXMT 0.81 the game reaches its title screen, plays its intro film and puts you in the opening drive, with a correct picture at about 60 frames a second in a 1280x720 window. It can't sign in to EA's servers, so there are no online features. Sound, full screen and higher resolutions have not been tested yet.
+**It installs, starts and drives.** On the Wine 8.16 engine with DXMT 0.81 the game reaches its title screen, plays its intro film and puts you in the opening drive, with a correct picture at about 60 frames a second in a 1280x720 window. It can't sign in to EA's servers, so there are no online features. Sound is right with the game's Reverberation setting off, which is how this recipe sets it. Full screen and higher resolutions have not been tested yet.
 
 Tested on 2026-12-21 on a Mac mini (Apple M6, 32 GB) running macOS 27.3, entirely inside `tools/sandbox/sandboxed-wine`.
 
@@ -17,7 +17,7 @@ recipes/nfs-most-wanted-2012/play.sh
 | Directory | Contents |
 |---|---|
 | `run/game` | The game, 5.6 GB in 2,153 files. Appears as `C:\Games\NFSMW` |
-| `run/prefix` | The Wine prefix. Safe to delete; `play.sh` makes a new one and the game stays |
+| `run/prefix` | The Wine prefix, with your settings and saves in it. If you delete it, `play.sh` makes a new one and the game stays, but your progress is gone |
 | `run/logs` | DXMT's log, `NFS13_d3d11.log` |
 | `logs` | What the scripts log: `install.log`, `unpack-*.log`, `prefix.log`, `wine.log` |
 | `installer`, `setup-files`, `tools` | The unzipped installer, the files taken out of `setup.exe`, and the unpack helper |
@@ -34,10 +34,15 @@ Keys: any key at the title screen, then **A** accelerates, **Z** brakes and reve
 | Wine virtual desktop, 1280x720 | The game asks for an exclusive full-screen mode. Inside a Wine desktop that request stays in the window. The Mac's display stayed at 1920x1080 at 120 Hz during a run |
 | `mscoree`, `mshtml` off | Stops this Wine from opening an "install Mono" dialog in a new prefix |
 | `winedbg.exe` off | A crash ends the game at once and leaves a short log |
+| `Reverb=0` in the game's settings | With Reverberation on, sounds repeat. A new prefix gets a settings file with only this in it, and the game adds the rest. An existing settings file is never changed: if yours has it on, turn Reverberation off in the game's audio settings |
 | Game kept outside the prefix | A prefix belongs to one Wine version. This way changing engine doesn't mean unpacking 5.6 GB again |
 | Logs and tools kept outside `run/` | The game can write anywhere in `run/`, and could swap a folder there for a link to your own files. The scripts write nothing there from outside the sandbox, except to create the game and log folders and the `C:\Games\NFSMW` link, after checking that none of them is a link to somewhere else |
 
 Nothing else was needed. The game ran without the redistributables the installer offers (Visual C++, DirectX, PhysX, .NET), without any registry entries, and without the network. It uses Wine's own `d3dcompiler_43`, `xinput1_3`, `dinput8` and `dsound`.
+
+### Settings and saves
+
+The game keeps both in the prefix, under `drive_c/users/<you>/Documents/Criterion Games/Need For Speed(TM) Most Wanted`: `config.NFS13Save` is a plain text file with its settings, and `Save/` holds your progress. **Copy that folder somewhere safe before you delete `run/prefix`.**
 
 ## What works
 
@@ -51,6 +56,8 @@ Nothing else was needed. The game ran without the redistributables the installer
 | On the real screen | The owner watched the window during that run and said the driving looked fine | |
 | Keyboard | Key presses sent with `keys.sh` (SendInput inside the prefix) work at the title screen and while driving | the frames above |
 | Game controller | The owner played with an Xbox Wireless Controller over Bluetooth and said it works. The game changed its button prompts to the controller's A and B. Nothing about it has been measured | `reports/pr5-v2/shot-t70000ms-p232-d3d11.png` |
+| Sound | The owner played with sound on. Sounds repeated until they turned Reverberation off, and that fixed it. A public report says the same about CrossOver. The game's settings file changed from `Reverb=1` to `Reverb=0`; `SpeakerSetup` also went from 0 to 2 in that session, and I don't know whether it matters | the owner's report |
+| Saving | The owner's progress was still there after a restart: one event complete | `reports/save-check-8.16/shot-t55000ms-p232-d3d11.png` |
 | Stability | One 10 minute 45 second run with no crash: 36,187 frames | `reports/race2/report.json` |
 
 Paths are under `$BMA_CACHE/games/nfs-most-wanted-2012`. The pictures are the game's back buffer, saved from inside its process by the test harness's `tools/game-test`.
@@ -101,10 +108,8 @@ On the Wine 11.23 engine DXMT can't draw in a window at all, so the game was onl
 
 ## Not tested yet
 
-- **Sound.** All the long runs had Wine's audio driver turned off, because they ran late at night on the owner's Mac. The game runs with no sound device. Whether its sound is right, and whether "Reverberation" must be turned off as a public report says, is unknown.
 - **A real keyboard and a mouse.** I only tried key presses made inside Wine. The owner used a controller.
 - **A race event.** The opening drive is free driving to a meeting point.
-- **Saving.** The game wrote `Documents/Criterion Games/Need For Speed(TM) Most Wanted/config.NFS13Save` in the prefix. Nobody has checked that progress survives a restart.
 - **1920x1080, the game's graphics settings, full screen** (`BMA_DESKTOP=off`).
 
 ## Open problems
@@ -121,4 +126,5 @@ On the Wine 11.23 engine DXMT can't draw in a window at all, so the game was onl
 | `play.sh` | Starts the game in the sandbox and stops Wine afterwards |
 | `keys.sh`, `sendkeys.c` | Press keys in the running game, for tests with nobody at the keyboard |
 | `unarc-helper.c` | Drives the installer's `unarc.dll` |
+| `default-settings.ini`, `default-settings.cmd` | The game's first settings, and the script that puts them in a new prefix from inside the sandbox |
 | `common.sh` | Paths and settings shared by the scripts |

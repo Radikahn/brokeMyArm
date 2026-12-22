@@ -72,4 +72,19 @@ ensure_prefix() {
     [ ! -e "$games/NFSMW" ] || { echo "$games/NFSMW should be a link to the game and isn't." >&2; exit 1; }
     ln -s ../../../game "$games/NFSMW"
   fi
+  default_settings
+}
+
+# Starts a new prefix with the game's reverberation off, because with it on sounds
+# repeat (see README.md). Settings that are already there are never touched. The
+# file is written from inside the sandbox, so a link there can't lead it elsewhere.
+default_settings() {
+  local settings="Documents/Criterion Games/Need For Speed(TM) Most Wanted/config.NFS13Save"
+  [ ! -e "$run/prefix/drive_c/users/$(id -un)/$settings" ] || return 0
+  mkdir -p "$tools"
+  cp "$recipe/default-settings.cmd" "$recipe/default-settings.ini" "$tools/"
+  "$sandbox" --engine "$engine" --run-dir "$run" --read "$tools" -- \
+    cmd /c "Z:$tools/default-settings.cmd" >"$logs/settings.log" 2>&1 ||
+    echo "could not write the game's first settings file, see $logs/settings.log" >&2
+  WINEPREFIX=$run/prefix "$engine/bin/wineserver" -w 2>/dev/null || true
 }

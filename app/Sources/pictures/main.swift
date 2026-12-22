@@ -284,11 +284,27 @@ func drawLaunchers(_ library: Samples) async throws {
     try await draw("14-readme", size: window, MainView(model: library.model))
 }
 
+/// A bottle's snapshots.
+@MainActor
+func drawSnapshots() async throws {
+    let samples = try Samples()
+    let ref = try await samples.addAll()[0]
+    samples.model.showSnapshots(of: ref.bottle)
+    guard let shown = samples.model.snapshotSheet else { return }
+    try await draw("15-snapshots-none", size: nil, SnapshotSheet(shown: shown, model: samples.model))
+    await samples.model.takeSnapshot(named: "Before the texture mod")
+    await samples.model.takeSnapshot(named: "")
+    await samples.model.goBack(to: shown.snapshots[1])
+    try await draw("15-snapshots", size: nil, SnapshotSheet(shown: shown, model: samples.model))
+}
+
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
 Task { @MainActor in
     do {
+        if ProcessInfo.processInfo.environment["ONLY"] == "snapshots" { try await drawSnapshots(); exit(0) }
         try await drawAll()
+        try await drawSnapshots()
         exit(0)
     } catch {
         print("failed: \(error)")

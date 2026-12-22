@@ -52,10 +52,14 @@ check_prefix_engine() {
   [ -f "$run/prefix/system.reg" ] && [ -f "$prefix_engine" ] || return 0
   if [ "$(cat "$prefix_engine")" != "$(basename "$engine")" ]; then
     echo "The prefix in $run was made by $(cat "$prefix_engine"), not $(basename "$engine")." >&2
+    # A new name each time. In a folder left from an earlier change, mv would put
+    # the prefix inside it, and cp would then bring back the older save.
+    local old
+    old=$home/prefix-old-$(date +%Y%m%d-%H%M%S)
     echo "Your settings and saves are in it, so don't delete it. Move it aside:" >&2
-    echo "  mv '$run/prefix' '$home/prefix-old'" >&2
+    echo "  mv '$run/prefix' '$old'" >&2
     echo "Run this again to make a new one, and close the game. Then copy your settings and saves over:" >&2
-    echo "  cp -Rp '$home/prefix-old/$saves' '$run/prefix/${saves%/*}/'" >&2
+    echo "  cp -Rp '$old/$saves' '$run/prefix/${saves%/*}/'" >&2
     exit 1
   fi
 }

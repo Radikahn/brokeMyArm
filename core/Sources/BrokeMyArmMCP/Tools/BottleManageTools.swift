@@ -27,7 +27,7 @@ extension Tool {
 
     private static let duplicateBottle = Tool(
         "duplicate_bottle", title: "Copy a bottle", .changes,
-        "Copies a bottle with everything in it, for example to try a change without risk. It has to be stopped.",
+        "Copies a bottle with everything in it, for example to try a change without risk. It has to be stopped. Snapshots aren't copied; to only be able to undo a change, take_snapshot.",
         parameters: [.bottle, .text("new_name", "The copy's name.").required]
     ) { call in
         let bottle = try call.bottle(), name = try call.required("new_name")
@@ -144,6 +144,8 @@ extension ToolCall {
             let games = status.library.games.map { PlainText.visible($0.name) }
             message += " \(status.recipe.name) is in it" + (games.isEmpty ? "." : ", with \(games.prefix(8).joined(separator: ", "))\(games.count > 8 ? " and \(games.count - 8) more games" : "").")
         }
+        let snapshots = (try? workspace.bottles.snapshots(of: bottle.id).count) ?? 0
+        if snapshots > 0 { message += " Its \(snapshots) snapshot\(snapshots == 1 ? "" : "s") go\(snapshots == 1 ? "es" : "") with it." }
         let folders = bottle.settings.folders
         if !folders.isEmpty {
             message += " These folders on your Mac, and the files in them, stay: \(folders.map { "\($0.letter): \(PlainText.visible($0.path))" }.joined(separator: ", "))."

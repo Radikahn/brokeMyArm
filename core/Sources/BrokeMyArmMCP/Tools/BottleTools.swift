@@ -7,7 +7,7 @@ extension Tool {
     private static let getBottle = Tool(
         "get_bottle", title: "Show a bottle", .reads,
         """
-        Everything about one bottle: its engine, sandbox, environment variables and DLL overrides, its folder on the Mac, the other folders it sees as drives with their free space, what runs in it, and its logs, newest first. \
+        Everything about one bottle: its engine, sandbox, environment variables and DLL overrides, its folder on the Mac, the other folders it sees as drives with their free space, what runs in it, its snapshots and its logs, newest first. \
         While something is being installed, what the installer left.
         """,
         parameters: [.bottle, .flag("size", "true to also measure how much disk space it takes, which can take a few seconds.")]
@@ -34,6 +34,7 @@ extension Tool {
         if settings.launcher != nil { launcher = .launcher(try await call.launcherStatus(bottle)) }
         return .fields([
             "launcher": launcher,
+            "snapshots": .array(try call.workspace.bottles.snapshots(of: bottle.id).prefix(30).map(JSON.snapshot)),
             "drives": .array(drives),
             "installer": settings.installation.map { .name($0.installer) }, "installed_programs": installed, "size_in_bytes": size,
             "id": .string(bottle.id.description), "name": .name(bottle.name), "now": running,

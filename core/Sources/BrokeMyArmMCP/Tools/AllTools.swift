@@ -10,6 +10,7 @@ extension Tool {
         app,
         folders,
         storage,
+        snapshots,
         logs,
         engines,
         jobs,

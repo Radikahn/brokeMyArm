@@ -405,7 +405,7 @@ extension BottleStore {
     }
 
     /// Writes everything on a folder's disk that's still in memory, there and in the disk's own.
-    private static func flush(_ path: String) throws {
+    static func flush(_ path: String) throws {
         let folder = Darwin.open(path, O_RDONLY | O_CLOEXEC)
         guard folder >= 0 else { throw CoreError.fileProblem(action: "open", path: path, reason: posixReason()) }
         defer { close(folder) }

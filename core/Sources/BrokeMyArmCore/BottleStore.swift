@@ -243,6 +243,7 @@ public struct BottleStore: Sendable {
             throw CoreError.bottleNotFound(name: id.description)
         }
         // Nobody else should ever see a move that is half done.
+        try finishGoingBack(handle)
         if (try? bottle(id))?.settings.leftovers.isEmpty == false { settleMoves(id) }
         return (handle, lock)
     }

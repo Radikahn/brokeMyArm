@@ -77,9 +77,9 @@ struct PlayTests {
             BottleSession(engine: "e", isSandboxed: true, started: .now, program: "x", processes: programs)
         }
         let launcher = StartedProgram(path: "/launcher", process: nil), tool = StartedProgram(path: "/tool", process: alive)
-        #expect(session([launcher]).isRunning("/launcher"))
-        #expect(!session([launcher, tool]).isRunning("/launcher") && session([launcher, tool]).isRunning("/tool"))
-        #expect(!session([]).isRunning("/launcher"))
+        #expect(session([launcher]).state(of: "/launcher") == .ended)
+        #expect(session([launcher, tool]).state(of: "/launcher") == .notStarted && session([launcher, tool]).state(of: "/tool") == .running)
+        #expect(session([]).state(of: "/launcher") == .notStarted)
     }
 
     // MARK: Changing the engine

@@ -40,6 +40,7 @@ public enum CoreError: Error, Equatable, Sendable {
     case invalidSetting(reason: String)
     case bottleSetupFailed(reason: String, logTail: String)
     case bottleWouldNotStop(name: String)
+    case programWouldNotQuit(name: String)
 
     // Launching
     case sandboxToolMissing
@@ -118,6 +119,8 @@ extension CoreError: LocalizedError, CustomStringConvertible {
             "The bottle couldn't be set up: \(reason)." + (logTail.isEmpty ? "" : "\n\nThe last messages were:\n\(logTail)")
         case .bottleWouldNotStop(let name):
             "\"\(name)\" is still running after being told to stop. Try again, or restart the Mac if it stays stuck."
+        case .programWouldNotQuit(let name):
+            "\(name) is still running after being told to quit. Stop its bottle instead."
         case .sandboxToolMissing:
             "The sandbox tool (tools/sandbox/sandboxed-wine) is missing, so nothing was started. Set BMA_SANDBOX_TOOL to its path."
         case .sandboxFolderTooBroad(let path):

@@ -11,14 +11,16 @@ public struct BottleSession: Hashable, Sendable, Codable {
     /// Every program started since the bottle was last stopped, including ended ones.
     var processes: [StartedProgram]
 
-    /// Whether a program we started is running. A launcher counts for as long as
-    /// anything runs in the bottle that we didn't start ourselves, because that's
-    /// probably its game.
+    enum ProgramState { case notStarted, running, ended }
+
+    /// What became of a program that we started. When it has ended, but something
+    /// else that we started still runs, there's no reason to think that anything in
+    /// the bottle belongs to it, so it counts as not started.
     /// - Parameter path: The program's real path on the Mac.
-    public func isRunning(_ path: String) -> Bool {
+    func state(of path: String) -> ProgramState {
         let mine = processes.filter { $0.path == path }
-        if mine.contains(where: \.isAlive) { return true }
-        return !mine.isEmpty && !processes.contains(where: \.isAlive)
+        if mine.contains(where: \.isAlive) { return .running }
+        return mine.isEmpty || processes.contains(where: \.isAlive) ? .notStarted : .ended
     }
 }
 

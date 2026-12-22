@@ -51,10 +51,13 @@ public protocol WineServerLocator: Sendable {
 public struct WineRuntime: Sendable {
     public var processes: any ProcessLauncher
     public var servers: any WineServerLocator
+    public var table: any BottleProcessTable
 
-    public init(processes: any ProcessLauncher = SystemProcessLauncher(), servers: any WineServerLocator = SystemWineServerLocator()) {
+    public init(processes: any ProcessLauncher = SystemProcessLauncher(), servers: any WineServerLocator = SystemWineServerLocator(),
+                table: any BottleProcessTable = SystemProcessTable()) {
         self.processes = processes
         self.servers = servers
+        self.table = table
     }
 }
 
@@ -167,18 +170,23 @@ struct ProcessIdentity: Codable, Hashable, Sendable {
     let pid: Int32
     let started: UInt64
 
-    init?(pid: Int32) {
-        guard let started = Self.startTime(pid) else { return nil }
+    /// - Parameter afterExec: Only accept a process that has started its program. Until
+    ///   then, a new process looks like a second copy of the one that made it.
+    init?(pid: Int32, afterExec: Bool = false) {
+        guard let info = Self.info(pid), !afterExec || info.pbi_flags & UInt32(PROC_FLAG_EXEC) != 0 else { return nil }
         self.pid = pid
-        self.started = started
+        started = Self.startTime(info)
     }
 
-    var isAlive: Bool { Self.startTime(pid) == started }
+    var isAlive: Bool { Self.info(pid).map(Self.startTime) == started }
+    var startDate: Date { Date(timeIntervalSince1970: Double(started) / 1_000_000) }
 
-    private static func startTime(_ pid: Int32) -> UInt64? {
+    private static func startTime(_ info: proc_bsdinfo) -> UInt64 { info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec }
+
+    private static func info(_ pid: Int32) -> proc_bsdinfo? {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size, info.pbi_status != UInt32(SZOMB) else { return nil }
-        return info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec
+        return info
     }
 }

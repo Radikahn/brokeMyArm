@@ -31,7 +31,7 @@ struct LaunchTests {
     }
 
     @Test func theDriverHearsHowToShowADesktop() async throws {
-        let bottle = try await store.create(name: "A", isSandboxed: false)
+        let bottle = try await store.create(name: "A", sandbox: .off)
         let program = try test.program()
         var game = Game(name: "My Game!", program: program)
         game.desktop = .standard

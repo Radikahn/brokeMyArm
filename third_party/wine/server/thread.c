@@ -232,10 +232,24 @@ void init_threading(void)
     }
 }
 
-static int get_mach_importance( int effective_priority )
+/* On Windows a priority only decides which thread goes first. A thread with the lowest one still
+ * runs at full speed when a core is free, and its waits end in time. macOS ties more to it: the
+ * classes for background work and maintenance also mean slow cores and late timers. Those are only
+ * right for a process that asks to be in the background as a whole. Need for Speed: Hot Pursuit
+ * Remastered, for example, mixes all of its sound in a thread with THREAD_PRIORITY_IDLE. */
+static int is_background_process( const struct process *process )
+{
+    return process->priority == PROCESS_PRIOCLASS_IDLE;
+}
+
+static int get_mach_importance( const struct thread *thread, int effective_priority )
 {
     int min = -31, max = 32, range = max - min;
-    return min + (effective_priority - 1) * range / 14;
+    int importance = min + (effective_priority - 1) * range / 14;
+
+    /* the default priority is 31, and 20 (BASEPRI_UTILITY) and less are for the slow cores */
+    if (importance < -10 && !is_background_process( thread->process )) return -10;
+    return importance;
 }
 
 static void apply_thread_priority( struct thread *thread )
@@ -254,7 +268,7 @@ static void apply_thread_priority( struct thread *thread )
     if (kr != KERN_SUCCESS) return;
     /* effective priority 15 is for time-critical threads, so not compute-bound */
     thread_extended_policy.timeshare = effective_priority > 14 ? 0 : 1;
-    thread_precedence_policy.importance = get_mach_importance( effective_priority );
+    thread_precedence_policy.importance = get_mach_importance( thread, effective_priority );
     /* adapted from the QoS table at xnu/osfmk/kern/thread_policy.c */
     switch (thread->base_priority)
     {
@@ -281,6 +295,11 @@ static void apply_thread_priority( struct thread *thread )
         throughput_qos = THROUGHPUT_QOS_TIER_UNSPECIFIED;
         latency_qos = LATENCY_QOS_TIER_UNSPECIFIED;
         break;
+    }
+    if (thread->base_priority < THREAD_PRIORITY_NORMAL && !is_background_process( thread->process ))
+    {
+        throughput_qos = THROUGHPUT_QOS_TIER_1;
+        latency_qos = LATENCY_QOS_TIER_1;
     }
     /* QOS_UNSPECIFIED is assigned the highest tier available, so it does not provide a limit */
     if (effective_priority >= LOW_REALTIME_PRIORITY || effective_priority > thread->priority)

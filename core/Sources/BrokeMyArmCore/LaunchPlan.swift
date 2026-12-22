@@ -11,7 +11,9 @@ public struct LaunchRequest: Sendable, Hashable {
     public var method: MethodChoice?
     /// Accept a method that probably won't work. See `MethodAssessment.canBeForced`.
     public var forceMethod: Bool
-    /// Run with no network and no access to personal files.
+    /// Run with no network and no access to personal files. False means the bottle's
+    /// setting decides: it can't turn the sandbox off. A sandboxed run makes the
+    /// bottle stay sandboxed.
     public var isSandboxed: Bool
 
     public init(program: String, arguments: [String] = [], workingDirectory: URL? = nil, method: MethodChoice? = nil,
@@ -60,8 +62,12 @@ public struct LaunchPlan: Sendable, Hashable {
         }
 
         var notes: [String] = []
-        if request.isSandboxed {
+        let isSandboxed = request.isSandboxed || bottle.settings.sandbox
+        if isSandboxed {
             guard let sandboxTool, FileManager.default.isExecutableFile(atPath: sandboxTool.path) else { throw CoreError.sandboxToolMissing }
+            notes.append(bottle.settings.sandbox
+                ? "This bottle always uses the sandbox."
+                : "From now on, this bottle always uses the sandbox, because the program could change its Windows files.")
             var arguments = ["--engine", engine.directory.path, "--run-dir", paths.data.path]
             var readable: [URL] = []
             for directory in [folder, working] where !Self.contains(paths.data, directory) && !readable.contains(directory) {
@@ -83,7 +89,7 @@ public struct LaunchPlan: Sendable, Hashable {
         }
         self.program = program
         self.engine = engine
-        self.isSandboxed = request.isSandboxed
+        self.isSandboxed = isSandboxed
         self.notes = notes
     }
 

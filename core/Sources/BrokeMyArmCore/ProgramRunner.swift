@@ -39,6 +39,8 @@ public struct ProgramRunner: Sendable {
             // sandboxed-wine writes this file from outside the sandbox. If an earlier
             // program left a link here, that would overwrite whatever it points to.
             try DirectoryHandle.open(bottle.paths.directory.path).open("data").removeFile("sandbox.sb")
+            // Before the program starts, so that no crash or failure can skip it.
+            if !bottle.settings.sandbox { try store.save(id) { $0.sandbox = true } }
         }
 
         let header = Self.logHeader(plan, bottle: bottle)

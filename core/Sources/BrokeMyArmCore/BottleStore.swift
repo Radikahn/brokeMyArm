@@ -134,6 +134,22 @@ public struct BottleStore: Sendable {
         }
     }
 
+    /// Turns the sandbox on or off for everything that runs in the bottle from now on.
+    ///
+    /// Turning it off trusts whatever ran there before, so ask the person first.
+    /// It's the only way to run a normal program in a bottle that has used the sandbox.
+    @concurrent
+    public func setSandboxed(_ id: Bottle.ID, _ isSandboxed: Bool) async throws -> Bottle {
+        let (_, lock) = try await lock(id)
+        defer { lock.release() }
+        if !isSandboxed {
+            // Wine's server stays for a few seconds after the last program ends.
+            _ = try await sessions.waitUntilStopped(paths(id), timeout: .seconds(6))
+            try requireStopped(id, name: bottle(id).name, action: "turn off the sandbox for")
+        }
+        return try save(id) { $0.sandbox = isSandboxed }
+    }
+
     /// Copies a bottle. On APFS the copy is instant and takes no space until
     /// something in it changes.
     @concurrent
@@ -237,6 +253,12 @@ public struct BottleStore: Sendable {
     private func update(_ id: Bottle.ID, _ change: (inout BottleSettings) -> Void) async throws -> Bottle {
         let (_, lock) = try await lock(id)
         defer { lock.release() }
+        return try save(id, change)
+    }
+
+    /// Rereads the settings, changes them and writes them. The caller holds the bottle's lock.
+    @discardableResult
+    func save(_ id: Bottle.ID, _ change: (inout BottleSettings) -> Void) throws -> Bottle {
         let current = try bottle(id)
         var settings = current.settings
         change(&settings)

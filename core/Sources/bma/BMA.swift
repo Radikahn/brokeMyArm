@@ -107,7 +107,7 @@ struct Inspect: AsyncParsableCommand {
 struct BottleCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "bottle", abstract: "Create and manage bottles, the separate Windows environments that programs run in.",
-        subcommands: [Create.self, List.self, Rename.self, Duplicate.self, Delete.self])
+        subcommands: [Create.self, List.self, Rename.self, Duplicate.self, Sandbox.self, Delete.self])
 
     struct Create: AsyncParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Create a bottle.")
@@ -140,12 +140,12 @@ struct BottleCommand: AsyncParsableCommand {
                 print("There are no bottles yet. Create one with: bma bottle create NAME")
             }
             if !listing.bottles.isEmpty {
-                printTable([["NAME", "STATE", "METHOD", "ENGINE", "FOLDER"]] + listing.bottles.map { bottle in
+                printTable([["NAME", "STATE", "SANDBOX", "METHOD", "ENGINE", "FOLDER"]] + listing.bottles.map { bottle in
                     let state = switch workspace.bottles.activity(bottle.id) {
                     case .stopped: "stopped"
                     case .running(let session): session?.isSandboxed == true ? "running (sandbox)" : "running"
                     }
-                    return [bottle.name, state, bottle.settings.graphicsMethod.text, bottle.settings.engine ?? "default", bottle.paths.directory.path]
+                    return [bottle.name, state, bottle.settings.sandbox ? "on" : "off", bottle.settings.graphicsMethod.text, bottle.settings.engine ?? "default", bottle.paths.directory.path]
                 })
             }
             for damaged in listing.damaged { printError("\nBottle \(damaged.id): \(damaged.error)") }
@@ -172,6 +172,27 @@ struct BottleCommand: AsyncParsableCommand {
             let bottle = try workspace.bottles.bottle(named: bottle)
             let copy = try await workspace.bottles.duplicate(bottle.id, as: name)
             print("Copied \"\(bottle.name)\" to \"\(copy.name)\" in \(copy.paths.directory.path)")
+        }
+    }
+
+    struct Sandbox: AsyncParsableCommand {
+        enum Setting: String, ExpressibleByArgument, CaseIterable { case on, off }
+
+        static let configuration = CommandConfiguration(
+            abstract: "Turn the sandbox on or off for everything in a bottle.",
+            discussion: """
+                A bottle stays sandboxed after its first run with --sandbox, because that program could have \
+                changed the bottle's Windows files. Only turn the sandbox off if you trust everything that has run in it.
+                """)
+        @Argument(help: "The bottle's name.") var bottle: String
+        @Argument(help: "on or off.") var setting: Setting
+
+        func run() async throws {
+            let bottle = try workspace.bottles.bottle(named: bottle)
+            _ = try await workspace.bottles.setSandboxed(bottle.id, setting == .on)
+            print(setting == .on
+                ? "Programs in \"\(bottle.name)\" now always run in the sandbox."
+                : "Programs in \"\(bottle.name)\" now run without the sandbox. They can reach your files and the network, and so can anything that earlier programs left in the bottle.")
         }
     }
 
@@ -212,7 +233,7 @@ struct Run: AsyncParsableCommand {
     @Argument(help: ArgumentHelp("The program, as a Mac path or a path in the bottle such as 'C:\\Game\\game.exe'.", valueName: "file.exe")) var program: String
     @Option(help: "The graphics method. Defaults to the bottle's setting.") var method: MethodChoice?
     @Flag(help: "Use the chosen method even if it probably won't work.") var force = false
-    @Flag(help: "Block the network and personal files. Use this for programs you don't trust.") var sandbox = false
+    @Flag(help: "Block the network and personal files, now and for every later run in this bottle. Use this for programs you don't trust.") var sandbox = false
     @Argument(parsing: .postTerminator, help: "Arguments for the program, after --.") var arguments: [String] = []
 
     func run() async throws {
@@ -228,6 +249,7 @@ struct Run: AsyncParsableCommand {
         let plan = running.plan
         printError("Running \(plan.program.name) with \(plan.method.name)\(plan.isSandboxed ? " in the sandbox" : ""). \(plan.methodReason)")
         for note in plan.notes { printError(note) }
+        if plan.isSandboxed { printError("To turn the sandbox off, see: bma help bottle sandbox") }
         printError("Log: \(running.log.url.path)\n")
 
         let signals = onInterrupt { Task { await running.terminate() } }

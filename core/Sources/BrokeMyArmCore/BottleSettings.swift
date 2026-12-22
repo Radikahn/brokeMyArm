@@ -12,6 +12,10 @@ public struct BottleSettings: Codable, Hashable, Sendable {
     /// The engine's directory name. Nil means the default engine.
     public var engine: String?
     public var graphicsMethod: MethodChoice
+    /// Every program in this bottle runs in the sandbox. The first sandboxed run
+    /// turns this on, because that program could have changed the bottle's Windows
+    /// files, which a normal run would load. See `BottleStore.setSandboxed`.
+    public internal(set) var sandbox = false
     /// Extra environment variables for programs.
     public var environment: [String: String]
     /// Overrides by DLL name without `.dll`. These win over the graphics method's.
@@ -34,7 +38,7 @@ public struct BottleSettings: Codable, Hashable, Sendable {
     public static let defaultWineDebug = "fixme-all"
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case version, name, created, engine, graphicsMethod, environment, dllOverrides, wineDebug
+        case version, name, created, engine, graphicsMethod, sandbox, environment, dllOverrides, wineDebug
     }
 
     public init(from decoder: Decoder) throws {
@@ -44,6 +48,7 @@ public struct BottleSettings: Codable, Hashable, Sendable {
         created = try c.decodeIfPresent(Date.self, forKey: .created) ?? .distantPast
         engine = try c.decodeIfPresent(String.self, forKey: .engine)
         graphicsMethod = try c.decodeIfPresent(MethodChoice.self, forKey: .graphicsMethod) ?? .automatic
+        sandbox = try c.decodeIfPresent(Bool.self, forKey: .sandbox) ?? false
         environment = try c.decodeIfPresent([String: String].self, forKey: .environment) ?? [:]
         dllOverrides = try c.decodeIfPresent([String: DLLOverride].self, forKey: .dllOverrides) ?? [:]
         wineDebug = try c.decodeIfPresent(String.self, forKey: .wineDebug) ?? Self.defaultWineDebug

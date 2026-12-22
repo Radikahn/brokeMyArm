@@ -77,6 +77,7 @@ Things to know when you build on it:
 - **Programs outlive the app.** After a restart, `ActivityMonitor` shows what is still running, but there is no `RunningProgram` for it. `ProgramRunner.logs` still has its log.
 - **Creating a bottle is slow**, about 13 seconds on an M6. Cancel the task to stop it. Nothing is left behind.
 - **Offer `forceMethod` only when `MethodAssessment.canBeForced` is true.**
+- **`LaunchRequest.isSandboxed` can turn the sandbox on, never off.** Check `RunningProgram.plan.isSandboxed` for what happened. `BottleStore.setSandboxed` is the off switch. Ask the person before calling it.
 - **Crashes show no window.** Wine's crash dialog is off, so it's up to the app to say that a program crashed. To get backtraces in the log, set `"winedbg.exe": "builtin"` in a bottle's `dllOverrides`.
 
 For tests and previews, make a `Workspace` with a `WineRuntime` of your own. `Tests/BrokeMyArmCoreTests/Support.swift` has one that needs no Wine.
@@ -104,6 +105,7 @@ The folder's name is an ID, so renaming a bottle moves nothing and a name can ne
   "name": "My game",
   "engine": "prebuilt-wine-11.23-dxmt-0.81",
   "graphicsMethod": "automatic",
+  "sandbox": false,
   "dllOverrides": { "d3d8": "native,builtin" },
   "environment": { "DXMT_LOG_LEVEL": "info" },
   "wineDebug": "fixme-all"
@@ -116,5 +118,5 @@ A mistake in the file is an error that names the problem, and so is a setting th
 
 - **Without the sandbox, a program can reach every file you can.** A new bottle has no links to your Documents, Desktop and so on, but Wine's `Z:` drive is the whole Mac.
 - **In the sandbox, a program can read its whole folder**, so `bma` refuses to run one that sits directly in your home folder, Downloads or a similar place. It can't write there, only inside the bottle.
-- **A bottle that has run something you don't trust stays suspect.** The program could have changed the bottle's Windows files, which a later run without the sandbox would then load.
+- **A bottle stays sandboxed after its first sandboxed run**, and so do copies of it. The program could have changed the bottle's Windows files, which a normal run would then load. If you trust everything that has run there, turn it off with `bma bottle sandbox NAME off`. No option of `bma run` does that.
 - **Sandboxed and normal programs never run in the same bottle at once.** Wine's server opens files for all of them, so the sandboxed one could get out through it.

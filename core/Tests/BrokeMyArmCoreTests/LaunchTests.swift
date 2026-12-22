@@ -147,12 +147,55 @@ struct LaunchTests {
         let program = try test.program()
         _ = try await runner.launch(LaunchRequest(program: program, isSandboxed: sandboxedFirst), in: bottle.id)
         _ = try await runner.launch(LaunchRequest(program: program, isSandboxed: sandboxedFirst), in: bottle.id)
+        // Editing the file is the only way to ask for a normal run while a sandboxed one is going.
+        func editSandbox(_ value: Bool) throws {
+            try Data(#"{"version": 1, "name": "A", "sandbox": \#(value)}"#.utf8).write(to: bottle.paths.settings)
+        }
+        try editSandbox(false)
         await #expect(throws: CoreError.bottleModeConflict(name: "A", runningSandboxed: sandboxedFirst)) {
             try await runner.launch(LaunchRequest(program: program, isSandboxed: !sandboxedFirst), in: bottle.id)
         }
         #expect(test.wine.state.withLock { $0.programs.count } == 2)
         _ = try await runner.stop(bottle.id)
         _ = try await runner.launch(LaunchRequest(program: program, isSandboxed: !sandboxedFirst), in: bottle.id)
+    }
+
+    @Test func sandboxedBottleStaysSandboxed() async throws {
+        let bottle = try await store.create(name: "A")
+        let program = try test.program()
+        func launchNormally(_ id: Bottle.ID) async throws -> Bool {
+            let running = try await runner.launch(LaunchRequest(program: program), in: id)
+            try await runner.stop(id)
+            return running.plan.isSandboxed
+        }
+        #expect(try await launchNormally(bottle.id) == false)
+        #expect(try store.bottle(bottle.id).settings.sandbox == false)
+
+        _ = try await runner.launch(LaunchRequest(program: program, isSandboxed: true), in: bottle.id)
+        #expect(try store.bottle(bottle.id).settings.sandbox)
+        await #expect(throws: CoreError.bottleRunning(name: "A", action: "turn off the sandbox for")) {
+            try await store.setSandboxed(bottle.id, false)
+        }
+        try await runner.stop(bottle.id)
+
+        #expect(try await launchNormally(bottle.id))
+        // Neither other changes nor a copy lose the setting.
+        _ = try await store.updateSettings(bottle.id) { $0.wineDebug = "-all" }
+        _ = try await store.rename(bottle.id, to: "B")
+        let copy = try await store.duplicate(bottle.id, as: "C")
+        #expect(try await launchNormally(bottle.id))
+        #expect(try await launchNormally(copy.id))
+
+        #expect(try await store.setSandboxed(bottle.id, false).settings.sandbox == false)
+        #expect(try await launchNormally(bottle.id) == false)
+        #expect(try store.bottle(copy.id).settings.sandbox)
+    }
+
+    @Test func refusedSandboxRunChangesNothing() async throws {
+        let bottle = try await store.create(name: "A")
+        let request = LaunchRequest(program: test.directory.path("missing.exe").path, isSandboxed: true)
+        await #expect(throws: CoreError.self) { try await runner.launch(request, in: bottle.id) }
+        #expect(try store.bottle(bottle.id) == bottle)
     }
 
     @Test func plantedSandboxProfileLinkIsRemoved() async throws {

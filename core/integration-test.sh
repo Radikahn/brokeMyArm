@@ -135,22 +135,25 @@ expect "32-bit program reaches files and network without the sandbox" 1 "read=1 
 expect "32-bit program is contained by --sandbox" 0 "read=0 list=0 write=0 connect=0" "$bma" run "First one" "$work/bin/sandbox-32.exe" --sandbox "${reach[@]}"
 expect "64-bit program is contained by --sandbox" 0 "read=0 list=0 write=0 connect=0" "$bma" run "First one" "$work/bin/sandbox-64.exe" --sandbox "${reach[@]}"
 expect "DirectX 11 in the sandbox" 0 "PASS shaders ran" "$bma" run "First one" "$work/bin/d3d11-64.exe" --sandbox ${dxmt[@]+"${dxmt[@]}"}
+expect "bottle stays sandboxed without --sandbox" 0 "read=0 list=0 write=0 connect=0" "$bma" run "First one" "$work/bin/sandbox-64.exe" "${reach[@]}"
 
-"$bma" run "First one" "$work/bin/sleep-64.exe" --sandbox > /dev/null 2>&1 &
+"$bma" run "First one" "$work/bin/sleep-64.exe" > /dev/null 2>&1 &
 sleeper=$!
 check "bottle shows as running" wait_for_state "First one" "running (sandbox)"
-expect "sandboxed and normal programs aren't mixed" 125 "already running in the sandbox" "$bma" run "First one" "$work/bin/sandbox-64.exe"
+expect "sandbox can't be turned off while programs run" 1 "still running" "$bma" bottle sandbox "First one" off
 expect "running bottle isn't duplicated" 1 "still running" "$bma" bottle duplicate "First one" "Copy"
 expect "running bottle isn't deleted" 1 "still running" "$bma" bottle delete "First one" --yes
 expect "stop" 0 "Stopped" "$bma" stop "First one"
 wait "$sleeper" && status=0 || status=$?
 check "bma run ends when the bottle is stopped (exit $status)" test "$status" -ne 0
 expect "stop again" 0 "wasn't running" "$bma" stop "First one"
+expect "turn the sandbox off" 0 "now run without the sandbox" "$bma" bottle sandbox "First one" off
+expect "sandbox is off" 1 "read=1 list=1 write=1 connect=1" "$bma" run "First one" "$work/bin/sandbox-64.exe" "${reach[@]}"
 
 "$bma" run "First one" "$work/bin/sleep-32.exe" > /dev/null 2>&1 &
 sleeper=$!
 check "32-bit program is running" wait_for_state "First one" "running"
-sleep 1
+expect "sandboxed and normal programs aren't mixed" 125 "already running without the sandbox" "$bma" run "First one" "$work/bin/sandbox-64.exe" --sandbox
 kill -TERM "$sleeper"
 wait "$sleeper" && status=0 || status=$?
 check "interrupting bma run ends the program (exit $status)" wait_for_state "First one" "stopped"

@@ -56,7 +56,7 @@ public struct ProgramRunner: Sendable {
             session = current
             session.program = plan.program.name
         } else {
-            session = BottleSession(engine: plan.engine.directory.path, sandbox: plan.sandbox, started: .now,
+            session = BottleSession(engine: plan.engine.directory.path, sandbox: plan.sandbox, folders: plan.sandboxFolders, started: .now,
                                     program: plan.program.name, processes: [])
         }
         try sessions.save(session, bottle.paths)
@@ -183,6 +183,9 @@ public struct ProgramRunner: Sendable {
             if session.sandbox != plan.sandbox { return .bottleModeConflict(name: bottle.name, running: session.sandbox) }
             if session.engine != plan.engine.directory.path {
                 return .bottleEngineConflict(name: bottle.name, runningEngine: URL(filePath: session.engine).lastPathComponent)
+            }
+            if let folder = session.firstOutOfReach(plan.neededFolders) {
+                return .folderOutOfReach(path: folder, bottle: bottle.name, isDrive: bottle.settings.folders.contains { FolderRules.contains($0.path, folder) })
             }
             return nil
         }

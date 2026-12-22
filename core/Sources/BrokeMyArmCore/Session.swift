@@ -7,6 +7,9 @@ public struct BottleSession: Hashable, Sendable, Codable {
     public let isSandboxed: Bool
     /// Nil in the record of an older version, which had no such choice.
     private let hasInternet: Bool?
+    /// Outside the bottle, what its programs can open in the sandbox. Nil without the
+    /// sandbox, and in the record of an older version.
+    let folders: [String]?
     public let started: Date
     /// The most recently started program.
     public var program: String
@@ -16,10 +19,11 @@ public struct BottleSession: Hashable, Sendable, Codable {
     /// How many programs were started from outside the bottle, by the app, `bma` or a tool.
     public var startedCount: Int { processes.count }
 
-    init(engine: String, sandbox: SandboxLevel, started: Date, program: String, processes: [StartedProgram]) {
+    init(engine: String, sandbox: SandboxLevel, folders: [String]? = nil, started: Date, program: String, processes: [StartedProgram]) {
         self.engine = engine
         isSandboxed = sandbox.isSandboxed
         hasInternet = sandbox == .withInternet
+        self.folders = folders
         self.started = started
         self.program = program
         self.processes = processes
@@ -27,6 +31,13 @@ public struct BottleSession: Hashable, Sendable, Codable {
 
     /// What Wine's server was started with, which counts for all that runs now.
     public var sandbox: SandboxLevel { SandboxLevel(isSandboxed: isSandboxed, hasInternet: hasInternet == true) }
+
+    /// The first of these folders that the programs that run now can't open. Wine's server
+    /// opens files for all of them, and it keeps the sandbox that it was started with.
+    func firstOutOfReach(_ needed: [String]) -> String? {
+        guard let folders else { return nil }
+        return needed.first { item in !folders.contains { FolderRules.contains($0, item) } }
+    }
 
     enum ProgramState { case notStarted, running, ended }
 

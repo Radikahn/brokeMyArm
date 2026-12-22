@@ -182,12 +182,19 @@ expect "bottle stays sandboxed without --sandbox" 0 "read=0 list=0 write=0 conne
 "$bma" run "First one" "$work/bin/sleep-64.exe" > /dev/null 2>&1 &
 sleeper=$!
 check "bottle shows as running" wait_for_state "First one" "running (sandbox)"
+# Wine's server opens files for all programs, in the sandbox of the first one.
+mkdir "$work/other tools"
+cp "$work/bin/sandbox-64.exe" "$work/other tools/tool.exe"
+expect "a second program from the same folder runs" 0 "read=0 list=0 write=0 connect=0" "$bma" run "First one" "$work/bin/sandbox-64.exe" "${reach[@]}"
+expect "one from another folder is refused with a reason" 125 "Stop the bottle first, or put the program in the bottle" "$bma" run "First one" "$work/other tools/tool.exe" "${reach[@]}"
 expect "sandbox can't be turned off while programs run" 1 "still running" "$bma" bottle sandbox "First one" off
 expect "running bottle isn't duplicated" 1 "still running" "$bma" bottle duplicate "First one" "Copy"
 expect "running bottle isn't deleted" 1 "still running" "$bma" bottle delete "First one" --yes
 expect "stop" 0 "Stopped" "$bma" stop "First one"
 wait "$sleeper" && status=0 || status=$?
 check "bma run ends when the bottle is stopped (exit $status)" test "$status" -ne 0
+expect "the other folder's program runs once the bottle is stopped" 0 "read=0 list=0 write=0 connect=0" "$bma" run "First one" "$work/other tools/tool.exe" "${reach[@]}"
+"$bma" stop "First one" > /dev/null
 expect "stop again" 0 "wasn't running" "$bma" stop "First one"
 expect "turn the sandbox off" 0 '"First one": No sandbox.' "$bma" bottle sandbox "First one" off
 expect "sandbox is off" 1 "read=1 list=1 write=1 connect=1" "$bma" run "First one" "$work/bin/sandbox-64.exe" "${reach[@]}"

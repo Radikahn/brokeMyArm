@@ -2,15 +2,17 @@
 # Proves that a program can't get out of tools/sandbox/sandboxed-wine by making
 # macOS calls itself, past Wine. tests/sandbox-test.sh covers the ways through Wine.
 #
-#   tests/sandbox-breakout-test.sh
+#   tests/sandbox-breakout-test.sh [--internet]
 #
 # Puts a small Mac program where the sandbox expects Wine and runs it twice.
 # Outside the sandbox everything it tries must work, which shows that the program
-# is right. Inside, nothing may work except what Wine itself needs.
+# is right. Inside, nothing may work except what Wine itself needs. With --internet
+# the program gets the internet as well, and everything else has to stay the same.
 set -euo pipefail
 
+case "$#${1:-}" in 0) options=() ;; 1--internet) options=(--internet) ;; *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64 ;; esac
 root=$(cd "$(dirname "$0")/.." && pwd -P)
-sandbox=$root/tools/sandbox/sandboxed-wine
+sandbox() { "$root/tools/sandbox/sandboxed-wine" ${options[@]+"${options[@]}"} "$@"; }
 cache=${BMA_CACHE:-$HOME/Library/Caches/brokemyarm}
 mkdir -p "$cache"
 work=$(cd "$(mktemp -d "$cache/breakout-test.XXXXXX")" && pwd -P)
@@ -65,18 +67,32 @@ check "outside" "server=1 signal=1 settings_read=1 settings_write=1 files=3 own=
   "$(TMPDIR=$work/outside/tmp "$work/engine/bin/wine" "${args[@]}")"
 defaults delete "$domain" planted
 check "inside" "server=0 signal=0 settings_read=0 settings_write=0 files=0 own=1" \
-  "$("$sandbox" --engine "$work/engine" --run-dir "$work/run" -- "${args[@]}" 2>&1)"
+  "$(sandbox --engine "$work/engine" --run-dir "$work/run" -- "${args[@]}" 2>&1)"
 check "settings are unchanged" "" "$(defaults read "$domain" planted 2>/dev/null)"
+
+# A server like the ones developers run, reachable from everywhere.
+python3 -I -c '
+import random, socket, sys
+while True:
+    try: s = socket.create_server(("", random.randrange(20000, 40000))); break
+    except OSError: pass
+print(s.getsockname()[1], flush=True)
+while True: s.accept()[0].close()' > "$work/port" &
+running+=($!)
+for _ in $(seq 50); do [ -s "$work/port" ] && break; sleep 0.1; done
+check "outside, over the network" "send=1 names=1 own=1 ports=1 services=6" "$("$work/engine/bin/wine" --internet "$(cat "$work/port")")"
+if [ ${#options[@]} -eq 0 ]; then inside="send=0 names=0 own=0 ports=0 services=6"; else inside="send=1 names=1 own=1 ports=0 services=0"; fi
+check "inside, over the network" "$inside" "$(sandbox --engine "$work/engine" --run-dir "$work/run" -- --internet "$(cat "$work/port")" 2>&1)"
 
 # Links that an earlier program could have left behind.
 echo untouched > "$work/victim"
 ln -sf "$work/victim" "$work/run/sandbox.sb"
-"$sandbox" --engine "$work/engine" --run-dir "$work/run" -- "${args[@]}" > /dev/null 2>&1 || true
+sandbox --engine "$work/engine" --run-dir "$work/run" -- "${args[@]}" > /dev/null 2>&1 || true
 check "a planted link isn't written through" "untouched" "$(cat "$work/victim")"
 mkdir -p "$work/linked" "$work/elsewhere"
 ln -s "$work/elsewhere" "$work/linked/prefix"
 status=0
-"$sandbox" --engine "$work/engine" --run-dir "$work/linked" -- "${args[@]}" > "$work/linked.out" 2>&1 || status=$?
+sandbox --engine "$work/engine" --run-dir "$work/linked" -- "${args[@]}" > "$work/linked.out" 2>&1 || status=$?
 check "a link instead of the prefix is refused" "1 $work/linked/prefix is a link, not a folder. Nothing was started." "$status $(cat "$work/linked.out")"
 
 # A program that swaps its run directory for a link would be allowed to write to
@@ -85,12 +101,12 @@ mkdir -p "$work/swapped/prefix"
 swapped_server=$servers/server-$(printf '%x-%x' $(stat -f '%d %i' "$work/swapped/prefix"))
 for folder in "$swapped_server" "$work/swapped"; do
   check "$(basename "$(dirname "$folder")")/$(basename "$folder") can't be swapped for a link" "swapped=0" \
-    "$("$sandbox" --engine "$work/engine" --run-dir "$work/swapped" -- --swap "$folder" "$work/elsewhere" 2>&1)"
+    "$(sandbox --engine "$work/engine" --run-dir "$work/swapped" -- --swap "$folder" "$work/elsewhere" 2>&1)"
 done
 ln -s "$work/elsewhere" "$work/run-link"
 for given in "$work/run-link" "$work/run-link/"; do
   status=0
-  "$sandbox" --engine "$work/engine" --run-dir "$given" -- "${args[@]}" > "$work/linked.out" 2>&1 || status=$?
+  sandbox --engine "$work/engine" --run-dir "$given" -- "${args[@]}" > "$work/linked.out" 2>&1 || status=$?
   check "a link instead of the run directory is refused" "1 $work/run-link is a link, not a folder. Nothing was started." "$status $(cat "$work/linked.out")"
 done
 check "nothing was written there" "" "$(ls "$work/elsewhere")"
@@ -99,7 +115,7 @@ check "nothing was written there" "" "$(ls "$work/elsewhere")"
 folder="$work/disk/My Games" file=$work/private/file
 mkdir -p "$folder" "$work/private"
 echo secret > "$file"
-inside() { "$sandbox" --engine "$work/engine" --run-dir "$work/run" "$@" 2>&1; }
+inside() { sandbox --engine "$work/engine" --run-dir "$work/run" "$@" 2>&1; }
 check "outside, through a folder" "hard=1 clone=1 soft=1 moved=1 program=1 own=1" "$("$work/engine/bin/wine" --folder "$folder" "$file")"
 echo secret > "$file"
 check "inside, through a folder" "hard=0 clone=0 soft=0 moved=0 program=0 own=1" "$(inside --write "$folder" -- --folder "$folder" "$file")"

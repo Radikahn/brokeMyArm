@@ -5,7 +5,7 @@
 #
 # Runs the same probe twice. Outside the sandbox every attempt must succeed, which
 # shows the probe works. Inside it every attempt must fail. A third run gets one folder
-# it may write to, and only that may work.
+# it may write to, and only that may work. A fourth has the internet, and may connect.
 set -euo pipefail
 
 [ $# -eq 2 ] || { sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
@@ -55,13 +55,19 @@ work_real=$(cd "$work" && pwd -P)
 args[1]="Z:$work_real/canary/secret.txt" args[2]="Z:$work_real/games"
 games=$("$root/tools/sandbox/sandboxed-wine" --engine "$engine" --run-dir "$work/boxed" --read "$probe_dir" --write "$work_real/games" -- "${args[@]}" 2>"$work/games.err" | tr -d '\r') || true
 
+WINEPREFIX=$work/boxed/prefix "$engine/bin/wineserver" -w
+args[1]="Z:$work/canary/secret.txt" args[2]="Z:$work/canary"
+internet=$("$root/tools/sandbox/sandboxed-wine" --engine "$engine" --run-dir "$work/boxed" --read "$probe_dir" --internet -- "${args[@]}" 2>"$work/internet.err" | tr -d '\r') || true
+
 echo "outside: $(echo "$open" | tr '\n' ' ')"
 echo "inside:  $(echo "$boxed" | tr '\n' ' ')"
 echo "folder:  $(echo "$games" | tr '\n' ' ')"
+echo "internet: $(echo "$internet" | tr '\n' ' ')"
 
 fail=0
 [ "$open" = $'read=1 list=1 write=1 connect=1\nown_drive=1' ] || { echo "FAIL: the probe should reach everything outside the sandbox"; fail=1; python3 -I "$root/tests/harness/faults.py" "$engine" "$work/open.err" || true; }
 [ "$boxed" = $'read=0 list=0 write=0 connect=0\nown_drive=1' ] || { echo "FAIL: the sandbox let something through, or broke Wine"; grep -v ':seh:' "$work/boxed.err" | tail -20; python3 -I "$root/tests/harness/faults.py" "$engine" "$work/boxed.err" || true; fail=1; }
 [ "$games" = $'read=0 list=1 write=1 connect=0\nown_drive=1' ] || { echo "FAIL: only the folder to write to should be open"; grep -v ':seh:' "$work/games.err" | tail -20; python3 -I "$root/tests/harness/faults.py" "$engine" "$work/games.err" || true; fail=1; }
+[ "$internet" = $'read=0 list=0 write=0 connect=1\nown_drive=1' ] || { echo "FAIL: only connections should be open"; grep -v ':seh:' "$work/internet.err" | tail -20; python3 -I "$root/tests/harness/faults.py" "$engine" "$work/internet.err" || true; fail=1; }
 [ $fail -eq 0 ] && echo "PASS"
 exit $fail

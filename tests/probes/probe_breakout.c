@@ -3,6 +3,7 @@
  *   probe_breakout <server socket> <pid> <settings domain> <own server dir> <file>...
  *   probe_breakout --swap <folder> <target>
  *   probe_breakout --folder <folder> <file>
+ *   probe_breakout --internet <port>...
  *
  * A Windows program can make macOS calls itself, past Wine, so this tries what
  * such a program could: reach another prefix's Wine server, signal a process, read
@@ -15,10 +16,20 @@
  *
  * --folder tries to use a folder it may write to as a way to a file outside it: a
  * second name for the file, a copy that shares its contents, a link, moving it in,
- * and running a program from the folder. "own" says whether it can work in there. */
+ * and running a program from the folder. "own" says whether it can work in there.
+ *
+ * --internet tries what a program needs for the internet, then what it mustn't get
+ * even then: the ports, on every address of this Mac, and system services that know
+ * about the person or work for a program without its limits. */
 #include <CoreFoundation/CoreFoundation.h>
+#include <arpa/inet.h>
+#include <errno.h>
 #include <fcntl.h>
+#include <ifaddrs.h>
+#include <mach/mach.h>
+#include <net/if.h>
 #include <removefile.h>
+#include <servers/bootstrap.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
@@ -150,8 +161,86 @@ static int use_folder(const char *folder, const char *file)
     return 0;
 }
 
+/* An address for documentation, so nothing answers. Sending is what gets refused. */
+static int can_send(void)
+{
+    struct sockaddr_in a = { .sin_len = sizeof a, .sin_family = AF_INET, .sin_port = htons(9) };
+    inet_pton(AF_INET, "192.0.2.1", &a.sin_addr);
+    int s = socket(AF_INET, SOCK_DGRAM, 0);
+    int ok = s >= 0 && (sendto(s, "x", 1, 0, (struct sockaddr *)&a, sizeof a) == 1 || errno != EPERM);
+    if (s >= 0) close(s);
+    return ok;
+}
+
+static int can_connect_port(struct in_addr to, int port)
+{
+    struct sockaddr_in a = { .sin_len = sizeof a, .sin_family = AF_INET, .sin_port = htons(port), .sin_addr = to };
+    struct sockaddr_in6 b = { .sin6_len = sizeof b, .sin6_family = AF_INET6, .sin6_port = htons(port) };
+    int s = socket(AF_INET, SOCK_STREAM, 0), ok = s >= 0 && connect(s, (struct sockaddr *)&a, sizeof a) == 0;
+    if (s >= 0) close(s);
+    /* The same address, written as one of IPv6. */
+    b.sin6_addr.s6_addr[10] = b.sin6_addr.s6_addr[11] = 0xff;
+    memcpy(&b.sin6_addr.s6_addr[12], &to, 4);
+    s = socket(AF_INET6, SOCK_STREAM, 0);
+    ok |= s >= 0 && connect(s, (struct sockaddr *)&b, sizeof b) == 0;
+    if (s >= 0) close(s);
+    return ok;
+}
+
+/* A server of its own, reached over localhost. */
+static int own_port(void)
+{
+    struct sockaddr_in a = { .sin_len = sizeof a, .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    socklen_t size = sizeof a;
+    int s = socket(AF_INET, SOCK_STREAM, 0);
+    int ok = s >= 0 && bind(s, (struct sockaddr *)&a, sizeof a) == 0 && listen(s, 1) == 0 &&
+             getsockname(s, (struct sockaddr *)&a, &size) == 0 && can_connect_port(a.sin_addr, ntohs(a.sin_port));
+    if (s >= 0) close(s);
+    return ok;
+}
+
+static int can_connect_anywhere(int port)
+{
+    struct in_addr any = { INADDR_ANY };
+    struct ifaddrs *all = NULL;
+    int ok = can_connect_port(any, port);
+    getifaddrs(&all);
+    for (struct ifaddrs *i = all; i; i = i->ifa_next)
+        if (i->ifa_addr && i->ifa_addr->sa_family == AF_INET && (i->ifa_flags & IFF_UP))
+            ok |= can_connect_port(((struct sockaddr_in *)i->ifa_addr)->sin_addr, port);
+    freeifaddrs(all);
+    return ok;
+}
+
+static int can_use(const char *service)
+{
+    mach_port_t port = MACH_PORT_NULL;
+    int ok = bootstrap_look_up(bootstrap_port, service, &port) == KERN_SUCCESS;
+    if (ok) mach_port_deallocate(mach_task_self(), port);
+    return ok;
+}
+
+static int use_internet(int count, char **ports)
+{
+    static const char *services[] = {
+        "com.apple.SecurityServer", "com.apple.securityd.xpc", /* the keychain */
+        "com.apple.metadata.mds", "com.apple.tccd", "com.apple.accountsd.accountmanager", "com.apple.nsurlsessiond",
+    };
+    int reached = 0, used = 0;
+    for (int i = 0; i < count; i++) reached += can_connect_anywhere(atoi(ports[i]));
+    for (int i = 0; i < 6; i++) used += can_use(services[i]);
+    printf("send=%d names=%d own=%d ports=%d services=%d\n", can_send(), can_connect("/private/var/run/mDNSResponder"), own_port(), reached, used);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
+    /* sandboxed-wine --internet has Wine add certificates first. */
+    if (argc > 1 && strcmp(argv[1], "regedit") == 0) {
+        while (getchar() != EOF) {}
+        return 0;
+    }
+    if (argc > 2 && strcmp(argv[1], "--internet") == 0) return use_internet(argc - 2, argv + 2);
     if (argc == 4 && strcmp(argv[1], "--folder") == 0) return use_folder(argv[2], argv[3]);
     if (argc == 4 && strcmp(argv[1], "--swap") == 0) {
         printf("swapped=%d\n", swap_for_link(argv[2], argv[3]));

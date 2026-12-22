@@ -163,7 +163,7 @@ public enum PlainText {
             return switch scalar.properties.generalCategory {
             case .control where scalar == "\n" && keepsLines: "\n"
             case .control, .lineSeparator, .paragraphSeparator: " "
-            case .format, .surrogate, .privateUse, .unassigned, _ where marks > markLimit: "<U+" + String(scalar.value, radix: 16, uppercase: true) + ">"
+            case _ where marks > markLimit, .format, .surrogate, .privateUse, .unassigned: "<U+" + String(scalar.value, radix: 16, uppercase: true) + ">"
             default: String(scalar)
             }
         }.joined()
@@ -185,7 +185,7 @@ public enum PlainText {
             switch scalar.properties.generalCategory {
             case .control where scalar == "\n" && keepsLines: result.append(scalar)
             case .control, .lineSeparator, .paragraphSeparator: result.append(" ")
-            case .format, .surrogate, .privateUse, .unassigned, _ where marks > markLimit: break
+            case _ where marks > markLimit, .format, .surrogate, .privateUse, .unassigned: break
             default: result.append(scalar)
             }
         }

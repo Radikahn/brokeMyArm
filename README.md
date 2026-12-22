@@ -2,14 +2,25 @@
 
 An open source macOS app for running Windows games and programs on Apple silicon, built on Wine, DXMT and other open source tools.
 
-**Status:** early. The [app](app/README.md) can run a game's installer or add a game that is already installed, and play it. You have to build it yourself; the app then installs the engine that runs Windows programs. The first game, Need for Speed: Most Wanted (2012), is playable, with an Xbox controller too. [Its recipe](recipes/nfs-most-wanted-2012/README.md) installs it.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/library-dark.png">
+  <img alt="The library, with four games, and two more that a launcher installed" src="docs/images/library.png">
+</picture>
 
-- [App](app/README.md): build it and what it can do
-- [Plan](docs/PLAN.md): how it works, decisions and stages
-- [Feasibility results](docs/feasibility.md): what has been proven on real hardware
-- [Working in this repo](AGENTS.md): rules and setup
+**Status:** early, and you have to build it yourself. The first game, Need for Speed: Most Wanted (2012), is playable with sound, saved games and an Xbox controller. [Its recipe](recipes/nfs-most-wanted-2012/README.md) installs it. Game launchers are built and tested with a pretend launcher of our own, but nobody has tried a real one yet.
 
-You need an Apple silicon Mac with macOS 27, Rosetta 2 and Xcode. First steps:
+## What it does
+
+- **Games.** Add one that is already installed, or run its installer. Each gets a separate Windows, called a bottle. Its programs can't use the internet or reach your files unless you allow it.
+- **Launchers.** Install Steam, the EA app, GOG Galaxy, the Epic Games Launcher, Ubisoft Connect or Battle.net, and keep their games in any folder or on any disk. Their games show in the library and start from there.
+- **Windows.** A game's window can have any size or fill the screen, and comes back where you left it.
+- **Logs.** See what runs and what it says, live or later, and filter, search and save it.
+- **Storage.** See what takes space, and move a game to another folder or disk.
+- **Assistants.** Claude and others can do all of this through the [MCP server](core/README.md#tools-for-assistants), and debug a game that doesn't start. The app asks you before anything risky.
+
+## First steps
+
+You need an Apple silicon Mac with macOS 27, Rosetta 2 and Xcode.
 
 ```sh
 app/build.sh                       # prints where the app is
@@ -17,3 +28,15 @@ open app/build/BrokeMyArm.app
 ```
 
 Press **Install Engine** in the window (a 308 MB download), then **Add Game…** and choose the folder of an installed game.
+
+That engine runs games that use DirectX 10 and 11. Launchers and windows of any size need our own build, which isn't published yet. [`engine/build.sh`](engine/README.md) makes it in about 15 minutes, and the app finds it by itself.
+
+## More
+
+- [App](app/README.md): everything it can do
+- [Launchers](docs/launchers.md): what we expect of each one, and what to do when it fails
+- [Command line and assistants](core/README.md): `bma` and the MCP server
+- [Engine](engine/README.md): Wine and DXMT from source, and what we changed
+- [Plan](docs/PLAN.md): how it works, decisions and stages
+- [Feasibility results](docs/feasibility.md): what has been proven on real hardware
+- [Working in this repo](AGENTS.md): rules and setup

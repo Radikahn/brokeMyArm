@@ -271,6 +271,12 @@ func drawLaunchers(_ library: Samples) async throws {
     try await draw("12-launcher-small-window", size: NSSize(width: 720, height: 460), MainView(model: library.model))
     library.model.selection = .library
     try await draw("12-launcher-library", size: window, MainView(model: library.model))
+
+    // For docs/images/library.png: the same, with nothing wrong.
+    for bottle in library.model.damaged { await library.model.deleteBottle(bottle.id) }
+    for entry in library.model.reports.keys { library.model.dismissReport(entry) }
+    await library.model.refresh()
+    try await draw("14-readme", size: window, MainView(model: library.model))
 }
 
 let app = NSApplication.shared

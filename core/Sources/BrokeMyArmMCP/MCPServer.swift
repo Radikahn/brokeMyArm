@@ -122,7 +122,7 @@ public actor MCPServer {
     }
 
     private static let capabilities: JSON = ["tools": [:]]
-    private static let info: JSON = ["name": "brokemyarm", "title": "BrokeMyArm", "version": "0.1"]
+    private static let info: JSON = ["name": "brokemyarm", "title": "BrokeMyArm", "version": "0.2"]
 
     static let instructions = """
         BrokeMyArm runs Windows games and programs on this Mac. Each game lives in a bottle, a separate Windows environment with its own engine (a build of Wine) and settings.

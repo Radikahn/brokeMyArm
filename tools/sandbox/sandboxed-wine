@@ -1,0 +1,82 @@
+#!/bin/bash
+# Runs a Windows program we don't trust. It gets no network, can't read your
+# files, and can only write inside its own run directory.
+#
+#   sandboxed-wine --engine DIR --run-dir DIR [--read DIR]... -- PROGRAM [ARGS...]
+#
+# --engine   Wine install to use (the directory that contains bin/wine)
+# --run-dir  Holds everything the program may write: Wine prefix, home, temp files
+# --read     Extra directory the program may read, such as an installer. Repeatable.
+#
+# Never open the same prefix with plain wine while a sandboxed program is running.
+# Wine's server opens files on behalf of its clients, so a server started outside
+# the sandbox would hand the program files the sandbox is meant to block.
+set -euo pipefail
+
+usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+realdir() { (cd "$1" && pwd -P); }
+quote() { printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')"; }
+
+engine='' run='' reads=()
+while [ $# -gt 0 ]; do
+  case $1 in
+    --engine)  [ $# -ge 2 ] || usage; engine=$2; shift 2 ;;
+    --run-dir) [ $# -ge 2 ] || usage; run=$2; shift 2 ;;
+    --read)    [ $# -ge 2 ] || usage; reads+=("$2"); shift 2 ;;
+    --) shift; break ;;
+    *) usage ;;
+  esac
+done
+[ -n "$engine" ] && [ -n "$run" ] && [ $# -gt 0 ] || usage
+
+mkdir -p "$run/prefix" "$run/home" "$run/tmp"
+# The sandbox matches real paths, so resolve symlinks such as /tmp first.
+engine=$(realdir "$engine")
+run=$(realdir "$run")
+server_dir=/private/tmp/.wine-$(id -u)
+
+readable=("$engine" "$run")
+for dir in ${reads[@]+"${reads[@]}"}; do readable+=("$(realdir "$dir")"); done
+
+profile=$run/sandbox.sb
+{
+  # The last matching rule wins, so each section denies first and then allows.
+  cat <<'EOF'
+(version 1)
+(allow default)
+
+(deny network*)
+(deny lsopen)
+(deny appleevent-send)
+(deny process-exec*)
+(deny file-read* (subpath "/Users") (subpath "/Volumes"))
+(deny file-write*)
+(allow file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/dtracehelper") (literal "/dev/tty"))
+EOF
+  echo "(allow process-exec* (subpath $(quote "$engine")))"
+  echo "(allow file-write* (subpath $(quote "$run")) (subpath $(quote "$server_dir")))"
+  # Wine talks to its own server over a local socket kept in this directory.
+  echo "(allow network-outbound network-inbound network-bind (subpath $(quote "$server_dir")))"
+  for dir in "${readable[@]}"; do
+    echo "(allow file-read* (subpath $(quote "$dir")))"
+    # Resolving a path needs metadata, but not contents, for each parent directory.
+    parent=$(dirname "$dir")
+    while [ "$parent" != / ]; do
+      echo "(allow file-read-metadata (literal $(quote "$parent")))"
+      parent=$(dirname "$parent")
+    done
+  done
+} > "$profile"
+
+# Start from an empty environment so tokens in ours never reach the program.
+keep=()
+while IFS= read -r name; do
+  case $name in
+    WINE*|DXMT_*|DXVK_*|MTL_*|MVK_*|LANG|LC_*) keep+=("$name=${!name}") ;;
+  esac
+done < <(compgen -e)
+
+exec env -i ${keep[@]+"${keep[@]}"} \
+  PATH=/usr/bin:/bin USER="$(id -un)" HOME="$run/home" TMPDIR="$run/tmp" \
+  WINEPREFIX="$run/prefix" DXMT_SHADER_CACHE_PATH="$run/tmp" \
+  /usr/bin/sandbox-exec -f "$profile" "$engine/bin/wine" "$@"

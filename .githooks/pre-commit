@@ -1,0 +1,20 @@
+#!/bin/bash
+# Keeps game files and very large binaries out of the repo.
+set -euo pipefail
+limit=$((50 * 1024 * 1024))
+staged=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR)
+[ -n "$staged" ] || exit 0
+
+if grep -q '^test-subjects/' <<< "$staged"; then
+  echo "pre-commit: files under test-subjects/ are games and must not be committed" >&2
+  exit 1
+fi
+
+# One batched call, because importing Wine stages thousands of files at once.
+big=$(sed 's/^/:/' <<< "$staged" | git cat-file --batch-check='%(objectsize) %(objectname)' |
+  awk -v limit="$limit" '$1 ~ /^[0-9]+$/ && $1 + 0 > limit { print $2 }')
+if [ -n "$big" ]; then
+  echo "pre-commit: these files are over 50 MB:" >&2
+  while read -r blob; do git ls-files -s | grep "$blob" | cut -f2 >&2; done <<< "$big"
+  exit 1
+fi

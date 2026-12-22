@@ -1,0 +1,10 @@
+#!/bin/bash
+# main only changes through reviewed pull requests. The one exception is the
+# first push, when the branch doesn't exist on the remote yet.
+while read -r _ _ remote_ref remote_sha; do
+  if [ "$remote_ref" = refs/heads/main ] && [ -n "${remote_sha//0/}" ]; then
+    echo "pre-push: don't push to main; open a pull request instead" >&2
+    exit 1
+  fi
+done
+exit 0

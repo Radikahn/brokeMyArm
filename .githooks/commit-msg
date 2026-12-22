@@ -1,0 +1,6 @@
+#!/bin/bash
+# Project rule: commits carry no co-author or AI attribution lines.
+if grep -qiE '^co-authored-by:|generated with .*claude|written by claude' "$1"; then
+  echo "commit-msg: remove the co-author or AI attribution line" >&2
+  exit 1
+fi

@@ -45,7 +45,7 @@ public struct Game: Identifiable, Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, program, folder, arguments, graphicsMethod, desktop, startsInFullScreen = "fullScreen", added, lastPlayed, madeFolder
+        case id, name, program, folder, arguments, graphicsMethod, desktop, startsInFullScreen = "fullScreen", added, lastPlayed, madeFolder, madeFolderDate, installedFolder
     }
 
     public init(from decoder: Decoder) throws {

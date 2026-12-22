@@ -148,7 +148,7 @@ struct LibraryTests {
         #expect(model.installation(id)?.settings.sandbox == true)
         app.endServers()
         app.program?.end(.exited(1))
-        await model.repeatInstaller(id, withoutSandbox: true)
+        await model.repeatInstaller(id, sandbox: .off)
         #expect(model.isInstalling(id) && model.installation(id)?.settings.sandbox == false && model.notice == nil)
         await model.cancelInstallation(id)
         #expect(model.installations.isEmpty && model.notice == nil)

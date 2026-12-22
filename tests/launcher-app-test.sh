@@ -3,14 +3,16 @@
 # games folder on another disk, list its games, play one, quit the game and then
 # the launcher. The launcher is our pretend one, tests/programs/moonbase.c.
 #
-#   tools/test-turn tests/launcher-app-test.sh ENGINE_DIR
+#   tools/test-turn tests/launcher-app-test.sh ENGINE_DIR [--internet]
+#
+# With --internet, all of it runs in the sandbox with internet.
 #
 # The engine has to be in $BMA_CACHE/engines and have browser switches. Opens small
 # windows, so take a turn for it. Needs the compiler that
 # tools/fetch-prebuilt-engine.sh installs. Nothing reaches the internet.
 set -euo pipefail
 
-[ $# -eq 1 ] || { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+case $#-${2:-} in 1-|2---internet) ;; *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64 ;; esac
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 engine=$(cd "$1" && pwd -P)
 cache=${BMA_CACHE:-$HOME/Library/Caches/brokemyarm}
@@ -21,7 +23,7 @@ work=$(mktemp -d "$cache/launcher-app-test.XXXXXX")
 volume=BMALauncherTest$$
 disk=/Volumes/$volume
 export BMA_BOTTLES=$work/bottles BMA_RECIPES=$work/recipes
-server= bottle=Moonbase
+server= bottle=Moonbase internet=${2:-}
 end() {
   "$bma" stop "$bottle" >/dev/null 2>&1 || true
   [ -z "$server" ] || { kill "$server" && wait "$server"; } 2>/dev/null || true
@@ -32,12 +34,12 @@ end() {
 trap end EXIT
 
 src=$root/tests/programs files=$work/files
-mkdir -p "$files/launcher/1" "$files/games/12/data" "$work/recipes/moonbase"
+mkdir -p "$work/download" "$files/launcher/1" "$files/games/12/data" "$work/recipes/moonbase"
 build() { "$cc/$1-w64-mingw32-clang" -O2 -mwindows -o "$2" "$src/moonbase.c" -lwinhttp -lbcrypt -ld3d11 -ldxgi -luuid -luser32 -ladvapi32; }
 build i686 "$files/launcher/1/moonbase.exe"
 cp "$files/launcher/1/moonbase.exe" "$files/launcher/1/moonservice.exe"
 build x86_64 "$files/launcher/1/moonweb.exe"
-cp "$files/launcher/1/moonbase.exe" "$work/MoonbaseSetup.exe"
+cp "$files/launcher/1/moonbase.exe" "$work/download/MoonbaseSetup.exe"
 echo 1 > "$files/launcher/latest"
 "$cc/i686-w64-mingw32-clang" -O2 -o "$files/games/12/orbit.exe" "$src/orbit.c" -ld3d11 -ldxgi -luuid -lgdi32 -luser32
 dd if=/dev/urandom of="$files/games/12/data/level.bin" bs=1m count=8 2>/dev/null
@@ -59,6 +61,7 @@ for _ in $(seq 50); do [ -f "$work/ports" ] && break; sleep 0.1; done
 [ -f "$work/ports" ] || { echo "the test server didn't start" >&2; exit 1; }
 url=http://127.0.0.1:$(awk '$1 == "http" { print $2 }' "$work/ports")
 
+# The variables are in the registry, because the sandbox drops those of ours.
 cat > "$work/recipes/moonbase/launcher.json" <<JSON
 {"version": 1, "id": "moonbase", "name": "Moonbase", "page": "https://moonbase.example/download",
  "installer": {"fileNames": ["MoonbaseSetup.exe"], "arguments": []},
@@ -66,7 +69,9 @@ cat > "$work/recipes/moonbase/launcher.json" <<JSON
  "arguments": [], "playArguments": ["-applaunch", "{id}"], "quitArguments": ["-shutdown"],
  "library": {"format": "steam", "folder": "C:\\\\Program Files (x86)\\\\Moonbase", "hidden": []},
  "browserArguments": {"moonweb.exe": "--in-process-gpu"}, "dllOverrides": {},
- "environment": {"MOONBASE_SERVER": "$url", "MOONBASE_SECONDS": "60"}, "registry": []}
+ "environment": {},
+ "registry": [{"key": "HKEY_CURRENT_USER\\\\Environment", "name": "MOONBASE_SERVER", "text": "$url"},
+              {"key": "HKEY_CURRENT_USER\\\\Environment", "name": "MOONBASE_SECONDS", "text": "60"}]}
 JSON
 
 hdiutil create -size 100m -fs APFS -volname "$volume" -quiet "$work/disk.dmg"
@@ -85,8 +90,12 @@ log() { cat "$BMA_BOTTLES"/*/data/prefix/drive_c/moonbase.log 2>/dev/null || tru
 logged() { for _ in $(seq $((${2:-30} * 5))); do log | grep -qF "$1" && return; sleep 0.2; done; return 1; }
 
 check "bma installs the launcher with its games folder" \
-  limit 90 "$bma" launcher install moonbase "$work/MoonbaseSetup.exe" --games-folder "$disk/Games" --engine "$(basename "$engine")"
+  limit 90 "$bma" launcher install moonbase "$work/download/MoonbaseSetup.exe" --games-folder "$disk/Games" --engine "$(basename "$engine")" $internet
 check "the launcher runs" wait_games "Moonbase: running"
+if [ -n "$internet" ]; then
+  contained() { "$bma" bottle list | grep -q "running (sandbox, internet)"; }
+  check "it runs in the sandbox with internet" contained
+fi
 check "its browser draws" logged "page drawn from its own process: ok"
 limit 30 "$bma" run "$bottle" "$moonbase" -- -library 'D:\Moonbase Library' >/dev/null 2>&1 || true
 check "it uses the games folder" logged 'library 1 is D:\Moonbase Library, with free space'
@@ -107,5 +116,5 @@ if grep -q '"cross-process-windows"' "$engine/engine.json"; then
   limit 30 "$bma" launcher quit "$bottle" || true
   check "and the launcher quits again" wait_games "Moonbase: not running"
 fi
-[ "$failed" = 0 ] || { echo "--- moonbase.log"; log; echo "--- games"; games; }
+[ "$failed" = 0 ] || { echo "--- moonbase.log"; log; echo "--- bma logs"; "$bma" logs "$bottle" 2>&1 | tail -40; echo "--- games"; games; }
 exit $failed

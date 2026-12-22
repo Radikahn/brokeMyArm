@@ -31,7 +31,10 @@ int main(int argc, char **argv)
         if (speed) while (i / (now() - start) > speed) Sleep(1);
     }
     elapsed = now() - start;
-    printf("printed %d lines in %.3f seconds, %.2f microseconds each, longest %.2f milliseconds\n",
-           lines, elapsed, elapsed / lines * 1e6, longest * 1000);
+    FILETIME created, exited, kernel, user;
+    GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
+    printf("printed %d lines in %.3f seconds, %.2f microseconds each, longest %.2f milliseconds, %.2f seconds of processor time\n",
+           lines, elapsed, elapsed / lines * 1e6, longest * 1000,
+           (kernel.dwLowDateTime + user.dwLowDateTime) / 1e7);
     return 0;
 }

@@ -18,7 +18,7 @@ public struct LogView: View {
         NavigationSplitView {
             List(selection: Binding { log.selection } set: { log.select($0) }) {
                 Section("Running now") {
-                    if log.running.isEmpty { Text("Nothing runs.").foregroundStyle(.secondary) }
+                    if log.running.isEmpty { Text("Nothing is running.").foregroundStyle(.secondary) }
                     ForEach(log.running) { entry in
                         HStack {
                             VStack(alignment: .leading) {
@@ -36,7 +36,10 @@ public struct LogView: View {
                     Section(bottle.name) {
                         ForEach(bottle.runs) { run in
                             HStack {
-                                Text(run.title).lineLimit(1)
+                                VStack(alignment: .leading) {
+                                    Text(run.time).lineLimit(1)
+                                    Text(run.program).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                                }
                                 if run.isLive { Spacer(); Image(systemName: "circle.fill").font(.system(size: 7)).foregroundStyle(.green).accessibilityLabel("Running") }
                             }
                             .tag(LogSelection.run(run.id))
@@ -46,10 +49,14 @@ public struct LogView: View {
             }
             .navigationSplitViewColumnWidth(min: 200, ideal: 250)
         } detail: {
-            VStack(spacing: 0) {
-                filters
-                Divider()
-                content
+            if log.runs.isEmpty {
+                ContentUnavailableView("No logs yet", systemImage: "doc.text", description: Text("They appear here after you play a game."))
+            } else {
+                VStack(spacing: 0) {
+                    filters
+                    Divider()
+                    content
+                }
             }
         }
         .frame(minWidth: 720, minHeight: 360)
@@ -92,13 +99,9 @@ public struct LogView: View {
         .padding(8)
     }
 
-    @ViewBuilder private var content: some View {
-        if log.runs.isEmpty {
-            ContentUnavailableView("No logs yet", systemImage: "doc.text", description: Text("They appear here after you play a game."))
-        } else {
-            LogText(model: log, lines: log.lines, generation: log.generation)
-                .overlay { if log.lines.isEmpty { Text("No lines to show").foregroundStyle(.secondary) } }
-        }
+    private var content: some View {
+        LogText(model: log, lines: log.lines, generation: log.generation)
+            .overlay { if log.lines.isEmpty { Text("No lines to show").foregroundStyle(.secondary) } }
     }
 
     private func save() {

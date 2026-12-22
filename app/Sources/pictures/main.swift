@@ -174,6 +174,21 @@ func drawAll() async throws {
         try await draw("11-logs", size: NSSize(width: 940, height: 560), LogView(log: samples.model.logWindow))
     }
 
+    let logs = samples.model.logWindow
+    if let folder = logs.runs.first?.log.url.deletingLastPathComponent() {
+        // A long name, in the list and in the lines.
+        let name = "SomeStudiosVeryLongGameName-Definitive_Edition-Win64-Shipping.exe"
+        let line = "2027-01-01 12:00:00.000 [\(name)] 0100:0104:err:module:import_dll Library SomeVeryLongLibraryName_x64.dll not found\n"
+        try Data(line.utf8).write(to: folder.appending(path: "2027-01-01 12.00.00.000 \(name).log"))
+        await logs.refresh()
+        if let run = logs.runs.first(where: { $0.program == name }) { logs.select(.run(run.id)) }
+        try await draw("11-logs-long-name", size: NSSize(width: 940, height: 560), LogView(log: logs))
+        logs.search = "nothing says this"
+        try await draw("11-logs-no-lines", size: NSSize(width: 940, height: 560), LogView(log: logs))
+    }
+    let noLogs = try TestWorkspace(engines: ["engine-1"])
+    try await draw("11-logs-empty", size: NSSize(width: 940, height: 560), LogView(log: LogModel(workspace: noLogs.workspace)))
+
     // A game launcher: the sheet that installs one, and its page.
     let launcher = try Samples()
     await launcher.model.reloadEngines()

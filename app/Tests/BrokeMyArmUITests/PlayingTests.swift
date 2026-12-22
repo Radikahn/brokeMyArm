@@ -134,7 +134,7 @@ struct PlayingTests {
         log.show(LogTarget(try #require(model.entry(ref))))
         #expect(!log.isReading, "Nothing is read while nobody can see it")
         log.setSeen(true)
-        try await eventually("the run") { log.selectedRun?.title.hasPrefix("Tiny_Orbit.exe") == true }
+        try await eventually("the run") { log.selectedRun?.program == "Tiny_Orbit.exe" }
         try app.end(.exited(0), in: ref, log: "hello from Wine\nerr: it went wrong\n")
         try await eventually("the text") { log.lines.contains { $0.text == "hello from Wine" } }
         log.severity = .error

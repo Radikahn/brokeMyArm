@@ -33,9 +33,15 @@ public struct LogRun: Identifiable, Hashable, Sendable {
     public let isLive: Bool
     public var id: URL { log.url }
 
-    public var title: String {
-        guard let program = log.programName else { return "Setting up Windows" }
-        return "\(program), \(log.created.formatted(date: .abbreviated, time: .standard))"
+    /// When it started, such as "Today at 4:06:12 AM".
+    public var time: String {
+        let format = DateFormatter()
+        format.dateStyle = .medium
+        format.timeStyle = .medium
+        format.doesRelativeDateFormatting = true
+        return format.string(from: log.created)
+    }
+    public var program: String { log.programName ?? "Setting up Windows"
     }
 }
 
@@ -87,6 +93,7 @@ public final class LogModel {
     @ObservationIgnored var isViewAtEnd = true
     @ObservationIgnored private var wantsEarlier = false
     @ObservationIgnored private var lastScan = ContinuousClock.now - .seconds(10)
+    @ObservationIgnored private var lastFollow = ContinuousClock.now - .seconds(10)
 
     public init(workspace: Workspace) { self.workspace = workspace }
 
@@ -171,7 +178,9 @@ public final class LogModel {
         } else if wantsEarlier {
             wantsEarlier = false
             await loadEarlier(run.log)
-        } else if isViewAtEnd {
+        } else if isViewAtEnd && ContinuousClock.now - lastFollow >= .milliseconds(500) {
+            // Twice a second is enough to read along, and keeps a busy log cheap.
+            lastFollow = .now
             await follow(run.log)
         }
     }
@@ -248,8 +257,10 @@ public final class LogModel {
         }
         guard wantedGeneration == generation, !Task.isCancelled else { return }
         if !atEnd {
+            // Too fast to read along anyway, so once a second will do.
+            lastFollow = .now + .milliseconds(500)
             generation += 1
-            needsLoad = true
+            await load(log)
             return
         }
         (end, isAtEnd) = (from, true)

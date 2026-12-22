@@ -20,6 +20,8 @@ public struct Game: Identifiable, Codable, Hashable, Sendable {
     /// The file number of `folder`, if BrokeMyArm made it. Removing the game may delete
     /// only such a folder.
     public internal(set) var madeFolder: UInt64?
+    /// When it was made. FAT disks give a new folder the number of one that was deleted.
+    var madeFolderDate: Date?
     /// Where an installer put the game, as a Windows path. The registry says so too, so
     /// this place has to keep leading to the game when it's moved.
     public internal(set) var installedFolder: String?
@@ -49,7 +51,23 @@ public struct Game: Identifiable, Codable, Hashable, Sendable {
         added = try c.decodeIfPresent(Date.self, forKey: .added) ?? .distantPast
         lastPlayed = try c.decodeIfPresent(Date.self, forKey: .lastPlayed)
         madeFolder = try c.decodeIfPresent(UInt64.self, forKey: .madeFolder)
+        madeFolderDate = try c.decodeIfPresent(Date.self, forKey: .madeFolderDate)
         installedFolder = try c.decodeIfPresent(String.self, forKey: .installedFolder)
+    }
+
+    /// Notes that BrokeMyArm made the game's folder.
+    mutating func made(_ path: String) {
+        var info = stat()
+        guard lstat(path, &info) == 0 else { return (madeFolder, madeFolderDate) = (nil, nil) }
+        madeFolder = UInt64(info.st_ino)
+        madeFolderDate = Date(timeIntervalSince1970: TimeInterval(info.st_birthtimespec.tv_sec))
+    }
+
+    func isMade(_ info: stat) -> Bool {
+        guard info.st_mode & S_IFMT == S_IFDIR, UInt64(info.st_ino) == madeFolder else { return false }
+        guard let madeFolderDate else { return true }
+        // Those disks also keep local time, so in summer it's an hour off.
+        return (info.st_birthtimespec.tv_sec - Int(madeFolderDate.timeIntervalSince1970)) % 3600 == 0
     }
 
     /// The file name of the program, such as `game.exe`.

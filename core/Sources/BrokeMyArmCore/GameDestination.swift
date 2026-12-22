@@ -69,7 +69,7 @@ extension BottleStore {
     /// The folder we made for a game, if it's still that folder and only this game uses it.
     /// - Parameter others: Games of this bottle that go with it.
     func ownedFolder(_ game: Game, _ bottle: Bottle, movingWith others: Set<Game.ID> = []) throws -> (parent: DirectoryHandle, name: String)? {
-        guard let made = game.madeFolder, let windows = game.folder, let url = bottle.macURL(windowsPath: windows) else { return nil }
+        guard game.madeFolder != nil, let windows = game.folder, let url = bottle.macURL(windowsPath: windows) else { return nil }
         let drive = windows.prefix(1).uppercased()
         let root = drive == "C" ? bottle.paths.driveC : bottle.settings.folders.first { $0.letter == drive }?.url
         guard let root, FolderRules.contains(root.path, url.path) else { return nil }
@@ -82,7 +82,7 @@ extension BottleStore {
             parent = next
         }
         // Another folder with the same name, for example after the drive was moved, isn't ours.
-        guard let info = parent.info(name), info.st_mode & S_IFMT == S_IFDIR, UInt64(info.st_ino) == made else { return nil }
+        guard let info = parent.info(name), game.isMade(info) else { return nil }
         return try isUsed(url.path, except: bottle.id, games: others.union([game.id])) ? nil : (parent, name)
     }
 

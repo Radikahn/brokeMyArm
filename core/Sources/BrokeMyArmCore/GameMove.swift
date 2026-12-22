@@ -354,13 +354,13 @@ extension BottleStore {
         let windows = plan.drive?.windowsPath(of: folder) ?? bottle.windowsPath(URL(filePath: folder))
         let old = Leftover(parent: source.path, temporary: ".bma-\(UUID().uuidString)", name: plan.from.lastPathComponent, number: Self.fileNumber(plan.from.path),
                            contents: plan.contents.fingerprint)
-        let made = Self.fileNumber(folder), deletesOld = plan.way != .rename && plan.deletesOriginal
+        let deletesOld = plan.way != .rename && plan.deletesOriginal
         try saveDurably(id) { settings in
             for index in settings.games.indices where Self.isInside(settings.games[index].program, plan.windows) {
                 settings.games[index].program = Self.moved(settings.games[index].program, from: plan.windows, to: windows)
                 settings.games[index].arguments = settings.games[index].arguments.map { Self.moved($0, from: plan.windows, to: windows) }
                 settings.games[index].folder = windows
-                settings.games[index].madeFolder = made
+                settings.games[index].made(folder)
                 settings.games[index].installedFolder = plan.installedFolder
             }
             settings.environment = settings.environment.mapValues { Self.moved($0, from: plan.windows, to: windows) }

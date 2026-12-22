@@ -423,6 +423,7 @@ Changing a setting keeps every other byte of the file. It only works while the b
   Only `key` and `folder` are needed. `folder` and `name` are values of a game's key. Without `id`, the ID is the name of the key. A key with the value `partOf` is an extra and isn't listed. If the game's folder has the file in `state`, the game is installed once that file starts with the byte `installed`. Wine writes the registry to disk about half a minute after a change, so a new game shows up that much later.
 - `browserArguments` are switches for the launcher's built-in browser, by the name of its program. They need an engine that adds them.
 - `registry` values have a `text` or a `number`.
+- `moveHelp` is one sentence that says where the launcher moves an installed game to another folder. Without it, people are told to look in its settings.
 - After a change to a recipe, the next start of the launcher sets up the bottle again, so you can try something else without installing the launcher again.
 
 ```swift

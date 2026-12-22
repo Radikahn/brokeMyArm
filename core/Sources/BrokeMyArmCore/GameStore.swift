@@ -116,17 +116,15 @@ extension BottleStore {
         let engine = try engines.engine(new.engine)
         var settings = BottleSettings(name: try freeBottleName(for: new.name), engine: engine.id, games: [game])
         settings.sandboxLevel = new.sandbox
-        var made: UInt64?
         let bottle = try await create(settings, engine: engine, progress: progress) { paths in
             // Nothing but Wine's own setup has run in here yet, so there are no links to fear.
             let games = paths.driveC.appending(path: Self.gamesFolder)
             try FileManager.default.createDirectory(at: games, withIntermediateDirectories: false)
             try copy(new, into: games.path, folderName: folderName, isClone: estimate.isClone, progress: progress)
-            game.madeFolder = Self.fileNumber(games.path + "/" + folderName)
-            made = game.madeFolder
+            game.made(games.path + "/" + folderName)
         }
         // The bottle was saved before the folder's number was known.
-        if let made { try await updateGame(game.id, in: bottle.id) { $0.madeFolder = made } }
+        try await updateGame(game.id, in: bottle.id) { [game] in ($0.madeFolder, $0.madeFolderDate) = (game.madeFolder, game.madeFolderDate) }
         return GameRef(bottle: bottle.id, game: game.id)
     }
 
@@ -148,7 +146,7 @@ extension BottleStore {
         var game = Self.game(new, folderName: name)
         do {
             try copy(new, into: games.path, folderName: name, isClone: false, progress: progress)
-            game.madeFolder = Self.fileNumber(games.path + "/" + name)
+            game.made(games.path + "/" + name)
             progress(.finishing)
             try save(id) { $0.games.append(game) }
         } catch {
@@ -207,7 +205,7 @@ extension BottleStore {
             let program = new.program.isEmpty ? new.source.lastPathComponent : new.program.replacing("/", with: "\\")
             var game = Game(name: new.name, program: windows + (windows.hasSuffix("\\") ? "" : "\\") + program,
                             folder: windows.hasSuffix("\\") ? nil : windows, arguments: new.arguments, graphicsMethod: new.method, desktop: new.desktop)
-            if made != nil { game.madeFolder = Self.fileNumber(folderURL.path) }
+            if made != nil { game.made(folderURL.path) }
             progress(.finishing)
             settings.folders = folders
             let ref: GameRef

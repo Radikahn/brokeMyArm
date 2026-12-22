@@ -65,6 +65,7 @@ enum FileCopy {
         }
         try withoutActuallyEscaping(progress) { progress in
             let tracker = Tracker(total: total, report: progress)
+            tracker.skipsHiddenParts = [source, (destination as NSString).deletingLastPathComponent].contains(where: keepsPartsInHiddenFiles)
             guard let state = copyfile_state_alloc() else { throw CoreError.fileProblem(action: "copy", path: source, reason: posixReason()) }
             defer { copyfile_state_free(state) }
             let callback: copyfile_callback_t = { what, stage, state, path, _, context in
@@ -90,6 +91,7 @@ enum FileCopy {
         var finished: Int64 = 0
         var last = ContinuousClock.now - .seconds(1)
         var failedPath: String?
+        var skipsHiddenParts = false
         var failure: Int32?
 
         init(total: Int64, report: @escaping (CopyProgress) -> Void) {
@@ -104,6 +106,7 @@ enum FileCopy {
                 failedPath = path.map { String(cString: $0) }
                 return COPYFILE_QUIT
             }
+            if skipsHiddenParts, what == COPYFILE_RECURSE_FILE, stage == COPYFILE_START, let path, FileCopy.isHiddenPart(String(cString: path)) { return COPYFILE_SKIP }
             var current: off_t = 0
             if what == COPYFILE_COPY_DATA, let state { copyfile_state_get(state, UInt32(COPYFILE_STATE_COPIED), &current) }
             if what == COPYFILE_RECURSE_FILE && stage == COPYFILE_FINISH, let path {
@@ -117,6 +120,20 @@ enum FileCopy {
             }
             return COPYFILE_CONTINUE
         }
+    }
+
+    /// exFAT and FAT have no place for what macOS notes about a file, such as `play.exe`, so
+    /// it goes into `._play.exe`. macOS copies the notes with the file. Copying the hidden
+    /// file too would leave it behind on other disks, and fail on the way back.
+    private static func keepsPartsInHiddenFiles(_ path: String) -> Bool {
+        var disk = statfs()
+        guard statfs(path, &disk) == 0 else { return false }
+        return ["exfat", "msdos"].contains(withUnsafeBytes(of: disk.f_fstypename) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) })
+    }
+
+    static func isHiddenPart(_ path: String) -> Bool {
+        let name = (path as NSString).lastPathComponent
+        return name.hasPrefix("._") && access((path as NSString).deletingLastPathComponent + "/" + name.dropFirst(2), F_OK) == 0
     }
 
     /// Lets the owner change and delete everything in a copy. Files from a DVD, or

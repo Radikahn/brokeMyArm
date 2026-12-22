@@ -142,6 +142,7 @@ moves() { # The same on every format, with the game "TEST do not play boxed" on 
   expect "moving it into the bottle" 0 "Moved" "$bma" game move "$game" --to-bottle
   c=$(find "$work/bottles" -path "*/drive_c/Games/$game")
   check "it's in the bottle, whole, and not on the disk" whole "$c"
+  check "without the hidden files of other disks" test -z "$(find "$c" -name '._*')"
   check "and nothing is left of either try" none "$disk/moved" "$work/bottles"
   check "the disk has only the empty folder" test -z "$(ls "$disk/moved")"
 

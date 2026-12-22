@@ -95,6 +95,12 @@ Still open:
 - **`tools/game-test`** doesn't measure speed over time, send input, record sound or test full screen. Nobody has needed it enough to build it.
 - **Keys sent into Wine** during a `tools/game-test` run with the screen locked didn't reach the game, and we don't know why.
 
+Found by a second look at our changes to Wine and DXMT, and not fixed:
+
+- **A swap chain on a window that can't be shown** (a message-only one) ends the program in DXMT, with `abort()`. DXMT did that before our changes, too.
+- **A window made visible with `SetWindowLong` alone** after it was hidden keeps its Direct3D 11 picture hidden until it moves or is shown properly. This is only about child windows and what another process draws.
+- **A browser that draws through DirectComposition** would use a window of its own drawing process, and our engine can't show that. Wine has no DirectComposition, and the Chromium versions we tried (126 and 156) don't choose it.
+
 ### What to check in person
 
 Do these with the display on. Build the app with `app/build.sh` and an engine with `engine/build.sh`, which prints its folder (`$engine` below).

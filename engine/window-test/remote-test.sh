@@ -3,9 +3,10 @@
 # 11, which is how the browsers in Steam and the EA app work. Opens a window for
 # about 45 seconds per round, so take a turn for it:
 #
-#   tools/test-turn engine/window-test/remote-test.sh ENGINE_DIR [normal|retina]...
+#   tools/test-turn engine/window-test/remote-test.sh ENGINE_DIR [normal|retina|local-64|local-32]...
 #
-# Without a round, it runs both: Wine's usual mode, and its Retina mode. Each one
+# Without a round, it runs all: Wine's usual mode, its Retina mode, and a 64-bit and
+# a 32-bit program that draw into child windows of their own. The first two each
 # moves, resizes, hides and closes the window, and ends and crashes the processes
 # on both sides. Prints PASS or FAIL per check and exits 1 if any failed.
 #
@@ -15,11 +16,11 @@
 # checks where the other processes' layers are, and says so.
 set -euo pipefail
 
-[ $# -ge 1 ] || { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+[ $# -ge 1 ] || { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 here=$(cd "$(dirname "$0")" && pwd -P)
 engine=$(cd "$1" && pwd -P)
 shift
-[ $# -gt 0 ] || set -- normal retina
+[ $# -gt 0 ] || set -- normal retina local-64 local-32
 cache=${BMA_CACHE:-$HOME/Library/Caches/brokemyarm}
 cc=$(echo "$cache"/toolchains/llvm-mingw-*/bin)
 work=$(mktemp -d "$cache/remote-test.XXXXXX")
@@ -35,10 +36,10 @@ end() {
 trap end EXIT
 mkdir "$work/home"
 
-pictures=1 checks=36
+pictures=1 remote_checks=36 local_checks=19
 if [ "$(osascript -l JavaScript -e 'ObjC.import("CoreGraphics"); $.CGDisplayIsAsleep($.CGMainDisplayID())')" = 1 ]; then
   echo "The display is off: checking where the layers are, but not the picture."
-  pictures=0 checks=21
+  pictures=0 remote_checks=21 local_checks=10
   export BMA_STEP_MS=800 SPY_SETTLE_MS=400
 fi
 
@@ -56,9 +57,11 @@ export DXMT_LOG_LEVEL=${DXMT_LOG_LEVEL:-none} DXMT_LOG_PATH=none DXMT_SHADER_CAC
 
 failed=0
 for round in "$@"; do
+  program=(remote-64.exe) checks=$remote_checks
   case $round in
     normal) retina=n scale=1 ;;
     retina) retina=y scale=0.5 ;;
+    local-64 | local-32) retina=n scale=1 program=("remote-${round#local-}.exe" local) checks=$local_checks ;;
     *) echo "unknown round: $round" >&2; exit 64 ;;
   esac
   echo "== $round"
@@ -67,7 +70,7 @@ for round in "$@"; do
   # macOS has no timeout command, so let perl's alarm stop a hung program. perl
   # also sets the variable, because macOS removes it when it starts perl.
   SPY_PICTURES=$pictures SPY_SCALE=$scale perl -e 'alarm shift; $ENV{DYLD_INSERT_LIBRARIES} = shift; exec @ARGV' 120 "$work/viewspy.dylib" \
-    "$engine/bin/wine" "$work/remote-64.exe" > "$work/out" 2>&1 || true
+    "$engine/bin/wine" "$work/${program[0]}" "${program[@]:1}" > "$work/out" 2>&1 || true
   # The last process that draws has to notice by itself that its window is gone.
   for _ in $(seq 50); do pgrep -qf "$ours" || break; sleep 0.2; done
   if pgrep -qf "$ours"; then

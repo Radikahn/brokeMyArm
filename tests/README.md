@@ -9,6 +9,7 @@
 | `tools/test-turn tests/chromium-test.sh ENGINE_DIR [steam\|ea\|separate]...` | An engine with real Chromium, as built into launchers: its page, clicks, typing, resizing, a second window. Downloads a pinned sample once |
 | `tests/launcher-app-test.sh ENGINE_DIR [--no-sandbox]` | The same pretend launcher through `bma`: installed with its games on a disk image, a game played and quit, the launcher quit. In the sandbox with internet, or with `--no-sandbox` without one |
 | `tests/connections-test.sh ENGINE_DIR` | That the list of network connections has the right ports, and that a program can offer hundreds of COM objects to others. Opens no window |
+| `tools/test-turn tests/sync-test.sh ENGINE_DIR [on\|off] [--soak SECONDS]` | That threads and programs that wait for each other never lose a wake-up, with [fast sync](../engine/README.md#fast-sync) and without it: programs and threads that are killed or suspended, tens of thousands of objects, two sandboxed prefixes at once. Opens no window |
 | `tests/avx-test.sh ENGINE_DIR` | That a program sees AVX only if it's asked for, and keeps its values in those registers. Opens no window |
 | `engine/window-test/*.sh ENGINE_DIR` | What macOS shows of a window: scaling, pictures from another process, flashing. See [engine/README.md](../engine/README.md) |
 | `tests/capture-test.py ENGINE_DIR [NAME...]` | `tools/game-test` itself |

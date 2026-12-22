@@ -39,6 +39,18 @@ for run in "gdi 1280 720" "d3d9 1024 768" "d3d11 1280 720"; do
   "$here/scale-check.py" "$out" "$1" "$2" "$3" || failed=1
 done
 
+echo "== the next start"
+# The window comes back where it was left.
+AGAIN="wait 3; dump back" "$here/scale-run.sh" "$engine" gdi 1280x720 7 \
+  "wait 3; resize 900 600; place 140 90; wait 1; dump left" > "$out" 2>&1
+[ -z "${KEEP_OUTPUT:-}" ] || cp "$out" "$KEEP_OUTPUT.again"
+"$here/scale-check.py" "$out" gdi again || failed=1
+
+echo "== a start in full screen"
+WINE_PRESENTED_FULLSCREEN=y "$here/scale-run.sh" "$engine" gdi 1280x720 7 "wait 3; click 0.5 0.5; wait 2; dump full" > "$out" 2>&1
+[ -z "${KEEP_OUTPUT:-}" ] || cp "$out" "$KEEP_OUTPUT.full"
+"$here/scale-check.py" "$out" gdi fullscreen || failed=1
+
 echo "== d3d11 without a Wine desktop"
 "$here/scale-run.sh" "$engine" d3d11 none 6 "wait 3; dump start" > "$out" 2>&1
 [ -z "${KEEP_OUTPUT:-}" ] || cp "$out" "$KEEP_OUTPUT.none"

@@ -4,6 +4,8 @@ the way it should be. scale-test.sh calls this.
 
     scale-check.py OUTPUT DRAW WIDTH HEIGHT     a run in a Wine desktop of that size
     scale-check.py OUTPUT DRAW none             a run without a Wine desktop
+    scale-check.py OUTPUT DRAW again            two starts in one prefix
+    scale-check.py OUTPUT DRAW fullscreen       a start in full screen
 """
 import re
 import sys
@@ -37,6 +39,15 @@ def main():
     game_text, _, spy_text = out.partition("== spy")
     game = [line.split(None, 1)[1] for line in game_text.splitlines() if re.match(r"\s*\d+\.\d+ ", line)]
     spy = spy_text.splitlines()
+
+    if sys.argv[3] == "again":
+        contents = [numbers(line.split("content", 1)[1])[:4] for line in spy if line.startswith("WINDOW game")]
+        result(len(contents) == 2 and near(contents[0], [140, contents[0][1], 900, 600]), "the window was moved and resized", str(contents))
+        result(len(contents) == 2 and near(*contents), "the next start puts it back there", str(contents))
+        return
+    if sys.argv[3] == "fullscreen":
+        result("ENTERING-FULLSCREEN" in spy, "the window asks macOS for full screen by itself")
+        return
 
     result(any(line.startswith("DONE") for line in game), "the game ran to its end")
     result("SCRIPT-DONE" in spy, "the test did all its steps")

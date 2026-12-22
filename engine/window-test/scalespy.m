@@ -338,6 +338,8 @@ __attribute__((constructor)) static void start(void) {
     method_exchangeImplementations(class_getClassMethod(NSEvent.class, @selector(mouseLocation)),
                                    class_getClassMethod(NSEvent.class, @selector(spy_mouseLocation)));
     steps = [@(script) componentsSeparatedByString:@";"];
+    [NSNotificationCenter.defaultCenter addObserverForName:NSWindowWillEnterFullScreenNotification object:nil queue:nil
+                                                usingBlock:^(NSNotification *note) { if (out) say(@"ENTERING-FULLSCREEN"); }];
 
     // Wait for the game's window, in whichever Wine process makes it.
     static dispatch_source_t timer;

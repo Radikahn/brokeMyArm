@@ -74,12 +74,22 @@ Directories appear when they have something in them.
 
 It also added games on any disk and moving them, what takes space, snapshots, engines installed from the app, and help.
 
+**Phase three, speed and polish,** started the same afternoon. Most Wanted and Hot Pursuit Remastered should run at a steady 60 frames a second at 1920 × 1080, without freezes and with the right sound. What runs beside them should take as little from the Mac as possible.
+
+8. **Measuring.** A tool that records every frame on a quiet Mac, and a page that says how fast the two games are.
+9. **Shorter waits.** CrossOver's msync in our Wine, so that threads don't ask Wine's server each time they wait for each other.
+10. **No freezes** when a game shows something for the first time.
+11. **A trial of an ARM64 engine.** Mach9, a finished Wine without Rosetta, against ours. People can choose it if it's clearly better.
+12. **The Mac's side and the app.** Frames at even distances, launchers that step back while a game runs, and an answer to "how well did it run?".
+
+A change that brings nothing we can measure is taken out again.
+
 **Later:**
 
-8. **Mods for Most Wanted.** This is what the owner wants to do with it. Files that replace the game's own, DLLs such as an ASI loader's `dinput8.dll`, and mod tools in the game's bottle. Snapshots already are the way back.
-9. **More with launchers.** A button that gives a launcher a game that is already on the Mac, which takes [commands](launchers.md#a-game-that-is-already-on-the-mac) so far. A try of GOG Galaxy, the Epic Games Launcher, Ubisoft Connect and Battle.net.
-10. **Breadth.** DXVK, D3DMetal import, Silent Hill 2, packaged builds.
-11. **ARM64 engine,** before macOS 28.
+13. **Mods for Most Wanted.** This is what the owner wants to do with it. Files that replace the game's own, DLLs such as an ASI loader's `dinput8.dll`, and mod tools in the game's bottle. Snapshots already are the way back.
+14. **More with launchers.** A button that gives a launcher a game that is already on the Mac, which takes [commands](launchers.md#a-game-that-is-already-on-the-mac) so far. A try of GOG Galaxy, the Epic Games Launcher, Ubisoft Connect and Battle.net.
+15. **Breadth.** DXVK, D3DMetal import, Silent Hill 2, packaged builds.
+16. **An ARM64 engine of our own,** before macOS 28.
 
 ### Left over
 

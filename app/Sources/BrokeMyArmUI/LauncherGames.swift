@@ -123,7 +123,7 @@ private struct GameWindowMenu: View {
             Label("Window of \(game.name)", systemImage: window == nil ? "macwindow" : "macwindow.badge.plus").labelStyle(.iconOnly)
         }
         .menuStyle(.borderlessButton).fixedSize()
-        .help(window.map { "Its window: \($0.size)\($0.startsInFullScreen ? ", full screen" : "")" } ?? "Its window: as the launcher wants")
+        .help(window.map { "Its window: \($0.size.description)\($0.startsInFullScreen ? ", full screen" : "")" } ?? "Its window: as the launcher wants")
     }
 
     private func set(_ new: GameWindow?) {

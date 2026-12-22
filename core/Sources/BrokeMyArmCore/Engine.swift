@@ -13,6 +13,8 @@ public struct EngineManifest: Codable, Hashable, Sendable {
     public var hostArchitecture: String?
     public var windowsArchitectures: [String]?
     public var graphicsMethods: [String]?
+    /// Problems that this build fixes and that can't be told from its files.
+    public var fixes: [String]?
 }
 
 /// A directory with `bin/wine` in it: the software that runs Windows programs.
@@ -35,6 +37,29 @@ public struct Engine: Identifiable, Hashable, Sendable {
         public let method: GraphicsMethod.ID
         public let bitness: Set<Bitness>
         public let reason: String
+    }
+
+    /// Something that works but not reliably, so another engine is better if there is one.
+    public func caution(for bitness: Bitness) -> String? {
+        guard bitness == .bits32, let wineMajorVersion, wineMajorVersion >= 11, manifest?.fixes?.contains("wow64-mode-switch") != true else { return nil }
+        // See docs/feasibility.md.
+        return "On this engine, 32-bit programs can crash at random. Starting them again often works."
+    }
+
+    /// What to call the engine, such as "Wine 8.16 with DXMT 0.81".
+    public var displayName: String {
+        guard let wine = version(of: "wine") else { return id }
+        return "Wine \(wine)" + (version(of: "dxmt").map { " with DXMT \($0)" } ?? "")
+    }
+
+    private var wineMajorVersion: Int? { version(of: "wine").flatMap { Int($0.prefix { $0.isNumber }) } }
+
+    /// From the manifest, or from a name such as `prebuilt-wine-8.16-3shain-dxmt-0.81`.
+    private func version(of component: String) -> String? {
+        if let listed = manifest?.components?[component] { return listed }
+        let parts = id.split(separator: "-")
+        guard let index = parts.firstIndex(of: Substring(component)), index + 1 < parts.count, parts[index + 1].first?.isNumber == true else { return nil }
+        return String(parts[index + 1])
     }
 
     /// - Parameter bitness: Nil to ask whether the method is limited for every program.
@@ -172,6 +197,17 @@ public struct EngineStore: Sendable {
                 default: $0.id.localizedStandardCompare($1.id) == .orderedDescending
                 }
             }
+    }
+
+    /// The best engine for a program: one with a method that suits it, if possible
+    /// without a caution. Nil when no engine can run the program.
+    public func recommended(for program: WindowsProgram) -> Engine? { Self.recommended(for: program, among: all()) }
+
+    /// - Parameter engines: In the order of `all()`, when they have been read already.
+    public static func recommended(for program: WindowsProgram, among engines: [Engine]) -> Engine? {
+        let capable = engines.filter { $0.bitness.contains(program.bitness) }
+        let suitable = capable.filter { MethodAdvice(program: program, engine: $0).recommended != nil }
+        return suitable.first { $0.caution(for: program.bitness) == nil } ?? suitable.first ?? capable.first
     }
 
     /// - Parameter id: Nil for the default engine.

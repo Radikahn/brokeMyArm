@@ -4,7 +4,10 @@ public enum BottleProgress: Hashable, Sendable {
     case preparing
     /// Wine is filling in the Windows folders. This is the slow part.
     case installingWindows
-    case copying
+    /// Without numbers when the copy is instant.
+    case copying(CopyProgress? = nil)
+    /// Wine is changing the Windows folders to those of another engine.
+    case changingEngine
     case finishing
 
     public var message: String {
@@ -12,6 +15,7 @@ public enum BottleProgress: Hashable, Sendable {
         case .preparing: "Preparing"
         case .installingWindows: "Setting up Windows"
         case .copying: "Copying"
+        case .changingEngine: "Changing the engine"
         case .finishing: "Finishing"
         }
     }
@@ -25,7 +29,7 @@ public struct BottleStore: Sendable {
     public let engines: EngineStore
     let runtime: WineRuntime
 
-    private var sessions: SessionTracker { SessionTracker(servers: runtime.servers) }
+    var sessions: SessionTracker { SessionTracker(servers: runtime.servers) }
     private static let creating = ".creating-"
     private static let deleting = ".deleting-"
 
@@ -97,19 +101,20 @@ public struct BottleStore: Sendable {
                        progress: @Sendable (BottleProgress) -> Void = { _ in }) async throws -> Bottle {
         try BottleSettings.validateName(name)
         let engine = try engines.engine(engineID)
+        return try await create(BottleSettings(name: name, engine: engine.id, graphicsMethod: method), engine: engine, progress: progress)
+    }
+
+    /// - Parameter fill: Adds more to the bottle before anyone can see it.
+    func create(_ settings: BottleSettings, engine: Engine, progress: @Sendable (BottleProgress) -> Void,
+                fill: (BottlePaths) throws -> Void = { _ in }) async throws -> Bottle {
         progress(.preparing)
-        return try await build(name: name, settings: BottleSettings(name: name, engine: engine.id, graphicsMethod: method)) { scratch in
+        return try await build(name: settings.name, settings: settings) { scratch in
             let data = try scratch.handle.open("data")
             for folder in ["prefix", "home", "tmp"] { try data.makeDirectory(folder) }
             progress(.installingWindows)
-            try await installWindows(engine: engine, paths: scratch.paths)
+            try await WindowsSetup(engine: engine, paths: scratch.paths, runtime: runtime).run(.create)
+            try fill(scratch.paths)
             progress(.finishing)
-            // Even with a private HOME, Wine makes links. Real folders can't be
-            // pointed anywhere else later.
-            try data.open("prefix").open("drive_c").open("users").forEachLink { folder, link, _ in
-                try folder.removeFile(link)
-                try folder.makeDirectory(link)
-            }
         }
     }
 
@@ -165,18 +170,9 @@ public struct BottleStore: Sendable {
         settings.name = name
         settings.created = .now
         return try await build(name: name, settings: settings) { scratch in
-            progress(.copying)
+            progress(.copying())
             try scratch.handle.removeTree("data")
-            let source = original.paths.data.path, destination = scratch.paths.data.path
-            if clonefile(source, destination, UInt32(CLONE_NOFOLLOW)) != 0 {
-                guard errno == ENOTSUP || errno == EXDEV else {
-                    throw CoreError.fileProblem(action: "copy", path: source, reason: posixReason())
-                }
-                let flags = copyfile_flags_t(COPYFILE_ALL | COPYFILE_RECURSIVE | COPYFILE_NOFOLLOW | COPYFILE_EXCL)
-                guard copyfile(source, destination, nil, flags) == 0 else {
-                    throw CoreError.fileProblem(action: "copy", path: source, reason: posixReason())
-                }
-            }
+            try Self.copyData(original.paths.data, to: scratch.paths.data)
             progress(.finishing)
             // Links into the original would make the two bottles share files.
             let old = original.paths.directory.path, new = scratch.finalPaths.directory.path
@@ -185,6 +181,18 @@ public struct BottleStore: Sendable {
                 try folder.removeFile(link)
                 try folder.makeLink(link, to: new + target.dropFirst(old.count))
             }
+        }
+    }
+
+    /// Copies a bottle's data, as a clone if the disk can do that.
+    static func copyData(_ source: URL, to destination: URL) throws {
+        if clonefile(source.path, destination.path, UInt32(CLONE_NOFOLLOW)) == 0 { return }
+        guard errno == ENOTSUP || errno == EXDEV else {
+            throw CoreError.fileProblem(action: "copy", path: source.path, reason: posixReason())
+        }
+        let flags = copyfile_flags_t(COPYFILE_ALL | COPYFILE_RECURSIVE | COPYFILE_NOFOLLOW | COPYFILE_EXCL)
+        guard copyfile(source.path, destination.path, nil, flags) == 0 else {
+            throw CoreError.fileProblem(action: "copy", path: source.path, reason: posixReason())
         }
     }
 
@@ -242,11 +250,11 @@ public struct BottleStore: Sendable {
         return root
     }
 
-    private func checkNameIsFree(_ name: String, except id: Bottle.ID? = nil) throws {
+    func checkNameIsFree(_ name: String, except id: Bottle.ID? = nil) throws {
         if try list().bottles.contains(where: { $0.id != id && Self.same($0.name, name) }) { throw CoreError.bottleNameTaken(name: name) }
     }
 
-    private func requireStopped(_ id: Bottle.ID, name: String, action: String) throws {
+    func requireStopped(_ id: Bottle.ID, name: String, action: String) throws {
         if activity(id).isRunning { throw CoreError.bottleRunning(name: name, action: action) }
     }
 
@@ -342,44 +350,6 @@ public struct BottleStore: Sendable {
                 guard (try? await sessions.waitUntilStopped(paths, timeout: .seconds(5))) == true else { continue }
             }
             try? root.removeTree(leftover.name)
-        }
-    }
-
-    private func installWindows(engine: Engine, paths: BottlePaths) async throws {
-        let log = paths.logs.appending(path: "0000 setup.log")
-        var environment = WineSupport.environment(paths: paths)
-        var overrides = WineSupport.overrides(engine: engine)
-        // The window that asks to install Mono or Gecko lives here. It would hold up
-        // setup until someone answers, so make sure that it can't open.
-        overrides["appwiz.cpl"] = .disabled
-        environment["WINEDLLOVERRIDES"] = WineSupport.overrideString(overrides)
-        // Also log each program that setup starts, which shows where it got stuck.
-        environment["WINEDEBUG"] = BottleSettings.defaultWineDebug + ",+process"
-        func run(_ tool: URL, _ arguments: [String], timeout: Duration) async throws -> ExitStatus {
-            let spec = ProcessSpec(executable: tool, arguments: arguments, environment: environment, workingDirectory: paths.data, log: log)
-            return try await WineSupport.wait(for: WineSupport.launch(spec, engine: engine, runtime: runtime), timeout: timeout)
-        }
-        do {
-            let status = try await run(engine.wine, ["wineboot", "--init"], timeout: .seconds(300))
-            guard status == .exited(0) else {
-                throw CoreError.bottleSetupFailed(reason: "Windows setup ended with an error", logTail: LogStore.tail(log))
-            }
-            // The server outlives wineboot by a few seconds and saves the registry
-            // as it ends. It also mustn't be around when a sandboxed program starts.
-            _ = try await run(engine.wineServer, ["-w"], timeout: .seconds(60))
-            guard try await sessions.waitUntilStopped(paths, timeout: .seconds(10)) else {
-                throw CoreError.bottleSetupFailed(reason: "Windows setup didn't finish", logTail: LogStore.tail(log))
-            }
-            guard FileManager.default.fileExists(atPath: paths.prefix.appending(path: "system.reg").path) else {
-                throw CoreError.bottleSetupFailed(reason: "Windows setup didn't create the registry", logTail: LogStore.tail(log))
-            }
-        } catch {
-            await WineSupport.killServer(engine: engine, paths: paths, runtime: runtime)
-            _ = try? await sessions.waitUntilStopped(paths, timeout: .seconds(5))
-            if error is WineSupport.TimedOut {
-                throw CoreError.bottleSetupFailed(reason: "Windows setup took too long", logTail: LogStore.tail(log))
-            }
-            throw error
         }
     }
 }

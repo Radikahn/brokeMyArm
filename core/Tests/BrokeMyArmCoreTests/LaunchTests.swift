@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import BrokeMyArmCore
+import BrokeMyArmTestSupport
 
 struct LaunchTests {
     let test: TestWorkspace

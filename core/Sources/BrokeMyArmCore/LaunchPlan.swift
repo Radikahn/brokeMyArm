@@ -15,15 +15,25 @@ public struct LaunchRequest: Sendable, Hashable {
     /// setting decides: it can't turn the sandbox off. A sandboxed run makes the
     /// bottle stay sandboxed.
     public var isSandboxed: Bool
+    /// Run in a Windows desktop of this size, which is one Mac window. Nil lets the
+    /// program make its own windows.
+    public var desktop: DesktopSize?
 
     public init(program: String, arguments: [String] = [], workingDirectory: URL? = nil, method: MethodChoice? = nil,
-                forceMethod: Bool = false, isSandboxed: Bool = false) {
+                forceMethod: Bool = false, isSandboxed: Bool = false, desktop: DesktopSize? = nil) {
         self.program = program
         self.arguments = arguments
         self.workingDirectory = workingDirectory
         self.method = method
         self.forceMethod = forceMethod
         self.isSandboxed = isSandboxed
+        self.desktop = desktop
+    }
+
+    /// A game with its own settings. A method that someone picked is used even if it
+    /// doesn't seem to fit: they chose it with the reasons in front of them.
+    public init(_ game: Game) {
+        self.init(program: game.program, arguments: game.arguments, method: game.graphicsMethod, forceMethod: true, desktop: game.desktop)
     }
 }
 
@@ -34,6 +44,7 @@ public struct LaunchPlan: Sendable, Hashable {
     public let method: GraphicsMethod
     public let methodReason: String
     public let isSandboxed: Bool
+    public let desktop: DesktopSize?
     public let process: ProcessSpec
     /// Things worth telling the person, such as settings the sandbox ignores.
     public let notes: [String]
@@ -61,6 +72,18 @@ public struct LaunchPlan: Sendable, Hashable {
             throw CoreError.fileProblem(action: "work in", path: working.path, reason: "it isn't a folder")
         }
 
+        // The part of the command line that the engine gets.
+        var command = [file.path]
+        if let desktop = request.desktop {
+            guard desktop.isValid else { throw CoreError.invalidSetting(reason: "a window of \(desktop) isn't possible") }
+            // Wine's explorer makes the desktop and starts the program in it. It only
+            // understands Windows paths. The name shows in the window's title and
+            // can't have spaces.
+            let name = String(program.name.prefix { $0 != "." }.filter { $0.isASCII && ($0.isLetter || $0.isNumber) })
+            command = ["explorer", "/desktop=\(name.isEmpty ? "Game" : name),\(desktop)", paths.windowsPath(file)]
+        }
+        command += request.arguments
+
         var notes: [String] = []
         let isSandboxed = request.isSandboxed || bottle.settings.sandbox
         if isSandboxed {
@@ -75,7 +98,7 @@ public struct LaunchPlan: Sendable, Hashable {
                 arguments += ["--read", directory.path]
                 readable.append(directory)
             }
-            process = ProcessSpec(executable: sandboxTool, arguments: arguments + ["--", file.path] + request.arguments,
+            process = ProcessSpec(executable: sandboxTool, arguments: arguments + ["--"] + command,
                                   environment: environment, workingDirectory: working, log: nil, logsThroughPipe: true)
             if !readable.isEmpty {
                 notes.append("In the sandbox, the program can read but not change \(readable.map(\.path).joined(separator: " and ")).")
@@ -84,12 +107,13 @@ public struct LaunchPlan: Sendable, Hashable {
             let dropped = bottle.settings.environment.keys.filter { key in key != "LANG" && !kept.contains(where: key.hasPrefix) }
             if !dropped.isEmpty { notes.append("The sandbox doesn't pass on these variables from the bottle's settings: \(dropped.sorted().joined(separator: ", ")).") }
         } else {
-            process = ProcessSpec(executable: engine.wine, arguments: [file.path] + request.arguments,
+            process = ProcessSpec(executable: engine.wine, arguments: command,
                                   environment: environment, workingDirectory: working, log: nil)
         }
         self.program = program
         self.engine = engine
         self.isSandboxed = isSandboxed
+        self.desktop = request.desktop
         self.notes = notes
     }
 
@@ -151,9 +175,6 @@ public struct LaunchPlan: Sendable, Hashable {
     /// The sandbox opens the program's whole folder for reading, so refuse folders
     /// that hold a person's other files.
     private static func checkSandboxFolder(_ folder: URL, personalHome: URL) throws {
-        let home = (try? realPath(personalHome.path)) ?? personalHome
-        let personal = ["Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures", "Public"].map { home.appending(path: $0) }
-        let isPersonal = contains(folder, home) || personal.contains { $0.pathComponents == folder.pathComponents }
-        guard !isPersonal else { throw CoreError.sandboxFolderTooBroad(path: folder.path) }
+        guard !PersonalFolders(home: personalHome).holdsPersonalFiles(folder) else { throw CoreError.sandboxFolderTooBroad(path: folder.path) }
     }
 }

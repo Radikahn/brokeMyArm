@@ -25,6 +25,10 @@ public struct PEFile: Sendable, Hashable {
     public let importProblem: String?
     /// True for .NET programs, which load nearly everything at run time.
     public let isDotNet: Bool
+    /// Where the parts of the file are, for reading more of it later.
+    let layout: PELayout
+    /// The address of the resources: icons, version information and so on.
+    let resourceAddress: Int?
 
     public init(contentsOf url: URL) throws {
         let source = try FileSource(url)
@@ -36,18 +40,43 @@ public struct PEFile: Sendable, Hashable {
         self = try PEParser(source: DataSource(bytes: [UInt8](data)), name: name).parse()
     }
 
-    fileprivate init(bitness: Bitness, imports: [String], delayedImports: [String], importProblem: String?, isDotNet: Bool) {
+    fileprivate init(bitness: Bitness, imports: [String], delayedImports: [String], importProblem: String?, isDotNet: Bool,
+                     layout: PELayout, resourceAddress: Int?) {
         self.bitness = bitness
         self.imports = imports
         self.delayedImports = delayedImports
         self.importProblem = importProblem
         self.isDotNet = isDotNet
+        self.layout = layout
+        self.resourceAddress = resourceAddress
+    }
+}
+
+/// Turns an address in the loaded program into a position in its file.
+struct PELayout: Sendable, Hashable {
+    struct Section: Sendable, Hashable {
+        let address: Int, virtualSize: Int, rawOffset: Int, rawSize: Int
+    }
+
+    let sections: [Section]
+    let headersSize: Int
+
+    func offset(_ rva: Int) -> Int? {
+        guard rva >= 0 else { return nil }
+        for section in sections where rva >= section.address {
+            let delta = rva - section.address
+            // Bytes past rawSize exist only in memory, as zeros.
+            if delta < section.rawSize && delta < max(section.virtualSize, section.rawSize) {
+                return section.rawOffset + delta
+            }
+        }
+        return rva < headersSize ? rva : nil
     }
 }
 
 // MARK: - Reading bytes
 
-private protocol ByteSource {
+protocol ByteSource {
     var count: Int { get }
     /// Returns exactly `length` bytes, or nil if any of them are outside the file.
     func bytes(at offset: Int, _ length: Int) -> [UInt8]?
@@ -59,7 +88,7 @@ extension ByteSource {
     }
 }
 
-private struct DataSource: ByteSource {
+struct DataSource: ByteSource {
     let bytes: [UInt8]
     var count: Int { bytes.count }
     func bytes(at offset: Int, _ length: Int) -> [UInt8]? {
@@ -67,7 +96,7 @@ private struct DataSource: ByteSource {
     }
 }
 
-private struct FileSource: ByteSource {
+struct FileSource: ByteSource {
     let fd: Int32
     let count: Int
 
@@ -113,10 +142,6 @@ private struct PEParser<Source: ByteSource> {
     private let maxSections = 512
     private let maxImports = 1024
     private let maxDLLName = 256
-
-    private struct Section {
-        let address: Int, virtualSize: Int, rawOffset: Int, rawSize: Int
-    }
 
     private struct ImportFailure: Error { let reason: String }
 
@@ -172,12 +197,12 @@ private struct PEParser<Source: ByteSource> {
         guard sectionCount <= maxSections else { throw damaged("it claims to have \(sectionCount) sections") }
 
         let table = optional + optionalSize
-        var sections: [Section] = []
+        var sections: [PELayout.Section] = []
         for index in 0..<sectionCount {
             let at = table + index * 40
             guard source.holds(at, 40) else { throw damaged("its section table is cut off") }
             let raw = Int(try u32(at + 20, "its section table is cut off"))
-            sections.append(Section(
+            sections.append(PELayout.Section(
                 address: Int(try u32(at + 12, "its section table is cut off")),
                 virtualSize: Int(try u32(at + 8, "its section table is cut off")),
                 // Windows rounds this down to a disk sector for normally aligned files.
@@ -192,18 +217,8 @@ private struct PEParser<Source: ByteSource> {
             return rva == 0 ? nil : rva
         }
 
-        /// Turns an address in the loaded program into a position in the file.
-        func offset(_ rva: Int) -> Int? {
-            guard rva >= 0 else { return nil }
-            for section in sections where rva >= section.address {
-                let delta = rva - section.address
-                // Bytes past rawSize exist only in memory, as zeros.
-                if delta < section.rawSize && delta < max(section.virtualSize, section.rawSize) {
-                    return section.rawOffset + delta
-                }
-            }
-            return rva < headersSize ? rva : nil
-        }
+        let layout = PELayout(sections: sections, headersSize: headersSize)
+        let offset = layout.offset
 
         func dllName(_ rva: Int) throws -> String {
             guard let start = offset(rva), start < source.count,
@@ -258,7 +273,8 @@ private struct PEParser<Source: ByteSource> {
         }
 
         return PEFile(bitness: bitness, imports: imports, delayedImports: delayed,
-                      importProblem: importProblem ?? delayedProblem, isDotNet: isDotNet)
+                      importProblem: importProblem ?? delayedProblem, isDotNet: isDotNet,
+                      layout: layout, resourceAddress: try directory(2))
     }
 
     private func damaged(_ reason: String) -> CoreError { .damagedProgram(file: name, reason: reason) }

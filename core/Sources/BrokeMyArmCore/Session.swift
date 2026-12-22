@@ -8,7 +8,23 @@ public struct BottleSession: Hashable, Sendable, Codable {
     public let started: Date
     /// The most recently started program.
     public var program: String
-    var processes: [ProcessIdentity]
+    /// Every program started since the bottle was last stopped, including ended ones.
+    var processes: [StartedProgram]
+
+    /// Whether a program we started is running. A launcher counts for as long as
+    /// anything runs in the bottle that we didn't start ourselves, because that's
+    /// probably its game.
+    /// - Parameter path: The program's real path on the Mac.
+    public func isRunning(_ path: String) -> Bool {
+        let mine = processes.filter { $0.path == path }
+        if mine.contains(where: \.process.isAlive) { return true }
+        return !mine.isEmpty && !processes.contains(where: \.process.isAlive)
+    }
+}
+
+struct StartedProgram: Hashable, Sendable, Codable {
+    let path: String
+    let process: ProcessIdentity
 }
 
 public enum BottleActivity: Hashable, Sendable {
@@ -26,7 +42,7 @@ struct SessionTracker: Sendable {
     func activity(_ paths: BottlePaths) -> BottleActivity {
         let session = (try? Data(contentsOf: paths.session)).flatMap { try? JSONDecoder().decode(BottleSession.self, from: $0) }
         // A program needs a moment to start its server, so look at both.
-        if servers.isServerRunning(prefix: paths.prefix) || session?.processes.contains(where: \.isAlive) == true {
+        if servers.isServerRunning(prefix: paths.prefix) || session?.processes.contains(where: \.process.isAlive) == true {
             return .running(session)
         }
         return .stopped

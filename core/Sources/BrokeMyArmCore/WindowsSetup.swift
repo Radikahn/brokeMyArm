@@ -1,0 +1,67 @@
+import Foundation
+
+/// Lets Wine create or update the Windows folders of a prefix.
+struct WindowsSetup {
+    enum Job { case create, update }
+
+    let engine: Engine
+    let paths: BottlePaths
+    let runtime: WineRuntime
+    /// Needed when programs we don't trust have run in the prefix.
+    var sandboxTool: URL?
+
+    private var sessions: SessionTracker { SessionTracker(servers: runtime.servers) }
+    private var log: URL { paths.logs.appending(path: "0000 setup.log") }
+
+    func run(_ job: Job) async throws {
+        do {
+            let status = try await start(["wineboot", job == .create ? "--init" : "--update"])
+            guard status == .exited(0) else { throw failure("Windows setup ended with an error") }
+            // The server outlives wineboot by a few seconds and saves the registry
+            // as it ends. It also mustn't be around when a sandboxed program starts.
+            _ = try await wait(ProcessSpec(executable: engine.wineServer, arguments: ["-w"], environment: environment, workingDirectory: paths.data, log: log), .seconds(60))
+            guard try await sessions.waitUntilStopped(paths, timeout: .seconds(10)) else { throw failure("Windows setup didn't finish") }
+            guard FileManager.default.fileExists(atPath: paths.prefix.appending(path: "system.reg").path) else {
+                throw failure("Windows setup didn't create the registry")
+            }
+            // Even with a private HOME, Wine makes links. Real folders can't be
+            // pointed anywhere else later.
+            try DirectoryHandle.open(paths.directory.path).open("data").open("prefix").open("drive_c").open("users").forEachLink { folder, link, _ in
+                try folder.removeFile(link)
+                try folder.makeDirectory(link)
+            }
+        } catch {
+            await WineSupport.killServer(engine: engine, paths: paths, runtime: runtime)
+            _ = try? await sessions.waitUntilStopped(paths, timeout: .seconds(5))
+            throw error is WineSupport.TimedOut ? failure("Windows setup took too long") : error
+        }
+    }
+
+    private var environment: [String: String] {
+        var environment = WineSupport.environment(paths: paths)
+        var overrides = WineSupport.overrides(engine: engine)
+        // The window that asks to install Mono or Gecko lives here. It would hold up
+        // setup until someone answers, so make sure that it can't open.
+        overrides["appwiz.cpl"] = .disabled
+        environment["WINEDLLOVERRIDES"] = WineSupport.overrideString(overrides)
+        // Also log each program that setup starts, which shows where it got stuck.
+        environment["WINEDEBUG"] = BottleSettings.defaultWineDebug + ",+process"
+        return environment
+    }
+
+    private func start(_ command: [String]) async throws -> ExitStatus {
+        let spec = if let sandboxTool {
+            ProcessSpec(executable: sandboxTool, arguments: ["--engine", engine.directory.path, "--run-dir", paths.data.path, "--"] + command,
+                        environment: environment, workingDirectory: paths.data, log: log, logsThroughPipe: true)
+        } else {
+            ProcessSpec(executable: engine.wine, arguments: command, environment: environment, workingDirectory: paths.data, log: log)
+        }
+        return try await wait(spec, .seconds(300))
+    }
+
+    private func wait(_ spec: ProcessSpec, _ timeout: Duration) async throws -> ExitStatus {
+        try await WineSupport.wait(for: WineSupport.launch(spec, engine: engine, runtime: runtime), timeout: timeout)
+    }
+
+    private func failure(_ reason: String) -> CoreError { .bottleSetupFailed(reason: reason, logTail: LogStore.tail(log)) }
+}

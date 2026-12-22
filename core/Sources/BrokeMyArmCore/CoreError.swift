@@ -11,6 +11,12 @@ public enum CoreError: Error, Equatable, Sendable {
     case unsupportedProgram(file: String, reason: String)
     case damagedProgram(file: String, reason: String)
 
+    // Games
+    case folderTooBroad(path: String)
+    case noPrograms(folder: String)
+    case notEnoughSpace(needed: Int64, available: Int64)
+    case gameNotFound(bottle: String)
+
     // Engines and methods
     case noEngines(directory: String)
     case engineNotFound(name: String, available: [String])
@@ -56,6 +62,14 @@ extension CoreError: LocalizedError, CustomStringConvertible {
             "\(file) can't run here: \(reason)."
         case .damagedProgram(let file, let reason):
             "\(file) is damaged or incomplete: \(reason). Try copying or downloading it again."
+        case .folderTooBroad(let path):
+            "\(path) holds more than one game or program. Choose the game's own folder."
+        case .noPrograms(let folder):
+            "There are no Windows programs in \(folder). Choose the folder that has the game's .exe file in it."
+        case .notEnoughSpace(let needed, let available):
+            "There isn't enough free space. This needs \(needed.formatted(.byteCount(style: .file))), and \(available.formatted(.byteCount(style: .file))) is free."
+        case .gameNotFound(let bottle):
+            "This game isn't in the bottle \"\(bottle)\" any more."
         case .noEngines(let directory):
             "No engine is installed. An engine is what runs Windows programs. Install the ready-made one with tools/fetch-prebuilt-engine.sh. BrokeMyArm looks in \(directory)."
         case .engineNotFound(let name, let available):

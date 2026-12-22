@@ -22,9 +22,12 @@ public struct BottleSettings: Codable, Hashable, Sendable {
     public var dllOverrides: [String: DLLOverride]
     /// Which messages Wine logs, in the format of its WINEDEBUG variable.
     public var wineDebug: String
+    /// What people play in this bottle, in the order they were added.
+    public var games: [Game]
 
     public init(name: String, created: Date = .now, engine: String? = nil, graphicsMethod: MethodChoice = .automatic,
-                environment: [String: String] = [:], dllOverrides: [String: DLLOverride] = [:], wineDebug: String = defaultWineDebug) {
+                environment: [String: String] = [:], dllOverrides: [String: DLLOverride] = [:], wineDebug: String = defaultWineDebug,
+                games: [Game] = []) {
         self.name = name
         self.created = created
         self.engine = engine
@@ -32,13 +35,14 @@ public struct BottleSettings: Codable, Hashable, Sendable {
         self.environment = environment
         self.dllOverrides = dllOverrides
         self.wineDebug = wineDebug
+        self.games = games
     }
 
     /// Errors and warnings that matter, without the long list of unfinished features.
     public static let defaultWineDebug = "fixme-all"
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case version, name, created, engine, graphicsMethod, sandbox, environment, dllOverrides, wineDebug
+        case version, name, created, engine, graphicsMethod, sandbox, environment, dllOverrides, wineDebug, games
     }
 
     public init(from decoder: Decoder) throws {
@@ -52,6 +56,7 @@ public struct BottleSettings: Codable, Hashable, Sendable {
         environment = try c.decodeIfPresent([String: String].self, forKey: .environment) ?? [:]
         dllOverrides = try c.decodeIfPresent([String: DLLOverride].self, forKey: .dllOverrides) ?? [:]
         wineDebug = try c.decodeIfPresent(String.self, forKey: .wineDebug) ?? Self.defaultWineDebug
+        games = try c.decodeIfPresent([Game].self, forKey: .games) ?? []
     }
 
     // MARK: Checking
@@ -87,6 +92,8 @@ public struct BottleSettings: Codable, Hashable, Sendable {
             throw CoreError.invalidSetting(reason: "\"\(name)\" in dllOverrides should be a DLL's name without .dll, such as d3d11")
         }
         if wineDebug.contains(where: { $0.isNewline || $0 == "\0" }) { throw CoreError.invalidSetting(reason: "wineDebug has to be a single line") }
+        for game in games { try game.validate() }
+        if Set(games.map(\.id)).count != games.count { throw CoreError.invalidSetting(reason: "two games have the same id") }
     }
 
     // MARK: Reading and writing

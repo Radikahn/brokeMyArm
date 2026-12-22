@@ -51,7 +51,6 @@ public struct ProgramRunner: Sendable {
         if case .running(let current?) = sessions.activity(bottle.paths) {
             session = current
             session.program = plan.program.name
-            session.processes.removeAll { !$0.isAlive }
         } else {
             session = BottleSession(engine: plan.engine.directory.path, isSandboxed: plan.isSandboxed, started: .now,
                                     program: plan.program.name, processes: [])
@@ -59,7 +58,7 @@ public struct ProgramRunner: Sendable {
         try sessions.save(session, bottle.paths)
         let launched = try WineSupport.launch(process, engine: plan.engine, runtime: runtime)
         if let identity = ProcessIdentity(pid: launched.processIdentifier) {
-            session.processes.append(identity)
+            session.processes.append(StartedProgram(path: plan.program.url.path, process: identity))
             do {
                 try sessions.save(session, bottle.paths)
             } catch {
@@ -69,6 +68,71 @@ public struct ProgramRunner: Sendable {
         }
         return await RunningProgram(bottle: id, plan: plan, log: log, headerLength: header.utf8.count, process: launched)
     }
+
+    /// Starts a game with its own settings.
+    @concurrent
+    public func launch(game gameID: Game.ID, in id: Bottle.ID) async throws -> RunningProgram {
+        let running = try await launch(LaunchRequest(store.game(gameID, in: id)), in: id)
+        _ = try? await store.updateGame(gameID, in: id) { $0.lastPlayed = .now }
+        return running
+    }
+
+    /// Whether this game runs, as opposed to something else in its bottle.
+    public func isRunning(_ game: Game, in id: Bottle.ID, activity: BottleActivity) -> Bool {
+        guard case .running(let session?) = activity, let file = try? LaunchPlan.locate(game.program, paths: store.paths(id)) else { return false }
+        return session.isRunning(file.path)
+    }
+
+    /// Moves a bottle to another engine. Wine's own files belong to one version, so
+    /// they are replaced; games, saved games and settings stay.
+    ///
+    /// Works on a copy and swaps it in at the end, so a failure changes nothing.
+    @concurrent
+    public func changeEngine(_ id: Bottle.ID, to engineID: String, progress: @Sendable (BottleProgress) -> Void = { _ in }) async throws -> Bottle {
+        progress(.preparing)
+        let engine = try store.engines.engine(engineID)
+        let (handle, lock) = try await store.lock(id)
+        defer { lock.release() }
+        let bottle = try store.bottle(id)
+        if bottle.settings.engine == engine.id { return bottle }
+        // Wine's server stays for a few seconds after the last program ends.
+        _ = try await sessions.waitUntilStopped(bottle.paths, timeout: .seconds(6))
+        try store.requireStopped(id, name: bottle.name, action: "change the engine of")
+        try bottle.paths.checkFolders()
+
+        let scratch = BottlePaths(directory: bottle.paths.directory.appending(path: Self.engineChange, directoryHint: .isDirectory))
+        if handle.info(Self.engineChange) != nil { try handle.removeTree(Self.engineChange) }
+        try handle.makeDirectory(Self.engineChange)
+        do {
+            let scratchHandle = try handle.open(Self.engineChange)
+            try scratchHandle.makeDirectory("logs")
+            try BottleStore.copyData(bottle.paths.data, to: scratch.data)
+            try Task.checkCancellation()
+            progress(.changingEngine)
+            // Programs in the bottle may have changed its Windows files, which this
+            // runs. So it needs the sandbox whenever they did.
+            if bottle.settings.sandbox && sandboxTool == nil { throw CoreError.sandboxToolMissing }
+            try await WindowsSetup(engine: engine, paths: scratch, runtime: runtime, sandboxTool: bottle.settings.sandbox ? sandboxTool : nil).run(.update)
+            progress(.finishing)
+            // From here on it can't be cancelled: the swap is a single step.
+            guard renameatx_np(handle.fd, "data", scratchHandle.fd, "data", UInt32(RENAME_SWAP)) == 0 else {
+                throw CoreError.fileProblem(action: "replace", path: bottle.paths.data.path, reason: posixReason())
+            }
+            do {
+                let changed = try store.save(id) { $0.engine = engine.id }
+                try? handle.removeTree(Self.engineChange)
+                return changed
+            } catch {
+                _ = renameatx_np(handle.fd, "data", scratchHandle.fd, "data", UInt32(RENAME_SWAP))
+                throw error
+            }
+        } catch {
+            try? handle.removeTree(Self.engineChange)
+            throw error
+        }
+    }
+
+    private static let engineChange = ".engine-change"
 
     /// Force quits everything in the bottle. Unsaved progress is lost.
     /// - Returns: False if nothing was running.
@@ -82,7 +146,7 @@ public struct ProgramRunner: Sendable {
             ?? store.engines.engine(settings?.engine)
         // The programs we started go first. One that hasn't reached its server yet
         // would survive it, and one that loses its server claims to have succeeded.
-        for process in session?.processes ?? [] where process.isAlive { kill(process.pid, SIGKILL) }
+        for process in (session?.processes ?? []).map(\.process) where process.isAlive { kill(process.pid, SIGKILL) }
         await WineSupport.killServer(engine: engine, paths: paths, runtime: runtime)
         guard try await sessions.waitUntilStopped(paths, timeout: .seconds(10)) else {
             throw CoreError.bottleWouldNotStop(name: settings?.name ?? id.description)

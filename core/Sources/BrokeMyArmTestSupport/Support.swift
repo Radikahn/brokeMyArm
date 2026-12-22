@@ -1,21 +1,21 @@
 import Foundation
 import Synchronization
-@testable import BrokeMyArmCore
+import BrokeMyArmCore
 
 /// A temporary directory that is deleted with the value.
-final class TemporaryDirectory {
-    let url: URL
-    init() {
+public final class TemporaryDirectory {
+    public let url: URL
+    public init() {
         let path = FileManager.default.temporaryDirectory.path + "/bma-tests-" + UUID().uuidString
         try! FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
         url = URL(filePath: String(cString: realpath(path, nil)!), directoryHint: .isDirectory)
     }
     deinit { try? FileManager.default.removeItem(at: url) }
 
-    func path(_ name: String) -> URL { url.appending(path: name) }
+    public func path(_ name: String) -> URL { url.appending(path: name) }
 
     @discardableResult
-    func file(_ name: String, _ data: Data = Data(), executable: Bool = false) throws -> URL {
+    public func file(_ name: String, _ data: Data = Data(), executable: Bool = false) throws -> URL {
         let file = path(name)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: file)
@@ -25,21 +25,37 @@ final class TemporaryDirectory {
 }
 
 /// Builds small but valid PE files.
-struct PEBuilder {
-    var is64 = false
-    var machine: UInt16?
-    var characteristics: UInt16 = 0x0102
-    var imports: [String] = []
-    var delayedImports: [String] = []
+public struct PEBuilder {
+    public var is64 = false
+    public var machine: UInt16?
+    public var characteristics: UInt16 = 0x0102
+    public var imports: [String] = []
+    public var delayedImports: [String] = []
     /// Store delayed imports as absolute addresses, like Visual C++ 6.
-    var absoluteDelayedAddresses = false
+    public var absoluteDelayedAddresses = false
     /// The flags of a .NET header, or nil for a native program.
-    var dotNetFlags: UInt32?
+    public var dotNetFlags: UInt32?
+    /// A PNG picture of 256 by 256 pixels.
+    public var icon: Data?
+    public var productName: String?
 
-    static let sectionAddress = 0x1000, sectionOffset = 0x400, peOffset = 0x80
-    static let imageBase = 0x400000
+    public init(is64: Bool = false, machine: UInt16? = nil, characteristics: UInt16 = 0x0102, imports: [String] = [], delayedImports: [String] = [],
+                absoluteDelayedAddresses: Bool = false, dotNetFlags: UInt32? = nil, icon: Data? = nil, productName: String? = nil) {
+        self.is64 = is64
+        self.machine = machine
+        self.characteristics = characteristics
+        self.imports = imports
+        self.delayedImports = delayedImports
+        self.absoluteDelayedAddresses = absoluteDelayedAddresses
+        self.dotNetFlags = dotNetFlags
+        self.icon = icon
+        self.productName = productName
+    }
 
-    func build() -> Data {
+    public static let sectionAddress = 0x1000, sectionOffset = 0x400, peOffset = 0x80
+    public static let imageBase = 0x400000
+
+    public func build() -> Data {
         var section: [UInt8] = []
         func rva(_ offset: Int) -> UInt32 { UInt32(Self.sectionAddress + offset) }
         func table(_ names: [String], recordSize: Int, _ record: (UInt32) -> [UInt32]) -> UInt32 {
@@ -64,6 +80,19 @@ struct PEBuilder {
         if let dotNetFlags {
             directories[28] = rva(section.count)
             section += ([72, 0, 0, 0, dotNetFlags] as [UInt32]).flatMap(Self.le)
+        }
+
+        var resources: [(type: UInt32, data: [UInt8])] = []
+        if let icon {
+            resources.append((3, [UInt8](icon)))
+            let group: [[UInt8]] = [[0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 32, 0], Self.le(UInt32(icon.count)), [1, 0]]
+            resources.append((14, group.flatMap { $0 }))
+        }
+        if let productName { resources.append((16, Self.versionInfo(["ProductName": productName]))) }
+        if !resources.isEmpty {
+            while section.count % 4 != 0 { section.append(0) }
+            directories[4] = rva(section.count)
+            section += Self.resourceTree(resources, address: rva(section.count))
         }
 
         var file = [UInt8](repeating: 0, count: Self.sectionOffset)
@@ -93,19 +122,54 @@ struct PEBuilder {
         return Data(file + section)
     }
 
-    static func le(_ value: UInt32) -> [UInt8] { (0..<4).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) } }
-    static func le(_ value: UInt16) -> [UInt8] { (0..<2).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) } }
+    /// One resource of each type, each with the ID 1 and one language.
+    private static func resourceTree(_ resources: [(type: UInt32, data: [UInt8])], address: UInt32) -> [UInt8] {
+        func folder(_ entries: [(UInt32, UInt32)]) -> [UInt8] {
+            [UInt8](repeating: 0, count: 14) + le(UInt16(entries.count)) + entries.flatMap { le($0.0) + le($0.1) }
+        }
+        let root = 16 + 8 * resources.count
+        // Per resource: a folder of names, a folder of languages, and where the data is.
+        let each = 24 + 24 + 16
+        var tree = folder(resources.enumerated().map { ($1.type, UInt32(root + $0 * each) | 1 << 31) }), data: [UInt8] = []
+        for (index, resource) in resources.enumerated() {
+            let at = root + index * each
+            tree += folder([(1, UInt32(at + 24) | 1 << 31)]) + folder([(1033, UInt32(at + 48))])
+            tree += le(address + UInt32(root + each * resources.count + data.count)) + le(UInt32(resource.data.count)) + le(UInt32(0)) + le(UInt32(0))
+            data += resource.data
+            while data.count % 4 != 0 { data.append(0) }
+        }
+        return tree + data
+    }
+
+    private static func versionInfo(_ strings: [String: String]) -> [UInt8] {
+        func block(_ key: String, value: [UInt8], valueLength: Int, isText: Bool, children: [[UInt8]] = []) -> [UInt8] {
+            func padded(_ bytes: [UInt8]) -> [UInt8] { bytes + [UInt8](repeating: 0, count: (4 - bytes.count % 4) % 4) }
+            var body = padded([0, 0] + le(UInt16(valueLength)) + le(UInt16(isText ? 1 : 0)) + key.utf16.flatMap { le($0) } + [0, 0]) + value
+            for child in children { body = padded(body) + child }
+            body.replaceSubrange(0..<2, with: le(UInt16(body.count)))
+            return body
+        }
+        let entries = strings.map { key, value in
+            block(key, value: value.utf16.flatMap { le($0) } + [0, 0], valueLength: value.utf16.count + 1, isText: true)
+        }
+        let table = block("040904b0", value: [], valueLength: 0, isText: true, children: entries)
+        return block("VS_VERSION_INFO", value: [UInt8](repeating: 0, count: 52), valueLength: 52, isText: false,
+                     children: [block("StringFileInfo", value: [], valueLength: 0, isText: true, children: [table])])
+    }
+
+    public static func le(_ value: UInt32) -> [UInt8] { (0..<4).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) } }
+    public static func le(_ value: UInt16) -> [UInt8] { (0..<2).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) } }
 }
 
-final class FakeProcess: LaunchedProcess {
+public final class FakeProcess: LaunchedProcess {
     // Not a possible process ID, so the code under test can't signal anything real.
-    let processIdentifier: Int32 = 99_999_999
+    public let processIdentifier: Int32 = 99_999_999
     private let state = Mutex<(status: ExitStatus?, waiters: [CheckedContinuation<ExitStatus, Never>])>((nil, []))
-    let signals = Mutex<[Int32]>([])
+    public let signals = Mutex<[Int32]>([])
 
-    init(status: ExitStatus? = nil) { state.withLock { $0.status = status } }
+    public init(status: ExitStatus? = nil) { state.withLock { $0.status = status } }
 
-    func end(_ status: ExitStatus) {
+    public func end(_ status: ExitStatus) {
         let waiters = state.withLock { state in
             if state.status == nil { state.status = status }
             defer { state.waiters = [] }
@@ -113,7 +177,7 @@ final class FakeProcess: LaunchedProcess {
         }
         for waiter in waiters { waiter.resume(returning: status) }
     }
-    func waitForExit() async -> ExitStatus {
+    public func waitForExit() async -> ExitStatus {
         await withCheckedContinuation { continuation in
             let status = state.withLock { state in
                 if state.status == nil { state.waiters.append(continuation) }
@@ -122,26 +186,26 @@ final class FakeProcess: LaunchedProcess {
             if let status { continuation.resume(returning: status) }
         }
     }
-    func send(signal: Int32) {
+    public func send(signal: Int32) {
         signals.withLock { $0.append(signal) }
         end(.killed(signal: signal))
     }
 }
 
 /// Behaves like Wine as far as the core can tell, without starting anything.
-final class FakeWine: ProcessLauncher, WineServerLocator {
-    struct State {
-        var specs: [ProcessSpec] = []
-        var programs: [FakeProcess] = []
-        var servers: Set<String> = []
-        var setupStatus = ExitStatus.exited(0)
-        var setupHangs = false
+public final class FakeWine: ProcessLauncher, WineServerLocator {
+    public struct State {
+        public var specs: [ProcessSpec] = []
+        public var programs: [FakeProcess] = []
+        public var servers: Set<String> = []
+        public var setupStatus = ExitStatus.exited(0)
+        public var setupHangs = false
     }
-    let state = Mutex(State())
+    public let state = Mutex(State())
 
-    func isServerRunning(prefix: URL) -> Bool { state.withLock { $0.servers.contains(prefix.path) } }
+    public func isServerRunning(prefix: URL) -> Bool { state.withLock { $0.servers.contains(prefix.path) } }
 
-    func launch(_ spec: ProcessSpec) throws -> any LaunchedProcess {
+    public func launch(_ spec: ProcessSpec) throws -> any LaunchedProcess {
         let prefix = spec.environment["WINEPREFIX"]!
         state.withLock { $0.specs.append(spec) }
         if spec.executable.lastPathComponent == "wineserver" {
@@ -176,15 +240,15 @@ final class FakeWine: ProcessLauncher, WineServerLocator {
 }
 
 /// A workspace in a temporary directory, with one fake engine.
-struct TestWorkspace {
-    let directory = TemporaryDirectory()
-    let wine = FakeWine()
-    let workspace: Workspace
+public struct TestWorkspace {
+    public let directory = TemporaryDirectory()
+    public let wine = FakeWine()
+    public let workspace: Workspace
 
-    var bottles: BottleStore { workspace.bottles }
-    var runner: ProgramRunner { workspace.runner }
+    public var bottles: BottleStore { workspace.bottles }
+    public var runner: ProgramRunner { workspace.runner }
 
-    init() throws {
+    public init() throws {
         try Self.addEngine("engine-1", in: directory)
         try directory.file("sandboxed-wine", executable: true)
         workspace = Workspace(
@@ -192,7 +256,7 @@ struct TestWorkspace {
             sandboxTool: directory.path("sandboxed-wine"), runtime: WineRuntime(processes: wine, servers: wine))
     }
 
-    static func addEngine(_ name: String, dxmt: Bool = true, windows: Bool = true, manifest: String? = nil, in directory: TemporaryDirectory) throws {
+    public static func addEngine(_ name: String, dxmt: Bool = true, windows: Bool = true, manifest: String? = nil, in directory: TemporaryDirectory) throws {
         try directory.file("engines/\(name)/bin/wine", executable: true)
         try directory.file("engines/\(name)/bin/wineserver", executable: true)
         for arch in ["i386", "x86_64"] {
@@ -203,7 +267,7 @@ struct TestWorkspace {
         if let manifest { try directory.file("engines/\(name)/engine.json", Data(manifest.utf8)) }
     }
 
-    func program(_ name: String = "games/game.exe", _ builder: PEBuilder = PEBuilder(imports: ["d3d11.dll"])) throws -> String {
+    public func program(_ name: String = "games/game.exe", _ builder: PEBuilder = PEBuilder(imports: ["d3d11.dll"])) throws -> String {
         try directory.file(name, builder.build()).path
     }
 }

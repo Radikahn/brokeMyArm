@@ -257,6 +257,7 @@ public struct GamePage: View {
             Menu("More", systemImage: "ellipsis.circle") {
                 Button("Show in Finder") { Finder.showFiles(of: entry) }
                 Button("Show Logs") { model.openLogs(LogTarget(entry), openWindow) }
+                Button("Snapshots…") { model.showSnapshots(of: entry.bottle.id) }
                 Menu("Run Another Program") { OtherPrograms(entry: entry, model: model, details: details) }
                 Divider()
                 Button("Remove…", role: .destructive) {

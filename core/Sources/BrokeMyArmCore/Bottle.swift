@@ -32,6 +32,8 @@ public struct BottlePaths: Hashable, Sendable {
     public var settings: URL { directory.appending(path: BottleSettings.fileName) }
     public var logs: URL { directory.appending(path: "logs", directoryHint: .isDirectory) }
     var session: URL { directory.appending(path: "session.json") }
+    /// Beside `data`, out of a sandboxed program's reach.
+    var snapshots: URL { directory.appending(path: "snapshots", directoryHint: .isDirectory) }
 
     /// The run directory that tools/sandbox/sandboxed-wine works with.
     public var data: URL { directory.appending(path: "data", directoryHint: .isDirectory) }

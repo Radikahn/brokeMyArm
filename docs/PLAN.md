@@ -112,6 +112,7 @@ Do these with the display on. Build the app with `app/build.sh` and an engine wi
 5. **Real clicks.** In the app, add a game with the file dialog, add another by dragging its folder onto the window, and use the menus and their shortcuts.
 6. **Keys with the screen locked.** This one is only needed if you want unattended tests that press keys: [recipes/nfs-most-wanted-2012](../recipes/nfs-most-wanted-2012/README.md) has `keys.sh`.
 7. **Launchers:** follow [The first real try](launchers.md#the-first-real-try).
+8. **Snapshots with a real game.** In the app, take one of Most Wanted (⋯, Snapshots…), change a setting in the game, go back, and check that the setting and the saved game are as before. Only made-up bottles have been tried.
 
 ### Before the repo goes public
 

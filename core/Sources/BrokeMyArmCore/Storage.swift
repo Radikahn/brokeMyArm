@@ -11,6 +11,8 @@ public struct StorageItem: Identifiable, Hashable, Sendable {
         case launcherGame(Bottle.ID, LauncherGame.ID)
         case engine(Engine.ID)
         case logs(Bottle.ID)
+        /// All snapshots of a bottle.
+        case snapshots(Bottle.ID)
     }
     public enum Size: Hashable, Sendable {
         case measuring
@@ -39,6 +41,7 @@ public struct StorageItem: Identifiable, Hashable, Sendable {
         case .launcherGame: "Launcher's game"
         case .engine: "Engine"
         case .logs: "Logs"
+        case .snapshots: "Snapshots"
         }
     }
 }
@@ -75,7 +78,7 @@ extension BottleStore {
         await finishMoves()
         var disks: [StorageDisk] = [], places: [FileIdentity: StorageItem.Kind] = [:]
 
-        func add(_ kind: StorageItem.Kind, _ name: String, _ bottle: String? = nil, at folder: URL, problem: String? = nil) {
+        func add(_ kind: StorageItem.Kind, _ name: String, _ bottle: String? = nil, at folder: URL, problem: String? = nil, unmeasured: String? = nil) {
             var item = StorageItem(kind: kind, name: name, bottles: bottle.map { [$0] } ?? [], folder: folder)
             var disk = StorageDisk(missing: folder)
             if let problem {
@@ -88,6 +91,7 @@ extension BottleStore {
                     return disks[a].items[b].bottles.append(bottle)
                 }
                 places[place] = kind
+                if let unmeasured { item.size = .unknown(unmeasured) }
             } else {
                 item.size = .unknown("the folder isn't there")
                 if let parent = StorageDisk(of: folder.deletingLastPathComponent()) { disk = parent }
@@ -100,6 +104,10 @@ extension BottleStore {
             let launcher = bottle.settings.launcher.flatMap { recipes.launcher($0.recipe) }
             add(launcher == nil ? .bottle(bottle.id) : .launcher(bottle.id), bottle.name, bottle.name, at: bottle.paths.directory)
             add(.logs(bottle.id), bottle.name, bottle.name, at: bottle.paths.logs)
+            if (try? snapshots(of: bottle.id))?.isEmpty == false {
+                add(.snapshots(bottle.id), bottle.name, bottle.name, at: bottle.paths.snapshots,
+                    unmeasured: "they share their files with the bottle, so a size would mislead")
+            }
             let problems = Dictionary(uniqueKeysWithValues: bottle.settings.folders.map { ($0.letter, $0.state) }).compactMapValues { $0.isUsable ? nil : $0.problem }
             func addPart(_ kind: StorageItem.Kind, _ name: String, windows: String) {
                 let letter = windows.prefix(1).uppercased()

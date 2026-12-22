@@ -349,6 +349,23 @@ Whatever interrupts this, taking the bottle's lock (`BottleStore.lock`) or `fini
 - **Drives:** one that was made along with a game (`BottleFolder.isAutomatic`) goes when its last game leaves. Others stay.
 - **It's refused** while programs run in the bottle, or in another one that uses either folder, and for a launcher's games: `LauncherRecipe.howToMoveGames` says what to do there (`moveHelp` in the recipe).
 
+## Snapshots
+
+A snapshot keeps a bottle's `data` (a clone, so it needs APFS) with its `bottle.json`, in `snapshots/ID` beside `data`, where sandboxed programs can't reach it.
+
+```sh
+bma bottle snapshot take "Most Wanted" "before the mod"
+bma bottle snapshot list "Most Wanted"
+bma bottle snapshot restore "Most Wanted" "before the mod"
+bma bottle snapshot delete "Most Wanted" "before the mod"
+```
+
+Going back first keeps the present state as "Before going back". The engine and the settings for programs go back too. The name, the folders that are drives and the launcher's own setup stay, and the sandbox never gets weaker. Games in folders outside the bottle aren't in a snapshot.
+
+The new files are swapped in with one rename. Before that, the settings that belong to them are written to `.going-back`, so that whoever takes the bottle's lock next writes them if a crash came in between.
+
+Duplicating a bottle doesn't copy its snapshots, and deleting it deletes them.
+
 ## What takes space
 
 `BottleStore.storage` lists games, bottles, launchers and their games, engines and logs for each disk, with the largest first. Everything counts once: a game isn't part of its bottle's size, and one that two bottles share is listed once. It looks at every file and wakes sleeping disks, so call it only when someone asks. A clone counts in full, so deleting one can free less than its size.

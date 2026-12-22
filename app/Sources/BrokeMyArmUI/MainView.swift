@@ -34,6 +34,7 @@ public struct MainView: View {
         .alert(model.notice?.title ?? "", isPresented: Binding { model.notice != nil } set: { if !$0 { model.notice = nil } }, presenting: model.notice) { _ in
         } message: { Text($0.message) }
         .sheet(item: $model.moving) { move in MoveSheet(move: move, model: model) }
+        .sheet(item: $model.snapshotSheet) { shown in SnapshotSheet(shown: shown, model: model) }
         .assistantQuestions(model)
         .onOpenURL { url in
             if url.isFileURL {

@@ -95,6 +95,7 @@ extension JSON {
         case .launcherGame: "The person moves or uninstalls it in the launcher"
         case .engine: "remove_engine, if no bottle uses it"
         case .logs: "Nothing to do: BrokeMyArm deletes old logs itself"
+        case .snapshots: "delete_snapshot, for those of this bottle that get_bottle lists"
         }
         return .fields([
             "type": .string(item.type), "name": .name(item.name), "bottles": item.bottles.isEmpty ? nil : .array(item.bottles.map(JSON.name)),

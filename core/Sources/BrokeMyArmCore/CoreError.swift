@@ -17,6 +17,9 @@ public enum CoreError: Error, Equatable, Sendable {
     case notEnoughSpace(needed: Int64, available: Int64)
     case gameNotFound(bottle: String)
     case gameNotMovable(name: String, reason: String)
+    case snapshotNotFound
+    /// Without a period at the end.
+    case snapshotProblem(reason: String)
 
     // Engines and methods
     case noEngines(directory: String)
@@ -92,6 +95,10 @@ extension CoreError: LocalizedError, CustomStringConvertible {
             "This game isn't in the bottle \"\(bottle)\" any more."
         case .gameNotMovable(let name, let reason):
             "\"\(name)\" can't be moved: \(reason)."
+        case .snapshotNotFound:
+            "This snapshot isn't there any more."
+        case .snapshotProblem(let reason):
+            "That doesn't work with snapshots: \(reason)."
         case .noEngines(let directory):
             "No engine is installed. An engine is what runs Windows programs. Install a ready-made one in the app, with `bma engine install` or with the install_engine tool, or build our own with engine/build.sh. BrokeMyArm looks in \(directory)."
         case .engineNotFound(let name, let available):

@@ -115,6 +115,8 @@ struct StoragePage: View {
             Button("Show Launcher Page") { model.selection = .launcher(id) }
         case .engine:
             Button("Remove Engine…") { doomed = item }
+        case .snapshots(let id):
+            Button("Show Snapshots…") { model.showSnapshots(of: id) }
         case .logs(let id):
             Button("Show Logs") { if let bottle = model.bottles.first(where: { $0.id == id }) { model.openLogs(LogTarget(bottle), openWindow) } }
         }

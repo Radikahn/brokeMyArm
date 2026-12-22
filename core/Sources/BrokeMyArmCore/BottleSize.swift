@@ -8,7 +8,10 @@ extension BottleStore {
     /// can free less than this.
     @concurrent
     public func size(of id: Bottle.ID) async throws -> Int64 {
-        try DirectoryHandle.open(directory.path).open(id.description).sizeOfContents()
+        let bottle = try DirectoryHandle.open(directory.path).open(id.description)
+        // Snapshots share their files with the bottle, and would count them again.
+        let snapshots = FileIdentity(path: bottle.child("snapshots"))
+        return try bottle.sizeOfContents(except: snapshots.map { [$0] } ?? [])
     }
 }
 

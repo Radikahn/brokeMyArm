@@ -37,7 +37,9 @@ public enum AssistantClient: String, CaseIterable, Identifiable, Sendable {
 
 /// The Settings window.
 public struct SettingsView: View {
-    let model: AppModel
+    enum Page { case assistants, engines }
+
+    @Bindable var model: AppModel
     let tool: URL?
     @State private var client = AssistantClient.claudeCode
     @State private var copied = false
@@ -49,9 +51,9 @@ public struct SettingsView: View {
     }
 
     public var body: some View {
-        TabView {
-            Tab("Assistants", systemImage: "sparkles") { assistants }
-            Tab("Engines", systemImage: "shippingbox") { EnginesSettings(model: model) }
+        TabView(selection: $model.settingsTab) {
+            Tab("Assistants", systemImage: "sparkles", value: .assistants) { assistants }
+            Tab("Engines", systemImage: "shippingbox", value: .engines) { EnginesSettings(model: model) }
         }
         .frame(width: 560, height: 500)
     }

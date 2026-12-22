@@ -1,0 +1,100 @@
+import Foundation
+
+/// One subject of the help. The app shows it and `bma mcp` tells it to assistants.
+public struct HelpTopic: Identifiable, Hashable, Sendable {
+    /// Where the button under a topic goes.
+    public enum Destination: Hashable, Sendable {
+        case addGame, installLauncher, bottles, storage, logs, engines, assistants
+    }
+
+    public let id: String
+    public let title: String
+    /// Two to five short sentences in Markdown. What is bold is the name of something
+    /// in the app, exactly as it's written there: a test looks for it in the source.
+    public let text: String
+    /// Other words that people may search for.
+    let keywords: String
+    public let destination: Destination?
+
+    init(_ id: String, _ title: String, _ text: String, keywords: String, destination: Destination? = nil) {
+        (self.id, self.title, self.text, self.keywords, self.destination) = (id, title, text, keywords, destination)
+    }
+
+    /// Only what works today. What is planned is in docs/PLAN.md.
+    public static let all = [
+        HelpTopic("add-game", "Add a game", """
+            Press **+**, or drop the game's folder or its .exe on the window. BrokeMyArm copies the game into a bottle, \
+            which is a small Windows of its own, and leaves the original alone. An installer works too: follow its steps, then choose which program is the game.
+
+            Under **Files**, you can also keep the game in a folder that you choose, or play it where it is.
+            """, keywords: "new install installer setup exe msi import open bottle copy disk drive start", destination: .addGame),
+        HelpTopic("install-launcher", "Launchers and other disks", """
+            Choose **Install a Launcher…** in the File menu. It opens the official page, where you download the installer yourself.
+
+            For games on another disk, choose **In a folder on this Mac** and then the folder. The launcher sees it as drive D:, \
+            so choose that drive when it asks where to install a game. If its window stays black, its page offers **Try the Second Way**.
+            """, keywords: "steam ea epic gog galaxy ubisoft battle.net store external drive black empty window library", destination: .installLauncher),
+        HelpTopic("game-does-not-start", "The game doesn't start", """
+            If a game stops by itself, its page says what probably went wrong and what to try. Some engines crash 32-bit games at random, \
+            so play it again first, then choose another **Engine** under **Advanced**.
+
+            If a DLL is missing, the game's folder often has an installer for it: start that with **Run Another Program** in the ⋯ menu. \
+            Games with kernel anti-cheat don't work.
+            """, keywords: "crash crashes quits closes error dll missing broken nothing happens launch redist visual c++ engine wine", destination: .logs),
+        HelpTopic("window", "Window and full screen", """
+            Choose the **Window size** on the game's page, and set the same resolution in the game's own settings. \
+            For a launcher's game, click the window symbol next to it on the launcher's page.
+
+            If the engine can do it, you can drag the window to any size, press its green button for full screen, or choose under **Starts as** how the game opens. \
+            Otherwise, a note there says so and offers another engine if you have one that can.
+            """, keywords: "fullscreen resolution size resize bigger small scale stretch display screen monitor engine", destination: .engines),
+        HelpTopic("graphics", "The picture is wrong or slow", """
+            Click **Graphics method** on the game's page to see every method, and why it fits the game or can't be used. \
+            Automatic is right for almost every game. If the picture is wrong, try another method, then another **Engine** under **Advanced**.
+
+            If the game is slow, choose a lower resolution in its own settings, and check that **Log detail** is Normal. Changes apply when the game starts next.
+            """, keywords: "directx d3d dxmt dxvk d3dmetal opengl fps frame rate performance speed lag stutter black screen flicker colors display"),
+        HelpTopic("mods", "Mods", """
+            Quit the game, open its folder with **Show in Finder** in the ⋯ menu, and put the mod's files where its instructions say. Keep a copy of every file that you replace.
+
+            If the mod has a DLL that Windows has too, such as dinput8, add its name under **Advanced**, so that the game loads the mod's. \
+            Start the mod's own tools with **Run Another Program** in the ⋯ menu.
+            """, keywords: "mod modding asi loader dll override dinput8 texture patch plugin trainer"),
+        HelpTopic("access", "What programs can reach", """
+            Choose one of these under **Access** on the game's page. It counts for everything in the game's bottle, so give more only if you trust every program there.
+
+            \(SandboxLevel.allCases.map { "**\($0.name):** \($0.reach)" }.joined(separator: "\n\n"))
+            """, keywords: "sandbox safe safety security internet network online files folders privacy virus permission bottle"),
+        HelpTopic("logs", "Logs", """
+            A log has the messages of the game and of Wine, which runs it. Choose **Show Logs** in the ⋯ menu for one game, or **All Logs** in the Game menu. \
+            You can show only the errors, search, copy and save.
+
+            If a log says too little, set **Log detail** under **Advanced** to Detailed and play again. Set it back afterwards, because it can slow games down a lot.
+            """, keywords: "log error warning message report copy save find problem debug wine", destination: .logs),
+        HelpTopic("storage", "Storage and moving games", """
+            **Storage** shows what takes space on each disk, the largest first. To move a game to another folder or disk, quit it and choose **Move…** on its page. \
+            Before anything moves, you see how much space it takes and what happens to the old folder.
+
+            A launcher moves its own games, in its own settings.
+            """, keywords: "disk space full free external drive ssd delete large size move moving folder", destination: .storage),
+        HelpTopic("saved-games", "Saved games", """
+            Saved games stay in the game's bottle, unless the game keeps them in its own folder. Moving a game or changing its engine keeps them.
+
+            Removing a game deletes them if the game has a bottle of its own; the question says so first. \
+            On the Bottles page, open a bottle and choose **Duplicate…** to copy all that is inside it.
+            """, keywords: "save saves progress backup back up lost profile settings delete remove copy", destination: .bottles),
+        HelpTopic("assistants", "Let Claude do it", """
+            An assistant such as Claude can add, play, change and fix your games. In Settings, open **Assistants**, choose yours and copy the text to where it says.
+
+            Then ask in your own words, for example: “Why does my game close after the menu?” It asks you before anything risky, unless you turn that off.
+            """, keywords: "ai claude code cursor codex vs chatgpt mcp automatic help connect assistant", destination: .assistants),
+    ]
+
+    /// The topics with every word of the search, those with all of them in the title first.
+    public static func search(_ text: String) -> [HelpTopic] {
+        let words = text.split(whereSeparator: \.isWhitespace)
+        func has(_ place: String) -> Bool { words.allSatisfy { place.localizedStandardContains($0) } }
+        let found = all.filter { has("\($0.title) \($0.text) \($0.keywords)") }
+        return found.filter { has($0.title) } + found.filter { !has($0.title) }
+    }
+}

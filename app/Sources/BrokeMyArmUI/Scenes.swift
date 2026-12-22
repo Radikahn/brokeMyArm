@@ -20,6 +20,12 @@ public struct AppScenes: Scene {
         .defaultSize(width: 940, height: 560)
         .commandsRemoved()
 
+        Window("BrokeMyArm Help", id: "help") {
+            HelpView(model: model)
+        }
+        .defaultSize(width: 720, height: 460)
+        .commandsRemoved()
+
         Settings { SettingsView(model: model) }
     }
 }

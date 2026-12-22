@@ -47,6 +47,7 @@ Every engine has this file at its root, next to `bin/`:
 ```json
 {
   "manifestVersion": 1,
+  "built": "2026-12-21T22:58:03Z",
   "components": { "wine": "12.0-rc3", "dxmt": "0.81" },
   "hostArchitecture": "x86_64",
   "windowsArchitectures": ["i386", "x86_64"],
@@ -57,6 +58,7 @@ Every engine has this file at its root, next to `bin/`:
 | Key | Meaning |
 |---|---|
 | `manifestVersion` | Goes up only when a change would break programs that read the file |
+| `built` | When the engine was put together, in UTC. Use it to find the newest engine |
 | `components` | Versions of what is inside. `wine` is always there; other names may be |
 | `hostArchitecture` | What the Mac side is compiled for. `x86_64` needs Rosetta |
 | `windowsArchitectures` | Windows programs it can run |

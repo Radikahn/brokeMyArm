@@ -175,6 +175,7 @@ assemble() { # target
   cat > "$stage/engine.json" <<END
 {
   "manifestVersion": 1,
+  "built": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
   "components": {
     "wine": "$WINE_VERSION",
     "dxmt": "$DXMT_VERSION",

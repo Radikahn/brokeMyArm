@@ -130,8 +130,8 @@ and `--out` can't be inside the run directory.
 `tests/capture-test.py ENGINE_DIR` compiles the programs in `tests/programs/`,
 runs them under `game-test` and checks pixels in the saved pictures. Give names
 to run only some cases, such as `tests/capture-test.py "$engine" request`. It
-opens small windows and takes several minutes, except for the `matcher` and
-`folders` cases, which need no Wine.
+opens small windows and takes several minutes, except for the `matcher`,
+`folders` and `stopping` cases, which need no Wine.
 
 It prints `PASS`, `FAIL`, `KNOWN` (a limit of that engine) or `KNOWN-CRASH` (the
 random crash above), and exits 0, 1 if anything failed, or 2 if the only failures

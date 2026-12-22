@@ -188,8 +188,9 @@ def stop_wine(engine, prefix, process, gently):
     if process and process.poll() is None:
         try:
             os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        except (ProcessLookupError, PermissionError):
+            pass  # macOS says "not permitted" when everything in the group is already dead
+        process.kill()
         process.wait()
     kill(pid for pid, server in stragglers(engine, prefix).items() if not server)
     intact = prefix.intact()

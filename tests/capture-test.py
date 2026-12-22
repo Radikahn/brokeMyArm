@@ -3,8 +3,8 @@
 
     tests/capture-test.py ENGINE_DIR [NAME...]
 
-The "matcher" and "folders" cases need no Wine. The others open small windows for
-a few seconds each. Names limit it to matching cases.
+The "matcher", "folders" and "stopping" cases need no Wine. The others open small
+windows for a few seconds each. Names limit it to matching cases.
 Prints one line per case:
 
     PASS
@@ -204,14 +204,35 @@ def swapped_session(suite):
     check((run_dir / "moved/request").read_text() == "1", "the request didn't go to the harness's own folder")
 
 
+def fake_engine(base):
+    """An engine whose wineserver only writes down what it was asked."""
+    engine, calls = base / "engine", base / "calls"
+    (engine / "bin").mkdir(parents=True)
+    (engine / "bin/wineserver").write_text(f'#!/bin/sh\necho "$WINEPREFIX $*" >> "{calls}"\n')
+    (engine / "bin/wineserver").chmod(0o755)
+    return engine, calls
+
+
+def already_dead(suite):
+    game_test = load_game_test()
+    base = Path(tempfile.mkdtemp(prefix="dead-", dir=suite.work)).resolve()
+    engine, calls = fake_engine(base)
+    (base / "run").mkdir()
+    prefix = game_test["Prefix"](base / "run")
+    # Dead but not yet waited for, as when Wine exits just as it's being stopped.
+    process = subprocess.Popen(["/usr/bin/true"], start_new_session=True)
+    time.sleep(0.5)
+    process.poll = lambda: None
+    game_test["stop_wine"](engine, prefix, process, gently=False)
+    check("-k" in calls.read_text(), "the cleanup didn't finish")
+
+
 def swapped_prefix(suite):
     game_test = load_game_test()
     base = Path(tempfile.mkdtemp(prefix="swap-", dir=suite.work)).resolve()
-    engine, victim, calls = base / "engine", base / "victim", base / "calls"
-    (engine / "bin").mkdir(parents=True)
+    engine, calls = fake_engine(base)
+    victim = base / "victim"
     victim.mkdir()
-    (engine / "bin/wineserver").write_text(f'#!/bin/sh\necho "$WINEPREFIX $*" >> "{calls}"\n')
-    (engine / "bin/wineserver").chmod(0o755)
     stop = game_test["stop_wine"]
 
     def start(name):
@@ -407,6 +428,7 @@ CASES = [
     ("folders: harness folder swapped for a link", swapped_session),
     ("folders: prefix or run directory swapped for a link", swapped_prefix),
     ("folders: run directory given as a link", linked_run_dir),
+    ("stopping a program that has just died", already_dead),
     ("d3d8 32-bit", frame_case("d3d8-32", "d3d8")),
     ("d3d9 32-bit", frame_case("d3d9-32", "d3d9")),
     ("d3d9 64-bit", frame_case("d3d9-64", "d3d9")),

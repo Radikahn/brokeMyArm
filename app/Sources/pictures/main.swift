@@ -4,6 +4,7 @@
 //
 // The windows are never shown, so this needs no permission and disturbs nobody.
 import AppKit
+import AppSamples
 import BrokeMyArmCore
 import BrokeMyArmUI
 import SwiftUI

@@ -61,7 +61,7 @@ Directories appear when they have something in them.
 
 Stages 1 to 3 can run side by side.
 
-1. **Most Wanted from the terminal.** Done when the game installs, reaches a race and is playable, on any engine that can draw it. Playable since 21 December 2026 on the ready-made Wine 8.16 engine. Still open: sound that repeats, and frame rates in a race.
+1. **Most Wanted from the terminal.** Done when the game installs, reaches a race and is playable, on any engine that can draw it. Playable since 21 December 2026 on the ready-made Wine 8.16 engine. Still open: frame rates in a race.
 2. **Engine from source.** Done when Wine and DXMT build from `third_party/` with one command, and the result passes `tests/run-probes.sh` and draws DirectX 11 in a window.
 3. **Core and tests.** Done when `bma` can create a bottle and run a program with a chosen method, and game tests report a picture and frame rate without anyone watching.
 4. **App.** Done when someone can create a bottle, install a game, pick a method and play it without the terminal.
@@ -72,5 +72,4 @@ Stages 1 to 3 can run side by side.
 
 - **32-bit crashes.** 32-bit programs can crash at random on the engines we have, and both current test games are 32-bit. See [feasibility.md](feasibility.md). A fix comes before anything in stage 5.
 - **Speed.** One public report has Most Wanted at a locked 60 FPS in CrossOver on an M4, with DXMT 20–30% slower than the other renderer tried. That setup also used msync, which upstream Wine doesn't have.
-- **Sound.** The same report says the game repeats sounds unless "Reverberation" is turned off in its audio settings.
 - **Rosetta.** The Rosetta engine may stop working on macOS 28.

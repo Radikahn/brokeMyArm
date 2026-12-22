@@ -69,3 +69,31 @@ extension GameCommand {
         }
     }
 }
+
+struct StorageCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "storage", abstract: "Show what games, bottles, launchers, engines and logs take on each disk, the largest first.",
+        discussion: """
+            To free space: `bma game move` for a game, `bma game remove` or `bma bottle delete` for what you don't play any more, and `bma engine remove`. \
+            A launcher moves and removes its games itself.
+            """)
+    @Flag(help: "Also list what takes less than 1 MB.") var all = false
+
+    func run() async throws {
+        printError("Measuring...")
+        let disks = try await workspace.bottles.storage(workspace.recipes)
+        if disks.isEmpty { return print("There is nothing yet.") }
+        func text(_ bytes: Int64?) -> String { bytes?.formatted(.byteCount(style: .file)) ?? "-" }
+        for disk in disks {
+            print("\(disk.name): " + (disk.isConnected ? "\(text(disk.free)) free of \(text(disk.total)), \(text(disk.used)) used here" : "can't be reached"))
+            let items = disk.items.filter { all || $0.bytes.map { $0 >= 1_000_000 } ?? true }
+            printTable(items.map { item in
+                var place = item.folder.path
+                if case .unknown(let problem) = item.size { place += " (\(problem))" }
+                return ["  " + text(item.bytes), item.type, item.name, place]
+            })
+            if items.count < disk.items.count { print("  \(disk.items.count - items.count) more below 1 MB") }
+            print("")
+        }
+    }
+}

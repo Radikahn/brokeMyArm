@@ -9,6 +9,7 @@ extension Tool {
         launchers,
         app,
         folders,
+        storage,
         logs,
         engines,
         jobs,

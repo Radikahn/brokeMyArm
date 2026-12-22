@@ -14,14 +14,16 @@ extension BottleStore {
 
 extension DirectoryHandle {
     /// The room that everything in here takes on the disk. Links aren't followed.
-    func sizeOfContents() throws -> Int64 {
+    /// - Parameter others: Folders that count on their own.
+    func sizeOfContents(except others: Set<FileIdentity> = []) throws -> Int64 {
         var total: Int64 = 0
         for name in try names() {
             try Task.checkCancellation()
             // Programs may be changing things, so what's gone counts as nothing.
             guard let info = info(name) else { continue }
+            if !others.isEmpty, info.st_mode & S_IFMT == S_IFDIR, others.contains(FileIdentity(info)) { continue }
             total += Int64(info.st_blocks) * 512
-            if info.st_mode & S_IFMT == S_IFDIR, let inside = try? open(name) { total += (try? inside.sizeOfContents()) ?? 0 }
+            if info.st_mode & S_IFMT == S_IFDIR, let inside = try? open(name) { total += (try? inside.sizeOfContents(except: others)) ?? 0 }
         }
         return total
     }

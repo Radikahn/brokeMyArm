@@ -27,6 +27,8 @@ $bma game settings "My Game" Reverb off
 $bma game add ~/Games/MyGame --copy-to /Volumes/Games    # copies to a folder of your choice, seen as a drive
 $bma game add /Volumes/Games/MyGame --in-place           # plays it where it is, without a copy
 $bma game install ~/Discs/setup.exe --folder /Volumes/Games/Installed   # the installer can install there
+$bma game move "My Game" --to /Volumes/Games             # moves it to another folder or disk; --to-bottle moves it back
+$bma storage                                             # what takes space on each disk
 $bma game remove "My Game"                               # takes it off the list; files stay
 $bma game remove "My Game" --delete-files                # also deletes a folder that BrokeMyArm made
 ```
@@ -326,6 +328,27 @@ A mistake in the file is an error that names the problem, and so is a setting th
 - **APFS works best.** On exFAT and FAT, macOS adds files whose names start with `._`, and Windows programs see them. FAT can't hold files of 4 GB or more. Disks with the Windows format NTFS are read-only on a Mac: games on them can be played, but not installed or updated.
 
 Wine also gives letters of its own to removable disks, such as USB sticks. Those come and go with the disk, and programs see them as removable.
+
+## Moving a game
+
+`BottleStore.moveGame` moves a game between its bottle and folders anywhere on the Mac. `planMove` says beforehand what would happen, or why it can't be done. Saved games and settings stay in the bottle, unless the game keeps them in its own folder.
+
+1. **Note it down.** The new folder's name goes into `leftovers` in `bottle.json`. It's a hidden one, `.bma-` and a UUID.
+2. **Copy.** On the same APFS disk it's a clone, which takes a moment and no space.
+3. **Check.** A real copy is written to the disk, then read back and compared byte by byte with the original. If the original changed in the meantime, the move is off.
+4. **Switch.** The folder gets its name, and one write of `bottle.json` changes the game's program, folder, arguments and drive, and notes down the old folder as the next leftover. Before this write the game is in the old place, and after it in the new one.
+5. **Delete the old folder.** If something in it changed since the comparison, it stays, and the person is told.
+
+Whatever interrupts this, taking the bottle's lock (`BottleStore.lock`) or `finishMoves` deletes the leftovers. If their disk isn't connected, they stay on the list. A folder that can't be cloned, on one exFAT or FAT disk, is renamed instead, and an interrupted move puts it back. `GameMoveTests` stops a move after each step, and `core/folders-test.sh` kills `bma` halfway on a disk image.
+
+- **What is deleted:** outside the bottle, only what `GameFiles.canDelete` allows. On the bottle's own C: drive also the folders of installed games, because no person made those.
+- **Installed games:** the registry has the place that the installer chose (`Game.installedFolder`). When such a game leaves the C: drive, a link stays there, and each start checks it. A game that was installed on a drive keeps the letter and the path, or it can't be moved.
+- **Drives:** one that was made along with a game (`BottleFolder.isAutomatic`) goes when its last game leaves. Others stay.
+- **It's refused** while programs run in the bottle, or in another one that uses either folder, and for a launcher's games: `LauncherRecipe.howToMoveGames` says what to do there (`moveHelp` in the recipe).
+
+## What takes space
+
+`BottleStore.storage` lists games, bottles, launchers and their games, engines and logs for each disk, with the largest first. Everything counts once: a game isn't part of its bottle's size, and one that two bottles share is listed once. It looks at every file and wakes sleeping disks, so call it only when someone asks. A clone counts in full, so deleting one can free less than its size.
 
 ## Logs
 

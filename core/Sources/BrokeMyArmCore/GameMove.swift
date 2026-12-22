@@ -241,7 +241,7 @@ extension BottleStore {
     /// The folder that has to move, as a Windows path. An installed game's own folder is a
     /// guess from where its program is, and the game may need what's next to that: with
     /// `C:\Program Files\Game\Engine\Binaries\game.exe` it's `C:\Program Files\Game`.
-    private func wholeFolder(of game: Game, in bottle: Bottle) throws -> String {
+    func wholeFolder(of game: Game, in bottle: Bottle) throws -> String {
         let letter = String(game.program.prefix(1)).uppercased()
         guard let folder = game.folder else {
             // It's played where it is, or was installed at the top of a drive.

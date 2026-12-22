@@ -37,8 +37,11 @@ extension Tool {
             "engine": .string((try? call.workspace.engines.engine(settings.engine).id) ?? settings.engine ?? "none installed"),
             "sandbox": .bool(settings.sandbox), "method": .string(settings.graphicsMethod.text),
             "environment": .object(settings.environment.mapValues(JSON.name)), "dll_overrides": .object(settings.dllOverrides.mapValues { .string($0.rawValue) }),
-            "wine_debug": .name(settings.wineDebug), "folder": .string(bottle.paths.directory.path),
+            "wine_debug": .name(settings.wineDebug), "log_detail": .string(settings.logDetail.rawValue), "folder": .string(bottle.paths.directory.path),
             "games": .array(settings.games.map { ["id": .string($0.id.uuidString), "name": .name($0.name)] }),
+            "programs": .array(call.workspace.bottles.processes(in: bottle.id).filter { !$0.isPartOfWindows }.map {
+                ["pid": .int(Int($0.pid)), "name": .name($0.name), "path": .name($0.program), "since": .date($0.started)]
+            }),
             "logs": .array(call.workspace.runner.logs(bottle.id).prefix(20).map { .string($0.url.lastPathComponent) }),
         ])
     }

@@ -71,6 +71,20 @@ let playingChecks = [
         try app.main { try require(NSApp.windows.first { $0.title.hasPrefix("Logs") }, "log window").close() }
         try app.press("Show Logs")
         try app.title("Logs of Night Signal")
+        try app.see("the first line")
+        try app.choose("Errors", from: "Lines to show")
+        try app.see("No lines to show")
+        try app.choose("All lines", from: "Lines to show")
+        try app.see("the first line")
+        let saved = FileManager.default.temporaryDirectory.appending(path: "bma-saved-log-\(getpid()).txt")
+        defer { try? FileManager.default.removeItem(at: saved) }
+        try app.press("Save…")
+        try app.answerPanel(saved, saying: "Save the log")
+        try app.expect("the saved log") { (try? String(contentsOf: saved, encoding: .utf8))?.contains("the first line") == true }
+        // Everything, from the menu bar.
+        try app.menu("Game", "All Logs")
+        try app.see("Running now")
+        try app.checkLabels("the window with all logs")
     },
     Check(name: "other-programs", prepare: { samples in samples.model.selection = .game(try await samples.addAll()[1]) }) { app in
         try app.press("Show in Finder")

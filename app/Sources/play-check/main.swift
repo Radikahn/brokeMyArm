@@ -83,11 +83,13 @@ func finish(changingTo engine: String?) async throws {
     try await Task.sleep(for: .seconds(1))
     await model.refresh()
     check("a stop isn't reported as a problem", model.reports.isEmpty && model.notice == nil, model)
-    let logs = LogModel(target: LogTarget(entry), workspace: model.workspace)
-    try await Task.sleep(for: .milliseconds(500))
-    check("the log can be read, \(logs.text.utf8.count) bytes", !logs.text.isEmpty, model)
-    print(logs.text.split(separator: "\n").suffix(12).map { "      | \($0.prefix(200))" }.joined(separator: "\n"))
-    logs.stop()
+    let logs = model.logWindow
+    logs.show(LogTarget(entry))
+    logs.setSeen(true)
+    try await Task.sleep(for: .seconds(2))
+    check("the log can be read, \(logs.lines.count) lines", !logs.lines.isEmpty, model)
+    print(logs.lines.suffix(12).map { "      | \(LogModel.text(of: $0).prefix(200))" }.joined(separator: "\n"))
+    logs.setSeen(false)
     if let recipe = model.recipe(for: entry) { try await changeSettings(model, entry, recipe) }
     if let engine { try await change(model, entry, to: engine) }
     await model.remove(entry.id)

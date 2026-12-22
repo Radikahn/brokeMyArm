@@ -40,6 +40,10 @@ struct AdvancedSettings: View {
             TextField("Value", text: $value, prompt: Text("Value")).labelsHidden().onSubmit(addVariable)
             Button("Add", action: addVariable).disabled(variableName.isEmpty).accessibilityLabel("Add variable")
         }
+        Picker("Log detail", selection: Binding { settings.logDetail } set: { new in model.updateBottle(entry.bottle.id) { $0.logDetail = new } }) {
+            ForEach(LogDetail.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
+        FootNote(text: settings.logDetail.explanation, isWarning: settings.logDetail == .detailed)
         if entry.isSandboxed { FootNote(text: "The sandbox only passes on variables that start with WINE, DXMT_, DXVK_, MTL_, MVK_ or LC_, and LANG.") }
     }
 

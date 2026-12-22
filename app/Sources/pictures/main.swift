@@ -165,6 +165,13 @@ func drawAll() async throws {
         await sheet.finishLooking()
         try await draw("10-add-game-in-place", size: nil, NewGameSheet(sheet: sheet, model: samples.model))
     }
+
+    LogModel.ignoresOcclusion = true
+    try await samples.crash(games[1], "00e8:00ec:fixme:d3d:wined3d_guess_card No card matches\n00e8:00ec:err:d3d:init_adapter No Direct3D device\n00e8:00ec:warn:file:open Not found\nwine: Unhandled page fault on read access to 00002EC5")
+    if let entry = samples.model.entry(games[1]) {
+        samples.model.logWindow.show(LogTarget(entry))
+        try await draw("11-logs", size: NSSize(width: 940, height: 560), LogView(log: samples.model.logWindow))
+    }
 }
 
 let app = NSApplication.shared

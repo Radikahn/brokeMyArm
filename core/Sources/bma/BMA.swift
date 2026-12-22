@@ -532,10 +532,17 @@ struct Stop: AsyncParsableCommand {
 }
 
 struct Logs: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "Show the log of the last program that ran in a bottle.")
+    static let configuration = CommandConfiguration(abstract: "Show the log of a program that ran in a bottle, by default the last one.")
     @Argument(help: "The bottle's name.") var bottle: String
-    @Flag(help: "List all of the bottle's logs instead of showing the last one.") var list = false
+    @Flag(help: "List all of the bottle's logs instead of showing one.") var list = false
     @Flag(help: "Keep showing new messages until you press Control-C.") var follow = false
+    @Option(help: "Which log, by its file name from --list.") var log: String?
+    @Option(help: "Only lines with this text, ignoring case.") var search: String?
+    @Option(help: "Only lines that matter at least this much: info, warning or error.") var severity: LogSeverity?
+    @Option(help: "Only lines from this program, such as game.exe.") var program: String?
+    @Flag(help: "Start each line with its time and program.") var times = false
+    @Option(help: "Start at this position, which --positions shows.") var from: Int64?
+    @Flag(help: "Start each line with its position.") var positions = false
 
     func run() async throws {
         let bottle = try workspace.bottles.bottle(named: bottle)
@@ -544,10 +551,50 @@ struct Logs: AsyncParsableCommand {
             for log in logs { print(log.url.path) }
             return
         }
-        guard let last = logs.first else { throw CoreError.noLogs(bottle: bottle.name) }
-        let once = !follow
-        for await chunk in last.follow(until: { once }) { echo(chunk) }
+        guard let newest = logs.first else { throw CoreError.noLogs(bottle: bottle.name) }
+        let chosen: LogFile
+        if let log {
+            guard let found = logs.first(where: { $0.url.lastPathComponent == log }) else { throw ValidationError("There is no log \"\(log)\". --list shows them.") }
+            chosen = found
+        } else {
+            chosen = newest
+        }
+        let filter = LogFilter(severity: severity, program: program, text: search ?? "")
+        // Without any of these, what the programs printed comes out as it was.
+        if filter.isEmpty && !times && !positions && from == nil {
+            let once = !follow
+            for await chunk in chosen.follow(until: { once }) { echo(chunk) }
+            return
+        }
+        let reader = LogReader(chosen)
+        var position = from ?? 0
+        while true {
+            let page = reader.read(.later, from: position, limit: 1000, matching: filter)
+            for line in page.lines {
+                var text = positions ? "\(line.position)  " : ""
+                if times, let time = line.time { text += time.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute().second().secondFraction(.fractional(3))) + " " }
+                if times, let program = line.program { text += "[\(program)] " }
+                echo(Data((text + line.text + "\n").utf8))
+            }
+            position = page.end
+            if page.isAtEnd {
+                if !follow || !chosen.isBeingWritten { return }
+                try await Task.sleep(for: .milliseconds(200))
+            }
+        }
     }
+}
+
+extension LogSeverity: ExpressibleByArgument {
+    public init?(argument: String) {
+        switch argument {
+        case "info": self = .info
+        case "warning": self = .warning
+        case "error": self = .error
+        default: return nil
+        }
+    }
+    public static var allValueStrings: [String] { ["info", "warning", "error"] }
 }
 
 /// Calls `action` on Control-C, a request to quit or a closed Terminal window,

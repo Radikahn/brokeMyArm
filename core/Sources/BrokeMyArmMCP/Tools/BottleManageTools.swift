@@ -50,13 +50,15 @@ extension Tool {
             .map("dll_overrides", "DLL names without .dll, such as d3d9, with native, builtin, \"native,builtin\", \"builtin,native\" or disabled."),
             .map("environment", "Environment variables for programs."),
             .text("wine_debug", "Which messages Wine logs, such as +loaddll or fixme-all."),
+            .text("log_detail", "detailed logs much more, to find out why something fails, and can slow games down a lot.", choices: LogDetail.allCases.map(\.rawValue)),
         ]
     ) { call in
         let bottle = try call.bottle()
         let method = call.text("method").flatMap(MethodChoice.init), overrides = call.map("dll_overrides"), variables = call.map("environment")
         let name = call.text("new_name"), debug = call.text("wine_debug")
-        guard method != nil || overrides != nil || variables != nil || name != nil || debug != nil else {
-            throw ToolError("Nothing to change. Pass at least one of: new_name, method, dll_overrides, environment, wine_debug.")
+        let detail = call.text("log_detail").flatMap(LogDetail.init)
+        guard detail != nil || method != nil || overrides != nil || variables != nil || name != nil || debug != nil else {
+            throw ToolError("Nothing to change. Pass at least one of: new_name, method, dll_overrides, environment, wine_debug, log_detail.")
         }
         var parsed: [String: DLLOverride?] = [:]
         for (dll, text) in overrides ?? [:] {
@@ -78,10 +80,11 @@ extension Tool {
             }
             var changed = bottle
             if let name { changed = try await call.workspace.bottles.rename(bottle.id, to: name) }
-            if method != nil || overrides != nil || variables != nil || debug != nil {
+            if method != nil || overrides != nil || variables != nil || debug != nil || detail != nil {
                 changed = try await call.workspace.bottles.updateSettings(bottle.id) { settings in
                     if let method { settings.graphicsMethod = method }
                     if let debug { settings.wineDebug = debug }
+                    if let detail { settings.logDetail = detail }
                     for (dll, value) in parsed { settings.dllOverrides[dll] = value }
                     for (key, value) in variables ?? [:] { settings.environment[key] = value }
                 }
@@ -90,7 +93,7 @@ extension Tool {
             return .fields([
                 "bottle": .string(changed.id.description), "name": .name(changed.name), "method": .string(settings.graphicsMethod.text),
                 "environment": .object(settings.environment.mapValues(JSON.name)), "dll_overrides": .object(settings.dllOverrides.mapValues { .string($0.rawValue) }),
-                "wine_debug": .name(settings.wineDebug),
+                "wine_debug": .name(settings.wineDebug), "log_detail": .string(settings.logDetail.rawValue),
             ])
         }
     }

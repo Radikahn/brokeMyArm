@@ -130,19 +130,52 @@ struct PlayingTests {
     @Test func logs() async throws {
         let app = try await TestApp(), ref = try await app.game(), model = app.model
         await model.play(ref)
-        let log = LogModel(target: LogTarget(try #require(model.entry(ref))), workspace: app.test.workspace)
-        #expect(log.selected.map(log.title(of:))?.hasPrefix("Tiny_Orbit.exe") == true)
-        try app.end(.exited(0), in: ref, log: "hello from Wine\n")
-        try await eventually("the text") { log.text.contains("hello from Wine") }
-        let first = log.selection
+        let log = model.logWindow
+        log.show(LogTarget(try #require(model.entry(ref))))
+        #expect(!log.isReading, "Nothing is read while nobody can see it")
+        log.setSeen(true)
+        try await eventually("the run") { log.selectedRun?.title.hasPrefix("Tiny_Orbit.exe") == true }
+        try app.end(.exited(0), in: ref, log: "hello from Wine\nerr: it went wrong\n")
+        try await eventually("the text") { log.lines.contains { $0.text == "hello from Wine" } }
+        log.severity = .error
+        try await eventually("only errors") { log.lines.map(\.text) == ["err: it went wrong"] }
+        log.severity = nil
+        log.search = "HELLO"
+        try await eventually("the search") { log.lines.map(\.text) == ["hello from Wine"] }
+        log.search = ""
+        let file = app.test.directory.path("saved.txt")
+        await log.save(to: file)
+        #expect(try String(contentsOf: file, encoding: .utf8).contains("hello from Wine\n"))
+        let first = try #require(log.selectedRun?.id)
         try await Task.sleep(for: .milliseconds(5))
         await model.play(ref)
-        log.reload()
-        #expect(log.selection != first && log.logs.contains { $0.id == first }, "It moves on to the newest log")
-        log.selection = first
-        log.reload()
-        #expect(log.selection == first, "It stays with an older one that was chosen")
-        log.stop()
+        await log.refresh()
+        #expect(log.selectedRun?.id != first && log.runs.contains { $0.id == first }, "It moves on to the newest run of the game")
+        log.select(.run(first))
+        await log.refresh()
+        #expect(log.selectedRun?.id == first, "It stays with an older one that was chosen")
+        log.setSeen(false)
+        #expect(!log.isReading)
+        await model.stop(ref.bottle)
+    }
+
+    @Test func aLongLogStaysSmallInTheWindow() async throws {
+        let app = try await TestApp(), ref = try await app.game(), model = app.model
+        await model.play(ref)
+        let log = model.logWindow
+        log.show(LogTarget(try #require(model.entry(ref))))
+        log.setSeen(true)
+        try await eventually("the run") { !log.lines.isEmpty }
+        try app.end(.exited(0), in: ref, log: (0..<20_000).map { "line \($0)\n" }.joined(), serverStays: true)
+        try await eventually("the end") { log.lines.last?.text == "line 19999" }
+        #expect(log.lines.count <= 4000 && !log.isAtStart)
+        // Scrolled up to the top, it reads older lines and drops the newest.
+        log.isViewAtEnd = false
+        let oldest = try #require(log.lines.first)
+        log.wantEarlier()
+        try await eventually("older lines") { log.lines.first.map { $0.position < oldest.position } == true }
+        #expect(log.lines.count <= 4000)
+        log.setSeen(false)
         await model.stop(ref.bottle)
     }
 }

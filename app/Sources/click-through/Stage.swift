@@ -1,4 +1,5 @@
 import AppKit
+import BrokeMyArmUI
 import CoreGraphics
 import Synchronization
 
@@ -58,9 +59,10 @@ enum Stage {
             { (_: AnyObject) in pasteboard } as @convention(block) (AnyObject) -> NSPasteboard
         }
         // The dialog belongs to another process, so it can't be hidden like our own windows.
-        let panel: AnyClass = NSOpenPanel.self
+        // Saving has a class of its own, and both need the same two changes.
+        for panel: AnyClass in [NSOpenPanel.self, NSSavePanel.self] {
         replace(panel, #selector(NSSavePanel.begin(completionHandler:))) { _, _ in
-            { (panel: NSOpenPanel, done: @escaping @convention(block) (Int) -> Void) in
+            { (panel: NSSavePanel, done: @escaping @convention(block) (Int) -> Void) in
                 nonisolated(unsafe) let done = done
                 let answer: @Sendable (URL?) -> Void = { url in
                     MainActor.assumeIsolated {
@@ -69,11 +71,13 @@ enum Stage {
                     }
                 }
                 panels.withLock { $0.append(Panel(message: panel.message, folder: panel.directoryURL, answer: answer)) }
-            } as @convention(block) (NSOpenPanel, @escaping @convention(block) (Int) -> Void) -> Void
+            } as @convention(block) (NSSavePanel, @escaping @convention(block) (Int) -> Void) -> Void
         }
         replace(panel, #selector(getter: NSSavePanel.url)) { _, _ in
-            { (panel: NSOpenPanel) in chosen[ObjectIdentifier(panel)] as NSURL? } as @convention(block) (NSOpenPanel) -> NSURL?
+            { (panel: NSSavePanel) in chosen[ObjectIdentifier(panel)] as NSURL? } as @convention(block) (NSSavePanel) -> NSURL?
         }
+        }
+        LogModel.ignoresOcclusion = true
         NSApplication.shared.setActivationPolicy(.prohibited)
     }
 

@@ -14,10 +14,10 @@ public struct AppScenes: Scene {
         .defaultSize(width: 980, height: 680)
         .commands { AppCommands(model: model) }
 
-        WindowGroup("Logs", id: "logs", for: LogTarget.self) { $target in
-            if let target { LogView(log: LogModel(target: target, workspace: model.workspace)) }
+        Window("Logs", id: "logs") {
+            LogView(log: model.logWindow)
         }
-        .defaultSize(width: 760, height: 520)
+        .defaultSize(width: 940, height: 560)
         .commandsRemoved()
 
         Settings { SettingsView(model: model) }

@@ -71,7 +71,7 @@ struct InstallationPage: View {
                        message: report?.message ?? "The installer ended without leaving a program behind. It may have been cancelled." + (bottle.settings.sandbox ? " Or it needs the internet, which it can't use in the sandbox." : "")) {
             Button("Run Again") { Task { await model.repeatInstaller(bottle.id) } }
             if bottle.settings.sandbox { Button("Run Without Sandbox…") { asksToLeaveSandbox = true } }
-            Button("Show Log") { openWindow(value: LogTarget(bottle)) }
+            Button("Show Log") { model.openLogs(LogTarget(bottle), openWindow) }
             Button("Delete…") { asksToDelete = true }
         }
         .frame(maxWidth: 520)

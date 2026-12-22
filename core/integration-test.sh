@@ -1,0 +1,207 @@
+#!/bin/bash
+# Tests bma end to end: creates bottles with a real engine and runs the programs
+# in tests/probes through it.
+#
+#   core/integration-test.sh ENGINE_DIR
+#
+# Needs the compiler that tools/fetch-prebuilt-engine.sh installs. Everything it
+# creates goes in a temporary directory, never in the real bottles directory.
+set -euo pipefail
+
+[ $# -eq 1 ] || { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+core=$(cd "$(dirname "$0")" && pwd -P)
+root=$(dirname "$core")
+engine=$(cd "$1" && pwd -P)
+cache=${BMA_CACHE:-$HOME/Library/Caches/brokemyarm}
+cc=$cache/toolchains/llvm-mingw-20261215-ucrt-macos-universal/bin
+
+swift build --package-path "$core" --product bma >&2
+bma=$(swift build --package-path "$core" --show-bin-path)/bma
+[ -x "$bma" ] || { echo "bma wasn't built" >&2; exit 1; }
+
+# The space checks that paths are passed on in one piece.
+work=$(mktemp -d "$cache/bma test.XXXXXX")
+listener=''
+# Processes of this test whose arguments or environment contain TEXT, as "PID COMMAND ENVIRONMENT".
+ours() { ps -Ewwaxo pid=,command= | grep -F "WINEPREFIX=$work/" | grep -F -- "$1" | grep -v grep || true; }
+cleanup() {
+  if [ -n "$listener" ]; then
+    kill "$listener" 2>/dev/null || true
+    wait "$listener" 2>/dev/null || true
+  fi
+  for prefix in "$work"/bottles/*/data/prefix "$work"/bottles/.*/data/prefix; do
+    [ ! -d "$prefix" ] || WINEPREFIX=$prefix "$engine/bin/wineserver" -k 2>/dev/null || true
+  done
+  rm -rf "$work"
+}
+trap cleanup EXIT
+mkdir -p "$work/cache/engines" "$work/bin" "$work/canary"
+ln -s "$engine" "$work/cache/engines/"
+export BMA_CACHE=$work/cache BMA_BOTTLES=$work/bottles
+
+src=$root/tests/probes
+for arch in 32:i686 64:x86_64; do
+  bits=${arch%%:*} clang=$cc/${arch#*:}-w64-mingw32-clang
+  "$clang" -O2 -o "$work/bin/d3d11-$bits.exe" "$src/probe_d3d11.c" -ld3d11 -ldxgi -ld3dcompiler -luuid
+  "$clang" -O2 -o "$work/bin/d3d11-window-$bits.exe" "$src/probe_d3d11_window.c" -ld3d11 -luuid -luser32
+  "$clang" -O2 -o "$work/bin/sandbox-$bits.exe" "$src/probe_sandbox.c" -lws2_32
+  printf '#include <windows.h>\nint main(void) { Sleep(INFINITE); }\n' | "$clang" -x c -o "$work/bin/sleep-$bits.exe" -
+done
+"$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/d3d8-32.exe" "$src/probe_d3d8.c" -ld3d8 -lgdi32 -luser32
+
+failed=0
+known=0
+# Wine 11.23 sometimes crashes in 32-bit programs, with or without bma. Only the
+# crash that this pattern describes is excused, and it's always reported.
+known_crash=''
+# expect NAME EXIT_CODE TEXT COMMAND...: checks the exit code and that the output has TEXT.
+expect() {
+  local name=$1 code=$2 text=$3 status=0
+  shift 3
+  # macOS has no timeout command, so let perl's alarm stop a hung command.
+  perl -e 'alarm shift; exec @ARGV' 180 "$@" > "$work/out" 2>&1 < /dev/null || status=$?
+  if [ "$status" -eq "$code" ] && grep -qF -- "$text" "$work/out"; then
+    echo "PASS  $name (exit $status)"
+  elif [ -n "$known_crash" ] && grep -qE -- "$known_crash" "$work/out"; then
+    echo "KNOWN ENGINE CRASH  $name (exit $status)"
+    grep -E -- "$known_crash" "$work/out" | sed 's/^/      /'
+    known=1
+  else
+    echo "FAIL  $name (exit $status, wanted $code with \"$text\")"
+    sed 's/^/      /' "$work/out"
+    failed=1
+  fi
+}
+check() { # NAME COMMAND...
+  local name=$1
+  shift
+  if "$@"; then echo "PASS  $name"; else echo "FAIL  $name"; failed=1; fi
+}
+bottle_dir() { "$bma" bottle list | awk -v n="$1" 'index($0, n) == 1 { sub(/^.*  \//, "/"); print }'; }
+no_outside_links() { # every link in the Windows user folders has to stay in the bottle
+  [ -z "$(find "$1/data/prefix/drive_c" -type l ! -lname "$1/*")" ]
+}
+wait_for_state() { # BOTTLE STATE
+  for _ in $(seq 100); do "$bma" bottle list | grep -q "^$1 .* $2  " && return 0; sleep 0.1; done
+  return 1
+}
+
+# Starts creating a bottle and kills bma with SIGNAL while Windows is being set up.
+interrupt_create() { # SIGNAL
+  "$bma" bottle create "Interrupted" > /dev/null 2>&1 &
+  local creating=$!
+  for _ in $(seq 300); do [ -z "$(ours wineserver)" ] || break; sleep 0.1; done
+  [ -n "$(ours wineserver)" ] || return 1
+  kill "-$1" "$creating"
+  wait "$creating" 2>/dev/null || true
+}
+nothing_left() {
+  for _ in $(seq 50); do
+    [ -n "$(ours /.creating-)" ] || [ -n "$(find "$work/bottles" -maxdepth 1 -name '.creating-*')" ] || return 0
+    sleep 0.1
+  done
+  ours /.creating- | cut -c1-200
+  return 1
+}
+
+# Wine starts a window that asks to download Mono or Gecko if it doesn't find the
+# version it wants. bma keeps that window from opening, but the log shows the attempt.
+no_install_request() { # BOTTLE_DIR
+  local log="$1/logs/0000 setup.log"
+  grep -q CreateProcess "$log" || { echo "the setup log doesn't show which programs ran"; return 1; }
+  ! grep -E 'install_(mono|gecko)' "$log" | cut -c1-200 | grep .
+}
+
+had_wine=$([ -e "$HOME/.wine" ] && echo yes || echo no)
+
+expect "engine is found" 0 "$(basename "$engine")" "$bma" engines
+check "closing the terminal interrupts create" interrupt_create HUP
+check "nothing is left of it" nothing_left
+check "create is killed" interrupt_create KILL
+expect "create a bottle" 0 'Created "First one"' "$bma" bottle create "First one"
+expect "second bottle with the same name" 1 "already a bottle" "$bma" bottle create "first ONE"
+check "the next create cleans up after a killed one" nothing_left
+first=$(bottle_dir "First one")
+check "Wine didn't ask to install Mono or Gecko" no_install_request "$first"
+check "bottle is in the temporary directory" test -d "$work/bottles/$(basename "$first")/data/prefix/drive_c/windows"
+check "no links to personal folders" no_outside_links "$first"
+
+# Some engines include DXMT but can't show its picture in a window, so bma turns it
+# down there. The probes draw off screen, which works everywhere with --force.
+dxmt=()
+if "$bma" methods | grep -q '^dxmt: .*(not working)'; then
+  dxmt=(--method dxmt --force)
+  expect "DXMT that can't open windows is refused" 125 "in a window" "$bma" run "First one" "$work/bin/d3d11-32.exe" --method dxmt
+  expect "DXMT that can't open windows isn't recommended" 125 "no graphics method" "$bma" run "First one" "$work/bin/d3d11-32.exe"
+else
+  expect "32-bit DirectX 11 in a window" 0 "PASS presented" "$bma" run "First one" "$work/bin/d3d11-window-32.exe"
+  expect "64-bit DirectX 11 in a window" 0 "PASS presented" "$bma" run "First one" "$work/bin/d3d11-window-64.exe"
+fi
+expect "32-bit DirectX 11" 0 "PASS shaders ran" "$bma" run "First one" "$work/bin/d3d11-32.exe" ${dxmt[@]+"${dxmt[@]}"}
+expect "64-bit DirectX 11" 0 "PASS shaders ran" "$bma" run "First one" "$work/bin/d3d11-64.exe" ${dxmt[@]+"${dxmt[@]}"}
+if "$bma" methods --for "$work/bin/d3d8-32.exe" | grep -q '^wine: .*(recommended)'; then
+  # Two places in Wine 11.23's wow64cpu.dll. Other builds have other addresses.
+  if [ "$("$engine/bin/wine" --version)" = wine-11.23 ]; then
+    known_crash='read access to (00002EC5 at address [0-9A-F]*1135|00002DC1 at address [0-9A-F]*1239) '
+  fi
+  expect "32-bit DirectX 8" 0 "PASS D3D8 draw" "$bma" run "First one" "$work/bin/d3d8-32.exe"
+  known_crash=''
+else
+  expect "DirectX 8 is refused where it crashes" 125 "crash when they start" "$bma" run "First one" "$work/bin/d3d8-32.exe"
+fi
+expect "32-bit exit code is passed on" 64 "usage: probe_sandbox" "$bma" run "First one" "$work/bin/sandbox-32.exe"
+expect "64-bit exit code is passed on" 64 "usage: probe_sandbox" "$bma" run "First one" "$work/bin/sandbox-64.exe"
+expect "unsuitable method is refused" 125 "The program uses DirectX 8" "$bma" run "First one" "$work/bin/d3d8-32.exe" --method dxmt
+expect "missing method is refused" 125 "Not installed" "$bma" run "First one" "$work/bin/d3d11-64.exe" --method d3dmetal
+expect "log is kept" 0 "usage: probe_sandbox" "$bma" logs "First one"
+
+echo secret > "$work/canary/secret.txt"
+python3 -I -c '
+import socket
+s = socket.create_server(("127.0.0.1", 0))
+print(s.getsockname()[1], flush=True)
+while True: s.accept()[0].close()' > "$work/port" &
+listener=$!
+for _ in $(seq 50); do [ -s "$work/port" ] && break; sleep 0.1; done
+reach=(-- "Z:$work/canary/secret.txt" "Z:$work/canary" "$(cat "$work/port")")
+expect "32-bit program reaches files and network without the sandbox" 1 "read=1 list=1 write=1 connect=1" "$bma" run "First one" "$work/bin/sandbox-32.exe" "${reach[@]}"
+expect "32-bit program is contained by --sandbox" 0 "read=0 list=0 write=0 connect=0" "$bma" run "First one" "$work/bin/sandbox-32.exe" --sandbox "${reach[@]}"
+expect "64-bit program is contained by --sandbox" 0 "read=0 list=0 write=0 connect=0" "$bma" run "First one" "$work/bin/sandbox-64.exe" --sandbox "${reach[@]}"
+expect "DirectX 11 in the sandbox" 0 "PASS shaders ran" "$bma" run "First one" "$work/bin/d3d11-64.exe" --sandbox ${dxmt[@]+"${dxmt[@]}"}
+expect "bottle stays sandboxed without --sandbox" 0 "read=0 list=0 write=0 connect=0" "$bma" run "First one" "$work/bin/sandbox-64.exe" "${reach[@]}"
+
+"$bma" run "First one" "$work/bin/sleep-64.exe" > /dev/null 2>&1 &
+sleeper=$!
+check "bottle shows as running" wait_for_state "First one" "running (sandbox)"
+expect "sandbox can't be turned off while programs run" 1 "still running" "$bma" bottle sandbox "First one" off
+expect "running bottle isn't duplicated" 1 "still running" "$bma" bottle duplicate "First one" "Copy"
+expect "running bottle isn't deleted" 1 "still running" "$bma" bottle delete "First one" --yes
+expect "stop" 0 "Stopped" "$bma" stop "First one"
+wait "$sleeper" && status=0 || status=$?
+check "bma run ends when the bottle is stopped (exit $status)" test "$status" -ne 0
+expect "stop again" 0 "wasn't running" "$bma" stop "First one"
+expect "turn the sandbox off" 0 "now run without the sandbox" "$bma" bottle sandbox "First one" off
+expect "sandbox is off" 1 "read=1 list=1 write=1 connect=1" "$bma" run "First one" "$work/bin/sandbox-64.exe" "${reach[@]}"
+
+"$bma" run "First one" "$work/bin/sleep-32.exe" > /dev/null 2>&1 &
+sleeper=$!
+check "32-bit program is running" wait_for_state "First one" "running"
+expect "sandboxed and normal programs aren't mixed" 125 "already running without the sandbox" "$bma" run "First one" "$work/bin/sandbox-64.exe" --sandbox
+kill -TERM "$sleeper"
+wait "$sleeper" && status=0 || status=$?
+check "interrupting bma run ends the program (exit $status)" wait_for_state "First one" "stopped"
+
+expect "duplicate" 0 'to "Copy"' "$bma" bottle duplicate "First one" "Copy"
+copy=$(bottle_dir "Copy")
+check "copy has no links to the original" no_outside_links "$copy"
+expect "program runs in the copy" 0 "PASS shaders ran" "$bma" run "Copy" "$work/bin/d3d11-32.exe" ${dxmt[@]+"${dxmt[@]}"}
+expect "rename" 0 'to "Second"' "$bma" bottle rename "Copy" "Second"
+expect "stop the copy" 0 "topped" "$bma" stop "Second"
+
+ln -s "$work/canary" "$first/data/prefix/drive_c/outside"
+expect "delete" 0 'Deleted "First one"' "$bma" bottle delete "First one" --yes
+check "bottle is gone" test ! -e "$first"
+check "delete didn't follow a link" test -f "$work/canary/secret.txt"
+check "~/.wine wasn't created" test "$had_wine" = "$([ -e "$HOME/.wine" ] && echo yes || echo no)"
+[ $known -eq 0 ] || echo "The engine crashed in a known way, so not everything was tested. Run this again to get a full result."
+exit $failed

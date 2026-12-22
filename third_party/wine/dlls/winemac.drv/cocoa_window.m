@@ -4111,6 +4111,28 @@ void macdrv_view_release_metal_view(WineMetalView *view)
 
 @end
 
+/* The layer that another process shows. Nothing tells this process when the window changes, so the
+ * layer is as large as the pictures drawn into it. The window's process clips it to the window. */
+@interface WineRemoteMetalLayer : CAMetalLayer
+@end
+
+@implementation WineRemoteMetalLayer
+
+- (void) setDrawableSize:(CGSize)size
+{
+    CGFloat scale = self.contentsScale;
+
+    [super setDrawableSize:size];
+    if (size.width <= 0 || size.height <= 0 || scale <= 0) return;
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    self.bounds = CGRectMake(0, 0, size.width / scale, size.height / scale);
+    [CATransaction commit];
+}
+
+@end
+
 @interface WineCAContextSwapChain : NSObject <WineMetalSwapChain>
 {
     void* hwnd;
@@ -4138,7 +4160,7 @@ void macdrv_view_release_metal_view(WineMetalView *view)
         return nil;
     }
 
-    offscreen_layer = [[CAMetalLayer alloc] init];
+    offscreen_layer = [[WineRemoteMetalLayer alloc] init];
     if (!offscreen_layer)
     {
         macdrv_release_metal_device(device);
@@ -4252,6 +4274,23 @@ void macdrv_window_release_ca_layer_host_view(WineWindow *window, unsigned int c
 
         if ([content_view isKindOfClass:[WineContentView class]])
             [(WineContentView*)content_view removeCALayerHostView:context_id];
+    });
+}
+}
+
+/***********************************************************************
+ *              macdrv_view_show_remote_layer
+ *
+ * Shows the layer that another process exported as context_id in a view. It stays there until the
+ * view is disposed of. The view clips it, because that layer has a size of its own.
+ */
+void macdrv_view_show_remote_layer(WineContentView *view, unsigned int context_id)
+{
+@autoreleasepool
+{
+    OnMainThreadAsync(^{
+        view.layer.masksToBounds = YES;
+        [view addCALayerHostViewWithContextId:context_id];
     });
 }
 }

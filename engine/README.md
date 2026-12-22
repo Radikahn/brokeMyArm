@@ -16,6 +16,8 @@ tools/test-turn engine/window-test/run.sh "$engine"   # what a Direct3D 11 windo
 
 The window test loads a small library into Wine that reads back the picture macOS shows for the program's own window, which needs no permission. It covers resizing, moving, GDI drawing over the picture, several swap chains on one window, and child windows. The display has to be on. If it's off, the test says so and exits with 75.
 
+`engine/window-test/remote-test.sh "$engine"` does the same for windows that another process draws into. With the display off it still runs, and checks where the other processes' layers are instead of the picture.
+
 You need Xcode, but not its Metal toolchain: the script gets the version it wants through `xcodebuild` and runs it from the cache.
 
 ### What it changes outside `$BMA_CACHE`
@@ -88,7 +90,7 @@ Every engine has this file at its root, next to `bin/`:
   "windowsArchitectures": ["i386", "x86_64"],
   "graphicsMethods": ["dxmt", "wine"],
   "fixes": ["wow64-mode-switch", "desktop-output"],
-  "features": ["browser-arguments", "resizable-desktop"]
+  "features": ["browser-arguments", "resizable-desktop", "cross-process-windows"]
 }
 ```
 
@@ -116,6 +118,7 @@ In this engine, DXMT's `d3d10core`, `d3d11` and `dxgi` DLLs replace Wine's. So `
 |---|---|
 | `browser-arguments` | Adds switches to a program's command line when it starts, from the text value `BrowserArguments` in `HKEY_CURRENT_USER\Software\Wine\AppDefaults\program.exe`. It leaves out processes that have a `--type`, which are Chromium's own helpers. Launchers need this. See [docs/launchers.md](../docs/launchers.md#the-biggest-obstacle-the-window-stays-black) |
 | `resizable-desktop` | The window of a game in a Wine desktop can have any size and go to full screen. `PresentedFullScreen` = `y` under `HKEY_CURRENT_USER\Software\Wine\Mac Driver` starts it in full screen. See [Game windows of any size](#game-windows-of-any-size) |
+| `cross-process-windows` | Shows what a program draws with Direct3D 10 or 11 into a window of another process. Chromium browsers draw like that, and so do the launchers that have one built in. Without it, creating the swap chain fails with 0x80004005 |
 
 Both lists are written in `build.sh`, so change them together with the code they name.
 

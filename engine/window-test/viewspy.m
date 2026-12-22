@@ -1,7 +1,12 @@
-// Loaded into Wine by run.sh. Watches for the windows window.c opens and checks
-// what macOS really shows: a process may read its own windows without the screen
-// recording permission.
+// Loaded into Wine by run.sh and remote-test.sh. Watches for the windows that
+// window.c and remote.c open and checks what macOS really shows: a process may
+// read its own windows without the screen recording permission.
+//
+// SPY_PICTURES=0   don't look at the picture, for when the display is off
+// SPY_SCALE=0.5    Mac points per Windows pixel, for Wine's Retina mode
+// SPY_SETTLE_MS    how long a title has to stay before its check, 1000 by default
 #import <Cocoa/Cocoa.h>
+#import <QuartzCore/QuartzCore.h>
 #import <dlfcn.h>
 
 typedef CGImageRef (*capture_fn)(CGRect, CGWindowListOption, CGWindowID, CGWindowImageOption);
@@ -14,11 +19,58 @@ static void dump(NSView *view, int depth) {
     for (NSView *sub in view.subviews) dump(sub, depth + 1);
 }
 
+static double number_from(const char *name, double otherwise) {
+    const char *value = getenv(name);
+    return value ? atof(value) : otherwise;
+}
+
+// What other processes draw arrives as CALayerHost layers in views of the window.
+// Their pictures can't be read from here, but where they are and whether they are
+// hidden can, also while the display is off.
+static void find_hosts(NSView *view, NSView *content, NSMutableArray<NSValue *> *visible, NSMutableString *all) {
+    for (CALayer *layer in view.layer.sublayers) {
+        if (![layer isKindOfClass:NSClassFromString(@"CALayerHost")]) continue;
+        BOOL hidden = layer.hidden || view.hiddenOrHasHiddenAncestor;
+        BOOL fills = CGRectEqualToRect(layer.frame, view.layer.bounds);
+        NSRect rect = [view convertRect:view.bounds toView:content];
+        [all appendFormat:@" [%g %g %g %g%s%s%s]", rect.origin.x, rect.origin.y, rect.size.width, rect.size.height,
+                          hidden ? " hidden" : "", fills ? "" : " not filling its view", view.layer.masksToBounds ? "" : " not clipped"];
+        if (!hidden && fills && view.layer.masksToBounds) [visible addObject:[NSValue valueWithRect:rect]];
+    }
+    for (NSView *sub in view.subviews) find_hosts(sub, content, visible, all);
+}
+
+// kind R: exactly one visible layer of another process covers the area, and no other
+// reaches into it. kind N: none does.
+static void check_hosts(NSWindow *window, const char *step, char kind, NSRect want) {
+    NSMutableArray<NSValue *> *visible = [NSMutableArray new];
+    NSMutableString *all = [NSMutableString new];
+    int exact = 0, touching = 0;
+
+    find_hosts(window.contentView, window.contentView, visible, all);
+    for (NSValue *value in visible) {
+        NSRect rect = value.rectValue;
+        if (NSIsEmptyRect(NSIntersectionRect(rect, want))) continue;
+        touching++;
+        if (fabs(rect.origin.x - want.origin.x) <= 1 && fabs(rect.origin.y - want.origin.y) <= 1 &&
+            fabs(rect.size.width - want.size.width) <= 1 && fabs(rect.size.height - want.size.height) <= 1) exact++;
+    }
+    BOOL ok = kind == 'R' ? exact == 1 && touching == 1 : touching == 0;
+    fprintf(stderr, "SPY %s  %s layers: want %s at %g %g %g %g, got%s\n", ok ? "PASS" : "FAIL", step,
+            kind == 'R' ? "one" : "none", want.origin.x, want.origin.y, want.size.width, want.size.height,
+            all.length ? all.UTF8String : " none");
+    if (!ok || getenv("SPY_VERBOSE")) dump(window.contentView, 0);
+}
+
 static void check(NSWindow *window) {
-    char step[64];
+    char step[64], kind = 0;
     unsigned want;
-    double x, y, w, h;
-    if (sscanf(window.title.UTF8String, "BMA %63s %x %lf %lf %lf %lf", step, &want, &x, &y, &w, &h) != 6) return;
+    double x, y, w, h, scale = number_from("SPY_SCALE", 1);
+    if (sscanf(window.title.UTF8String, "BMA %63s %x %lf %lf %lf %lf %c", step, &want, &x, &y, &w, &h, &kind) < 6) return;
+    x *= scale, y *= scale, w *= scale, h *= scale;
+
+    if (kind == 'R' || kind == 'N') check_hosts(window, step, kind, NSMakeRect(x, y, w, h));
+    if (!number_from("SPY_PICTURES", 1)) return;
 
     capture_fn capture = (capture_fn)dlsym(RTLD_DEFAULT, "CGWindowListCreateImage");
     CGImageRef image = capture ? capture(CGRectNull, kCGWindowListOptionIncludingWindow, (CGWindowID)window.windowNumber,
@@ -50,7 +102,8 @@ static void check(NSWindow *window) {
         for (int shift = 0; shift < 24; shift += 8)
             if (abs((int)(p >> shift & 255) - (int)(want >> shift & 255)) > 90) { bad++; break; }
     }
-    if (x > 12) {
+    // Not when the colour is the window's own: then it is all around, too.
+    if (x > 12 && kind != 'N' && kind != '?') {
         uint32_t p = pixels[(size_t)(top + y + h / 2) * width + (size_t)(x - 8)] & 0xffffff;
         sprintf(got + strlen(got), " outside %06x", p);
         if (p == want) bad++;
@@ -77,7 +130,7 @@ __attribute__((constructor)) static void start(void) {
             if (![seen[key] isEqual:window.title]) {
                 seen[key] = window.title;
                 since[key] = NSDate.date;
-            } else if (since[key] && -since[key].timeIntervalSinceNow > 1) {
+            } else if (since[key] && -since[key].timeIntervalSinceNow > number_from("SPY_SETTLE_MS", 1000) / 1000) {
                 // Settled for a second, and the program holds each step for two.
                 since[key] = nil;
                 check(window);

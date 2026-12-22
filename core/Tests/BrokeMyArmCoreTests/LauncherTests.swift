@@ -35,6 +35,9 @@ struct LauncherTests {
         try put("Program Files/Moonbase/moonbase.exe", PEBuilder().build(), in: id)
         return id
     }
+    private func features(_ names: [String]) throws {
+        try test.directory.file("engines/engine-1/engine.json", JSONEncoder().encode(EngineManifest(manifestVersion: 1, features: names)))
+    }
     private var lastArguments: [String] { test.wine.state.withLock { $0.specs.last { $0.executable.lastPathComponent == "wine" }?.arguments ?? [] } }
 
     // MARK: The recipe
@@ -68,7 +71,7 @@ struct LauncherTests {
     }
 
     @Test func registryFile() throws {
-        let file = try #require(try recipe().registryFile)
+        let file = try #require(try recipe().registryFile())
         #expect(file.prefix(2) == Data([0xFF, 0xFE]))
         #expect(String(data: file, encoding: .utf16) == [
             "Windows Registry Editor Version 5.00", "",
@@ -116,6 +119,34 @@ struct LauncherTests {
         let files = test.wine.state.withLock { $0.registryFiles }
         #expect(files.count == 2 && files[1].contains("--three"))
         try await runner.stop(id)
+    }
+
+    /// The two ways to keep a launcher's window from staying black.
+    @Test func theBrowserCanDrawFromASeparateProcess() async throws {
+        let id = try await installed()
+        #expect(try store.bottle(id).settings.launcher?.browser == .oneProcess)
+        await #expect(throws: CoreError.self) { try await store.setLauncherBrowser(.separateProcess, in: id) }
+
+        try features(["browser-arguments", "cross-process-windows"])
+        try await store.setLauncherBrowser(.separateProcess, in: id)
+        #expect(try BottleSettings.read(store.bottle(id).settings.encoded(), path: "x").launcher?.browser == .separateProcess)
+        _ = try await runner.openLauncher(in: id)
+        var files = test.wine.state.withLock { $0.registryFiles }
+        #expect(files.count == 2 && files[1].contains(#""BrowserArguments"=-"#) && !files[1].contains("--one"))
+
+        try await store.setLauncherBrowser(.oneProcess, in: id)
+        _ = try await runner.openLauncher(in: id)
+        files = test.wine.state.withLock { $0.registryFiles }
+        #expect(files.count == 3 && files[2].contains("--one"))
+
+        // An engine without it gets the switches, whatever was chosen.
+        try await store.setLauncherBrowser(.separateProcess, in: id)
+        try features([])
+        _ = try await runner.openLauncher(in: id)
+        #expect(test.wine.state.withLock { $0.registryFiles.count } == 3)
+        try await runner.stop(id)
+        let other = try await store.create(name: "Any").id
+        await #expect(throws: CoreError.self) { try await store.setLauncherBrowser(.oneProcess, in: other) }
     }
 
     @Test func whatALauncherNeeds() async throws {

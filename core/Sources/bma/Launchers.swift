@@ -13,8 +13,12 @@ struct LauncherCommand: AsyncParsableCommand {
               bma launcher games "Steam"
               bma launcher play "Steam" "Tiny Orbit"
               bma launcher quit "Steam" --game "Tiny Orbit"
+
+            If its window stays black, have its built-in browser draw the other way, quit the launcher and open it again:
+
+              bma launcher browser "Steam" separate-process
             """,
-        subcommands: [List.self, Install.self, Open.self, Games.self, Play.self, Quit.self])
+        subcommands: [List.self, Install.self, Open.self, Games.self, Play.self, Quit.self, Browser.self])
 
     struct List: AsyncParsableCommand {
         static let configuration = CommandConfiguration(abstract: "List the launchers we know, and the ones that are installed.")
@@ -95,6 +99,25 @@ struct LauncherCommand: AsyncParsableCommand {
         }
     }
 
+    struct Browser: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Show or change how a launcher's built-in browser draws its pages.",
+            discussion: """
+                one-process: with switches that keep the drawing in the browser's own process. This is the default.
+                separate-process: without them, as on Windows. Needs an engine that lists cross-process-windows.
+                Try the other one if the launcher's window stays black, is empty or flickers.
+                """)
+        @Argument(help: "The bottle's name.") var bottle: String
+        @Argument(help: "one-process or separate-process.") var way: LauncherBrowser?
+
+        func run() async throws {
+            let status = try await launcherStatus(bottle)
+            guard let way else { return print(status.bottle.settings.launcher?.browser.rawValue ?? "") }
+            try await workspace.bottles.setLauncherBrowser(way, in: status.id)
+            print("\(status.recipe.name)'s browser: \(way.rawValue)." + (status.isRunning ? " Quit \(status.recipe.name) and open it again to see it." : ""))
+        }
+    }
+
     struct Quit: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Ask a launcher to end, or force quit one of its games with --game, which leaves the launcher running.")
@@ -115,6 +138,8 @@ struct LauncherCommand: AsyncParsableCommand {
         }
     }
 }
+
+extension LauncherBrowser: ExpressibleByArgument {}
 
 private func launcherStatus(_ name: String) async throws -> LauncherStatus {
     let bottle = try workspace.bottles.bottle(named: name)

@@ -19,16 +19,19 @@ A launcher needs the internet, so its bottle can't use the sandbox. Everything i
 
 ## The biggest obstacle: the window stays black
 
-Both launchers draw their pages with an embedded Chromium browser. Chromium draws from a second process, its GPU process, into a window that belongs to the first. Neither upstream Wine's Mac driver nor DXMT supports that:
-
-- `third_party/wine/dlls/winemac.drv/window.c`: "Cross-process child window Metal swapchains are not implemented"
-- `third_party/dxmt/src/d3d11/d3d11_swapchain.cpp`: "cross-process swapchain not supported yet"
+Both launchers draw their pages with an embedded Chromium browser. Chromium draws from a second process, its GPU process, into a window that belongs to the first. Upstream Wine's Mac driver and DXMT refuse that: "Cross-process child window Metal swapchains are not implemented" and "cross-process swapchain not supported yet".
 
 Reports of a black Steam window with this combination: [Wine bug 60263](https://bugs.winehq.org/show_bug.cgi?id=60263), [DXMT issue 141](https://github.com/3Shain/dxmt/issues/141), [Gcenx issues 170](https://github.com/Gcenx/macOS_Wine_builds/issues/170) and [174](https://github.com/Gcenx/macOS_Wine_builds/issues/174). The Windows programs start and sign-in works behind the black picture, so a black window doesn't mean the launcher is broken.
 
-There are two ways out.
+There are two ways out. Our engine has both, and each launcher's bottle has a setting that chooses, because nobody can tell which one works better before trying the real launcher. To change it, quit the launcher, run this and open it again:
 
-**1. Switches that keep the browser in one process.** This is what we do. Steam doesn't pass on such switches from its own command line (measured in DXMT issue 141), so Wine has to add them when the browser starts. Recipes list them under `browserArguments`. Only engines whose `engine.json` names the feature `browser-arguments` add them.
+```sh
+bma launcher browser "Steam" separate-process   # way 2; one-process is way 1, the default
+```
+
+An assistant does the same with `launcher_browser` of `update_bottle`.
+
+**1. Switches that keep the browser in one process.** This is the default. Steam doesn't pass on such switches from its own command line (measured in DXMT issue 141), so Wine has to add them when the browser starts. Recipes list them under `browserArguments`. Only engines whose `engine.json` names the feature `browser-arguments` add them.
 
 | Program | Switches | Reported to work by |
 |---|---|---|
@@ -38,7 +41,10 @@ There are two ways out.
 
 None of these reports used Wine 12, and they don't agree on the best set for Steam. Others replace `steamwebhelper.exe` with a program of their own. We don't: Steam puts the original back when it updates.
 
-**2. Let one process show what another one draws.** The better fix, because the browser then runs as it was made to. A [working version](https://github.com/codeWonderland/neutron/blob/main/tools/wine-dxmt/winemac-remote-metal.patch) for Wine 11.18 needs about 620 lines in Wine's Mac driver and [a small change in DXMT](https://github.com/codeWonderland/neutron/blob/main/tools/dxmt-patch/cross-process-swapchain.patch). We haven't ported it. It needs someone who can look at the screen, and it's the next thing to do if the switches aren't enough.
+**2. Let one process show what another one draws.** The browser then runs as it was made to, without switches. It needs an engine whose `engine.json` names the feature `cross-process-windows`. The process that draws puts its Metal layer in a `CAContext`, and the process with the window shows that with a `CALayerHost`. Chromium does the same on macOS. The code is in `dxmt.c` of Wine's Mac driver, and learned from [neutron](https://github.com/codeWonderland/neutron/blob/main/tools/wine-dxmt/winemac-remote-metal.patch), which does it for Wine 11.18. Our tests cover windows that move, change size, hide and close, and processes that crash. Two things may look wrong in a real launcher:
+
+- Browser windows that overlap inside one window are stacked in the order they were made.
+- The picture may flash while you change the window's size, if the browser makes a new swap chain each time. neutron keeps the old picture for another 250 ms to avoid that.
 
 ## Steam
 
@@ -103,7 +109,6 @@ We haven't ported any of these, because we can't test them without the launchers
 
 | Change | For | Where |
 |---|---|---|
-| Show another process's drawing in a child window | Steam, EA app and every Chromium browser | [neutron](https://github.com/codeWonderland/neutron/blob/main/tools/wine-dxmt/winemac-remote-metal.patch), [Wine bug 60263](https://bugs.winehq.org/show_bug.cgi?id=60263) |
 | Wait for more than 64 pipes | Steam after many games | [Wine bug 55705](https://bugs.winehq.org/show_bug.cgi?id=55705) |
 | Read a connection's port once it's connected | Steam with a network filter | [Wine bug 60704](https://bugs.winehq.org/show_bug.cgi?id=60704) |
 | Keep named keys | Epic Games Launcher's sign-in | [Alloy 0022](https://github.com/FlakeIdea/alloy/tree/main/patches/wine) |
@@ -144,8 +149,9 @@ When something fails, the Steam page has **Show Logs**, the engine and **Advance
 
 | Problem | Look at | Try |
 |---|---|---|
-| Black window | `pgrep -fl steamwebhelper` has to show `--in-process-gpu`. The log may say "cross-process" | Sign-in may still work behind it. Then change `browserArguments` in `recipes/steam/launcher.json` by adding `--single-process`, and add `"arguments": ["-no-cef-sandbox", "-cef-single-process", "-noverifyfiles"]`. Run `app/build.sh`, **Stop Everything**, open Steam again |
-| Still black | Same | Add `--disable-d3d11 --enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader` to the switches. If nothing works, port the Mac driver patch from [above](#the-biggest-obstacle-the-window-stays-black) |
+| Black window | `engine.json` lists `cross-process-windows` | First: quit Steam, `bma launcher browser "Steam" separate-process`, open Steam again. Go back with `one-process` |
+| Black window both ways | With `one-process`, `pgrep -fl steamwebhelper` has to show `--in-process-gpu`. The log may say "cross-process" | Sign-in may still work behind it. Then change `browserArguments` in `recipes/steam/launcher.json` by adding `--single-process`, and add `"arguments": ["-no-cef-sandbox", "-cef-single-process", "-noverifyfiles"]`. Run `app/build.sh`, **Stop Everything**, open Steam again |
+| Still black | Same | Add `--disable-d3d11 --enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader` to the switches. If nothing works, see [the two ways out](#the-biggest-obstacle-the-window-stays-black) |
 | Window can't connect, or 0x3008 | Is the Mac online? | Quit Tailscale, then **Stop Everything** and open Steam again |
 | Sign-in fails or waits forever | Log lines with `bcrypt`, `ncrypt`, `secur32` or `winhttp` | Try the QR code, then the password |
 | Download stalls | `bma launcher games Steam` (percent, paused), free space on the page's Drives | Pause and resume in Steam; quit Tailscale; **Stop Everything** and open again |
@@ -163,7 +169,8 @@ A game that is still downloading may already look ready in our list, because the
 
 | Problem | Look at | Try |
 |---|---|---|
-| Black or empty window, or none | `pgrep -fl EADesktop` has to show `--in-process-gpu` and not `--disable-gpu` | In `recipes/ea-app/launcher.json`, add `--no-sandbox` to `browserArguments`, run `app/build.sh`, **Stop Everything**, open again |
+| Black or empty window, or none | `engine.json` lists `cross-process-windows` | First: quit the EA app, `bma launcher browser "EA app" separate-process`, open it again. Go back with `one-process` |
+| The same both ways | With `one-process`, `pgrep -fl EADesktop` has to show `--in-process-gpu` and not `--disable-gpu` | In `recipes/ea-app/launcher.json`, add `--no-sandbox` to `browserArguments`, run `app/build.sh`, **Stop Everything**, open again |
 | Asks to be installed again and again | Log lines about `EABackgroundService` | **Stop Everything**, open again. Then **Remove** it and install once more |
 | Installer fails | The log. It needs Mono, which the engine includes | Run the installer again from the page |
 | Window can't connect, or sign-in fails | Log lines with `winhttp`, `bcrypt`, `secur32` | Quit Tailscale, **Stop Everything**, open again |

@@ -1321,6 +1321,8 @@ void macdrv_DestroyWindow(HWND hwnd)
 
     TRACE("%p\n", hwnd);
 
+    macdrv_dxmt_window_destroyed(hwnd);
+
     if (!(data = get_win_data(hwnd))) return;
 
     if (data->drag_event) NtSetEvent(data->drag_event, NULL);
@@ -1612,20 +1614,13 @@ LRESULT macdrv_WindowMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         perform_inactive_window_command(hwnd, wp, lp);
         return 0;
     case WM_MACDRV_CREATE_REMOTE_LAYER:
-        if ((data = get_win_data(hwnd)))
-        {
-            TRACE("WM_MACDRV_CREATE_REMOTE_LAYER context_id %u\n", (unsigned int)lp);
-            if (data->cocoa_window) macdrv_window_create_ca_layer_host_view(data->cocoa_window, (unsigned int)lp);
-            release_win_data(data);
-        }
+        /* A child window has no Cocoa window of its own, so this goes the way of DXMT's views */
+        TRACE("WM_MACDRV_CREATE_REMOTE_LAYER context_id %u pid %u\n", (unsigned int)lp, (unsigned int)wp);
+        macdrv_dxmt_show_remote_layer(hwnd, (unsigned int)lp, (pid_t)wp);
         return 0;
     case WM_MACDRV_RELEASE_REMOTE_LAYER:
-        if ((data = get_win_data(hwnd)))
-        {
-            TRACE("WM_MACDRV_RELEASE_REMOTE_LAYER context_id %u\n", (unsigned int)lp);
-            if (data->cocoa_window) macdrv_window_release_ca_layer_host_view(data->cocoa_window, (unsigned int)lp);
-            release_win_data(data);
-        }
+        TRACE("WM_MACDRV_RELEASE_REMOTE_LAYER context_id %u\n", (unsigned int)lp);
+        macdrv_dxmt_remove_remote_layer(hwnd, (unsigned int)lp);
         return 0;
     }
 
@@ -1636,7 +1631,8 @@ LRESULT macdrv_WindowMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
 void macdrv_create_remote_layer(void* hwnd_ptr, unsigned int context_id)
 {
-    NtUserPostMessage((HWND)hwnd_ptr, WM_MACDRV_CREATE_REMOTE_LAYER, 0, context_id);
+    /* The window's process uses our pid to notice when we are gone without releasing the layer */
+    NtUserPostMessage((HWND)hwnd_ptr, WM_MACDRV_CREATE_REMOTE_LAYER, getpid(), context_id);
 }
 
 

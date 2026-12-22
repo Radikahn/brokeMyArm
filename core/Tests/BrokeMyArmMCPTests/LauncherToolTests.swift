@@ -58,4 +58,16 @@ struct LauncherToolTests {
         #expect(test.test.wine.state.withLock { $0.specs.last?.arguments.suffix(2) } == ["-play", "15"])
         await #expect(try test.error("play_game", ["game": "Nothing"]).contains("Nothing"))
     }
+
+    @Test func aBlackWindowCanBeTriedTheOtherWay() async throws {
+        let test = try await server()
+        _ = try await install(test)
+        #expect(try await test.call("get_bottle", ["bottle": "Moonbase"])["launcher"]?["browser"] == "one-process")
+        await #expect(try test.error("update_bottle", ["bottle": "Moonbase", "launcher_browser": "separate-process"]).contains("cross-process-windows"))
+
+        for engine in ["engine-1", "engine-2"] { try test.test.directory.file("engines/\(engine)/engine.json", Data(#"{"manifestVersion": 1, "features": ["cross-process-windows"]}"#.utf8)) }
+        let changed = try await test.call("update_bottle", ["bottle": "Moonbase", "launcher_browser": "separate-process"])
+        #expect(changed["result"]?["launcher_browser"] == "separate-process")
+        #expect(try test.store.bottle(named: "Moonbase").settings.launcher?.browser == .separateProcess)
+    }
 }

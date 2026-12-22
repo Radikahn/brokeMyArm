@@ -5,6 +5,9 @@ extension Engine {
     /// built-in browser the switches it needs. See docs/launchers.md.
     public var showsLaunchers: Bool { manifest?.features?.contains("browser-arguments") == true }
 
+    /// Whether a window can show what another process draws into it, as browsers do.
+    public var showsOtherProcesses: Bool { manifest?.features?.contains("cross-process-windows") == true }
+
     public static let launcherCaution = "This engine can't show the pages of a game launcher, so its window will probably stay black. Use a newer engine."
 }
 

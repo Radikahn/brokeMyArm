@@ -142,7 +142,7 @@ extension JSON {
     static func launcher(_ status: LauncherStatus) -> JSON {
         .fields([
             "name": .string(status.recipe.name), "id": .string(status.recipe.id), "installed": .bool(status.isInstalled),
-            "state": status.isRunning ? "running" : "stopped", "also_ends_when_quit": status.whatElseEnds.map(JSON.name),
+            "state": status.isRunning ? "running" : "stopped", "browser": (status.bottle.settings.launcher?.browser.rawValue).map(JSON.string), "also_ends_when_quit": status.whatElseEnds.map(JSON.name),
             "games": .array(status.library.games.map { game in
                 .fields([
                     "id": .string(game.id), "name": .name(game.name), "installed": .bool(game.isInstalled),

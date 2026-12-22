@@ -7,8 +7,25 @@ public struct BottleLauncher: Codable, Hashable, Sendable {
     /// `LauncherRecipe.setupVersion` of what has been set up in the bottle. When the
     /// recipe changes, it's set up again before the next start.
     var setUp: String?
+    /// How its built-in browser draws. Nil means that nobody chose.
+    var browserChoice: LauncherBrowser?
+    public var browser: LauncherBrowser { browserChoice ?? .oneProcess }
+
+    private enum CodingKeys: String, CodingKey {
+        case recipe, setUp, browserChoice = "browser"
+    }
 
     public init(recipe: String) { self.recipe = recipe }
+}
+
+/// How a launcher's built-in browser draws its pages. Both ways are meant to keep them
+/// from staying black, and only trying the launcher tells which one works better.
+public enum LauncherBrowser: String, Codable, CaseIterable, Sendable {
+    /// With the recipe's switches, which keep the drawing in the browser's own process.
+    case oneProcess = "one-process"
+    /// Without switches: the browser draws from a process of its own, as on Windows.
+    /// Needs an engine that can show that.
+    case separateProcess = "separate-process"
 }
 
 extension RecipeStore {
@@ -31,6 +48,21 @@ extension BottleStore {
         let bottle = try bottle(id)
         try bottle.paths.checkFolders()
         return try LauncherLibraryReader(library: recipe.library, driveC: bottle.paths.driveC, folders: bottle.settings.folders).read()
+    }
+}
+
+extension BottleStore {
+    /// Chooses how the launcher's built-in browser draws. It counts from the next time
+    /// the launcher is opened after it has ended.
+    @concurrent
+    @discardableResult
+    public func setLauncherBrowser(_ browser: LauncherBrowser, in id: Bottle.ID) async throws -> Bottle {
+        let bottle = try bottle(id)
+        guard bottle.settings.launcher != nil else { throw CoreError.invalidSetting(reason: "\"\(bottle.name)\" has no game launcher") }
+        if browser == .separateProcess, try !engines.engine(bottle.settings.engine).showsOtherProcesses {
+            throw CoreError.invalidSetting(reason: "this bottle's engine can't show what a browser draws from a separate process. Change to an engine whose engine.json lists cross-process-windows")
+        }
+        return try await updateSettings(id) { $0.launcher?.browserChoice = browser }
     }
 }
 
@@ -88,10 +120,13 @@ extension ProgramRunner {
         guard let recipe = try launcher(in: id) else { return }
         let (handle, lock) = try await store.lock(id)
         defer { lock.release() }
-        let bottle = try store.bottle(id), version = recipe.setupVersion
+        let bottle = try store.bottle(id)
+        // After a change to an engine that can't do it, the switches are still the best there is.
+        let isSeparate = try bottle.settings.launcher?.browser == .separateProcess && store.engines.engine(bottle.settings.engine).showsOtherProcesses
+        let browser = isSeparate ? LauncherBrowser.separateProcess : .oneProcess, version = recipe.setupVersion(browser)
         guard bottle.settings.launcher?.setUp != version else { return }
         try bottle.paths.checkFolders()
-        if let registry = recipe.registryFile {
+        if let registry = recipe.registryFile(browser) {
             let name = "BrokeMyArm launcher.reg", folder = try handle.open("data").open("tmp")
             try folder.replaceFile(name, with: registry)
             defer { try? folder.removeFile(name) }

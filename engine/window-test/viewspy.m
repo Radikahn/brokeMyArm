@@ -40,14 +40,26 @@ static void find_hosts(NSView *view, NSView *content, NSMutableArray<NSValue *> 
     for (NSView *sub in view.subviews) find_hosts(sub, content, visible, all);
 }
 
+// What the process itself draws is in WineMetalViews.
+static void find_metal(NSView *view, NSView *content, NSMutableArray<NSValue *> *visible, NSMutableString *all) {
+    if ([view.className isEqual:@"WineMetalView"]) {
+        BOOL hidden = view.hiddenOrHasHiddenAncestor;
+        NSRect rect = [view convertRect:view.bounds toView:content];
+        [all appendFormat:@" [%g %g %g %g%s]", rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, hidden ? " hidden" : ""];
+        if (!hidden) [visible addObject:[NSValue valueWithRect:rect]];
+    }
+    for (NSView *sub in view.subviews) find_metal(sub, content, visible, all);
+}
+
 // kind R: exactly one visible layer of another process covers the area, and no other
-// reaches into it. kind N: none does.
+// reaches into it. kind N: none does. L and M: the same for the process's own.
 static void check_hosts(NSWindow *window, const char *step, char kind, NSRect want) {
     NSMutableArray<NSValue *> *visible = [NSMutableArray new];
     NSMutableString *all = [NSMutableString new];
     int exact = 0, touching = 0;
 
-    find_hosts(window.contentView, window.contentView, visible, all);
+    BOOL one = kind == 'R' || kind == 'L';
+    (kind == 'L' || kind == 'M' ? find_metal : find_hosts)(window.contentView, window.contentView, visible, all);
     for (NSValue *value in visible) {
         NSRect rect = value.rectValue;
         if (NSIsEmptyRect(NSIntersectionRect(rect, want))) continue;
@@ -55,9 +67,9 @@ static void check_hosts(NSWindow *window, const char *step, char kind, NSRect wa
         if (fabs(rect.origin.x - want.origin.x) <= 1 && fabs(rect.origin.y - want.origin.y) <= 1 &&
             fabs(rect.size.width - want.size.width) <= 1 && fabs(rect.size.height - want.size.height) <= 1) exact++;
     }
-    BOOL ok = kind == 'R' ? exact == 1 && touching == 1 : touching == 0;
+    BOOL ok = one ? exact == 1 && touching == 1 : touching == 0;
     fprintf(stderr, "SPY %s  %s layers: want %s at %g %g %g %g, got%s\n", ok ? "PASS" : "FAIL", step,
-            kind == 'R' ? "one" : "none", want.origin.x, want.origin.y, want.size.width, want.size.height,
+            one ? "one" : "none", want.origin.x, want.origin.y, want.size.width, want.size.height,
             all.length ? all.UTF8String : " none");
     if (!ok || getenv("SPY_VERBOSE")) dump(window.contentView, 0);
 }
@@ -69,7 +81,7 @@ static void check(NSWindow *window) {
     if (sscanf(window.title.UTF8String, "BMA %63s %x %lf %lf %lf %lf %c", step, &want, &x, &y, &w, &h, &kind) < 6) return;
     x *= scale, y *= scale, w *= scale, h *= scale;
 
-    if (kind == 'R' || kind == 'N') check_hosts(window, step, kind, NSMakeRect(x, y, w, h));
+    if (kind && strchr("RNLM", kind)) check_hosts(window, step, kind, NSMakeRect(x, y, w, h));
     if (!number_from("SPY_PICTURES", 1)) return;
 
     capture_fn capture = (capture_fn)dlsym(RTLD_DEFAULT, "CGWindowListCreateImage");
@@ -103,7 +115,7 @@ static void check(NSWindow *window) {
             if (abs((int)(p >> shift & 255) - (int)(want >> shift & 255)) > 90) { bad++; break; }
     }
     // Not when the colour is the window's own: then it is all around, too.
-    if (x > 12 && kind != 'N' && kind != '?') {
+    if (x > 12 && kind != 'N' && kind != 'M' && kind != '?') {
         uint32_t p = pixels[(size_t)(top + y + h / 2) * width + (size_t)(x - 8)] & 0xffffff;
         sprintf(got + strlen(got), " outside %06x", p);
         if (p == want) bad++;

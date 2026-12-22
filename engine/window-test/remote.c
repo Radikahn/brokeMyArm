@@ -4,11 +4,13 @@
  *   remote-64.exe                        opens the windows, and starts the others
  *   remote-NN.exe draw WINDOW RRGGBB RRGGBB NAME
  *                                        draws the first colour into that window
+ *   remote-NN.exe local                  draws into child windows of its own
  *
  * The first process goes through what happens to such a window in real life. Its
  * window title says what should be visible, as in window.c, with one more letter:
  * "BMA <step> <rrggbb> <x> <y> <w> <h> <R|N|?>". R means that the colour comes
  * from another process, N that nothing from another process may be shown there.
+ * L and M are the same for what this process draws itself.
  * viewspy.m reads that and checks. */
 #define COBJMACROS
 #define INITGUID
@@ -335,10 +337,93 @@ static int host(void)
     return failed;
 }
 
+/* What a program draws into a child window of its own, as a browser does that has its GPU code in
+ * the same process, is shown by a view that knows nothing about the windows in between. */
+static int local(void)
+{
+    WNDCLASSA class = {0};
+    IDXGISwapChain *chain, *late_chain;
+    IDXGIAdapter *adapter;
+    IDXGIDevice *dxgi;
+    HWND panel, page, late;
+    RECT rect = {0, 0, 640, 480}, where;
+    const char *name = "local";
+    SIZE size;
+
+    if (getenv("BMA_STEP_MS")) hold = atoi(getenv("BMA_STEP_MS"));
+    DRAW_CHECK(D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0, D3D11_SDK_VERSION, &device, NULL, &context));
+    DRAW_CHECK(ID3D11Device_QueryInterface(device, &IID_IDXGIDevice, (void **)&dxgi));
+    DRAW_CHECK(IDXGIDevice_GetAdapter(dxgi, &adapter));
+    DRAW_CHECK(IDXGIAdapter_GetParent(adapter, &IID_IDXGIFactory, (void **)&factory));
+
+    class.lpfnWndProc = window_proc;
+    class.hInstance = GetModuleHandleA(NULL);
+    class.lpszClassName = "bma-remote-test";
+    class.hbrBackground = CreateSolidBrush(RGB(BACKGROUND >> 16, BACKGROUND >> 8 & 255, BACKGROUND & 255));
+    RegisterClassA(&class);
+    class.lpszClassName = "bma-remote-page";
+    class.hbrBackground = NULL;
+    RegisterClassA(&class);
+
+    AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
+    top = CreateWindowA("bma-remote-test", "", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, 120, 120, rect.right - rect.left,
+                        rect.bottom - rect.top, 0, 0, class.hInstance, NULL);
+    panel = CreateWindowA("bma-remote-test", "", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, 20, 20, 300, 220, top, 0, class.hInstance, NULL);
+    page = CreateWindowA("bma-remote-page", "", WS_CHILD | WS_VISIBLE, 20, 10, 240, 180, panel, 0, class.hInstance, NULL);
+    ShowWindow(top, SW_SHOWNOACTIVATE);
+    pump(200);
+
+    DRAW_CHECK(create_swapchain(page, &chain, &size));
+    DRAW_CHECK(present(chain, 0xff0000));
+    show("local", 0xff0000, page, 'L');
+
+    SetWindowPos(panel, 0, 240, 30, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    show("local-parent-moved", 0xff0000, page, 'L');
+
+    where = area_of(page);
+    ShowWindow(page, SW_HIDE);
+    show_rect("local-hidden", BACKGROUND, where, 'M');
+    ShowWindow(page, SW_SHOWNA);
+    DRAW_CHECK(present(chain, 0xff0000));
+    show("local-shown", 0xff0000, page, 'L');
+
+    ShowWindow(panel, SW_HIDE);
+    show_rect("local-parent-hidden", BACKGROUND, where, 'M');
+    ShowWindow(panel, SW_SHOWNA);
+    DRAW_CHECK(present(chain, 0xff0000));
+    show("local-parent-shown", 0xff0000, page, 'L');
+
+    ShowWindow(top, SW_HIDE);
+    pump(200);
+    ShowWindow(top, SW_SHOWNOACTIVATE);
+    DRAW_CHECK(present(chain, 0xff0000));
+    show("local-window-shown-again", 0xff0000, page, 'L');
+
+    /* Some programs make a window visible without telling anyone. Its picture shows all the same. */
+    late = CreateWindowA("bma-remote-page", "", WS_CHILD, 30, 290, 200, 150, top, 0, class.hInstance, NULL);
+    DRAW_CHECK(create_swapchain(late, &late_chain, &size));
+    SetWindowLongA(late, GWL_STYLE, WS_CHILD | WS_VISIBLE);
+    DRAW_CHECK(present(late_chain, 0x00ff00));
+    show("local-visible-by-style", 0x00ff00, late, 'L');
+
+    /* A window can close before the program gives up what it draws there. Changes to the windows
+     * around it must leave its view alone, which is gone. */
+    DestroyWindow(late);
+    SetWindowPos(top, 0, 150, 150, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(panel, 0, 200, 60, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    show("local-other-closed", 0xff0000, page, 'L');
+
+    IDXGISwapChain_Release(late_chain);
+    IDXGISwapChain_Release(chain);
+    say(failed ? "HOST FAILED" : "HOST DONE");
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     GetModuleFileNameA(NULL, self, sizeof self);
     if (argc == 6 && !strcmp(argv[1], "draw"))
         return draw((HWND)(ULONG_PTR)strtoull(argv[2], NULL, 10), strtoul(argv[3], NULL, 16), strtoul(argv[4], NULL, 16), argv[5]);
+    if (argc == 2 && !strcmp(argv[1], "local")) return local();
     return host();
 }

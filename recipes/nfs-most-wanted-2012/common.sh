@@ -24,6 +24,10 @@ engine=$(cd "$engine" && pwd -P)
 sandbox=$root/tools/sandbox/sandboxed-wine
 cc=$cache/toolchains/llvm-mingw-20261215-ucrt-macos-universal/bin/i686-w64-mingw32-clang
 game_dir_win='C:\Games\NFSMW'
+# The desktop's name is the window's title. BMA_SECONDS is for tests, so make those
+# windows say that they are one: what someone plays in a test copy can be lost.
+desktop_name=NFSMW
+[ -z "${BMA_SECONDS:-}" ] || desktop_name=TEST-do-not-play
 saves="drive_c/users/$(id -un)/Documents/Criterion Games" # settings and saves, in the prefix
 
 # Never load Mono or Gecko, never write menu entries, and don't start winedbg on

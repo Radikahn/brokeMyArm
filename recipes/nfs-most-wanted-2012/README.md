@@ -24,7 +24,7 @@ recipes/nfs-most-wanted-2012/play.sh
 
 Keys: any key at the title screen, then **A** accelerates, **Z** brakes and reverses, the arrow keys steer. The Up arrow does nothing.
 
-`play.sh` settings, all optional: `BMA_DESKTOP=1920x1080` for a bigger window, `BMA_AUDIO=off` for no sound, `BMA_SECONDS=60` to stop by itself, `BMA_HUD=1` for Metal's frame rate overlay. Its header lists the rest.
+`play.sh` settings, all optional: `BMA_DESKTOP=1920x1080` for a bigger window, `BMA_AUDIO=off` for no sound, `BMA_SECONDS=60` to stop by itself (for tests: the window is then called `TEST-do-not-play`), `BMA_HUD=1` for Metal's frame rate overlay. Its header lists the rest.
 
 ## Settings and why
 
@@ -111,8 +111,9 @@ On the Wine 11.23 engine DXMT can't draw in a window at all, so the game was onl
 The game also runs on the engine we build from source, in the version with the fix for the 32-bit crash (`local-fix`: Wine 12.0-rc3, DXMT 0.81). It isn't the default yet, because that engine can't be fetched yet.
 
 - One run of 6 minutes 15 seconds ended at its time limit without a crash: 18,629 frames, about three minutes of them driving on the open road, with a correct picture (`reports/fix-drive/`). The owner played part of it, with sound and Reverberation off, and said it works well.
-- Title screen and Origin notice: 59.9 frames a second. Driving: 40.8 on average, 23.1 in the slowest second. **Don't compare that with the table above.** The Mac's load average rose to 30 during this run, and it was a different stretch of road. A fair comparison needs a quiet Mac.
-- `BMA_AUDIO=off` doesn't silence this engine: Wine's CoreAudio driver was loaded in spite of it. That needs another way before this engine becomes the default.
+- Three more starts of 45 seconds each reached the title screen without a crash, at 59.8 to 59.9 frames a second (`reports/fix-start-1` to `-3`).
+- In the long run, title screen and Origin notice: 59.9 frames a second. Driving: 40.8 on average, 23.1 in the slowest second. **Don't compare that with the table above.** The Mac's load average rose to 30 during this run, and it was a different stretch of road. A fair comparison needs a quiet Mac.
+- `BMA_AUDIO=off` doesn't silence this engine: Wine's CoreAudio driver was loaded in spite of it. Setting `Audio` to an empty string under `HKCU\Software\Wine\Drivers` does. `play.sh` needs that before this engine becomes the default.
 
 ## Not tested yet
 

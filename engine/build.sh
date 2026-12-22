@@ -207,7 +207,11 @@ if [ ! -d "$engine" ]; then
   # keep the variables that prepare_deps sets.
   mkdir -p "$cache/deps"
   {
-    lockf -s -t 0 9 || { echo "waiting for another build to finish its libraries" >&2; lockf -s 9; }
+    if ! lockf -s -t 0 9; then
+      echo "waiting for another build to finish its libraries" >&2
+      # lockf keeps a processor core busy while it waits. This sleeps.
+      perl -MFcntl=:flock -e 'open my $lock, ">>&=", 9 or die "$!\n"; flock $lock, LOCK_EX or die "$!\n"'
+    fi
     prepare_deps
   } 9> "$cache/deps/.lock"
   # Last, so that "clang" and "strip" still mean Apple's.

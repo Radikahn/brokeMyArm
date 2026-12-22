@@ -200,6 +200,8 @@ public final class FakeWine: ProcessLauncher, WineServerLocator, BottleProcessTa
         public var servers: Set<String> = []
         public var setupStatus = ExitStatus.exited(0)
         public var setupHangs = false
+        /// Whether setup leaves a service behind, which keeps the server.
+        public var setupLeavesService = false
         /// What `BottleStore.processes` finds, by the path of the prefix. Tests fill it
         /// in, because starting a program here doesn't make a process.
         public var processes: [String: [BottleProcess]] = [:]
@@ -236,13 +238,14 @@ public final class FakeWine: ProcessLauncher, WineServerLocator, BottleProcessTa
                     state.processes[prefix] = nil
                 }
             }
-            return FakeProcess(status: .exited(0))
+            return spec.arguments == ["-w"] && isServerRunning(prefix: URL(filePath: prefix)) ? FakeProcess() : FakeProcess(status: .exited(0))
         }
         if spec.arguments.contains("wineboot") {
             let (status, hangs) = state.withLock { ($0.setupStatus, $0.setupHangs) }
             if hangs { return FakeProcess() }
             // An update finds the prefix in place.
             if status == .exited(0) && !FileManager.default.fileExists(atPath: prefix + "/system.reg") { try makePrefix(prefix, home: spec.environment["HOME"]!) }
+            state.withLock { if $0.setupLeavesService { $0.servers.insert(prefix) } }
             return FakeProcess(status: status)
         }
         if spec.arguments.contains("regedit") {

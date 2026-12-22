@@ -98,7 +98,19 @@ struct PlayTests {
         // Programs that ran in the bottle could have changed what this runs.
         let update = try #require(test.wine.state.withLock { $0.specs.last { $0.arguments.contains("--update") } })
         #expect(update.executable == runner.sandboxTool && update.arguments.contains(test.directory.path("engines/engine-2").path))
+        // Otherwise a launcher would start, because it starts with Windows.
+        #expect(update.arguments.contains("--init"))
         #expect(try Set(FileManager.default.contentsOfDirectory(atPath: changed.paths.directory.path)) == ["bottle.json", "data", "logs"])
+    }
+
+    @Test func setupDoesNotWaitForServices() async throws {
+        let ref = try await addGame(engine: "engine-1")
+        let bottle = try store.bottle(ref.bottle)
+        test.wine.state.withLock { $0.setupLeavesService = true }
+        let setup = try WindowsSetup(engine: store.engines.engine("engine-2"), paths: bottle.paths, runtime: store.runtime, patience: .milliseconds(50))
+        try await setup.run(.update)
+        #expect(!test.wine.isServerRunning(prefix: bottle.paths.prefix))
+        #expect(test.wine.state.withLock { $0.specs.last?.arguments } == ["-k"])
     }
 
     @Test func aFailedChangeOfEngineChangesNothing() async throws {

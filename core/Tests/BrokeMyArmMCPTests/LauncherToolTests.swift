@@ -30,7 +30,7 @@ struct LauncherToolTests {
         let question = try await test.person(says: true)
         #expect(question.message.contains("without a sandbox"))
         _ = try await answer
-        for _ in 0..<200 where test.test.wine.state.withLock({ $0.programs.count < 2 }) { try await Task.sleep(for: .milliseconds(20)) }
+        try await test.started()
         let bottle = try test.store.bottle(named: "Moonbase")
         #expect(!bottle.settings.sandbox && bottle.settings.launcher?.recipe == "moonbase" && bottle.settings.folders.map(\.letter) == ["D"])
         test.test.wine.state.withLock { $0.programs.last }?.end(.exited(0))

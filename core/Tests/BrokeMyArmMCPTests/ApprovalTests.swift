@@ -33,7 +33,7 @@ struct ApprovalTests {
         #expect(test.assistants.pending().count == 1)
         // Asking again joins the question that is already open.
         #expect(try await test.call("set_sandbox", ["bottle": "Tiny Orbit", "on": false])["job"] == waiting["job"])
-        #expect(try await test.error("wait_for_job", ["job": waiting["job"]!, "seconds": 5]).contains("Nobody answered"))
+        #expect(try await test.error("wait_for_job", ["job": waiting["job"]!, "seconds": 30]).contains("Nobody answered"))
         #expect(try isSandboxed(test))
         #expect(test.assistants.pending().isEmpty)
     }

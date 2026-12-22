@@ -62,7 +62,8 @@ extension Tool {
 
     private static func question(_ bottle: Bottle, _ folder: URL, _ notes: [FolderNote]) -> String {
         let warnings = notes.filter { $0 != .holdsFiles }.map { " " + PlainText.clean($0.message, limit: 400) }.joined()
-        return "Programs in this bottle will be able to read, change and delete everything in this folder:\n\n"
+        return "Programs in this bottle will be able to read, change and delete everything in this folder"
+            + (bottle.settings.sandboxLevel == .withInternet ? ", and to send it away, because they can use the internet" : "") + ":\n\n"
             + PlainText.visible(folder.path) + (warnings.isEmpty ? "" : "\n\n" + warnings.dropFirst())
     }
 

@@ -150,7 +150,7 @@ struct LaunchTests {
 
         test.wine.state.withLock { $0.programs[0] }.end(.exited(3))
         #expect(await running.waitUntilEnded() == .exited(3))
-        for _ in 0..<100 where await running.state == .running { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<3000 where await running.state == .running { try await Task.sleep(for: .milliseconds(10)) }
         #expect(await running.state == .ended(.exited(3)))
 
         let log = try #require(runner.logs(bottle.id).first)

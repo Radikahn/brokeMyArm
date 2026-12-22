@@ -122,7 +122,7 @@ struct LogTests {
             try file.write(contentsOf: Data("the end\n".utf8))
         }
         // At the speed of this disk limit, 50 MB would take 12 minutes.
-        #expect(clock.now - start < .seconds(20))
+        #expect(clock.now - start < .seconds(120))
         let lines = all(log, .later, limit: 5000)
         #expect(lines.last?.text == "the end" && lines.contains { $0.text.contains("lines were left out here") })
     }

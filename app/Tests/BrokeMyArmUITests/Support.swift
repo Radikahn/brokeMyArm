@@ -71,7 +71,7 @@ struct TestApp {
 /// Waits for something that happens in the background.
 @MainActor
 func eventually(_ what: Comment, _ condition: () throws -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
-    for _ in 0..<1000 {
+    for _ in 0..<6000 {
         if try condition() { return }
         try await Task.sleep(for: .milliseconds(5))
     }

@@ -50,7 +50,8 @@ public struct Approval: Codable, Identifiable, Hashable, Sendable {
     /// Whether the person would see all of it. A question that is cut off could leave out
     /// what matters most.
     public static func fits(title: String, message: String) -> Bool {
-        PlainText.visible(title).count <= titleLimit && PlainText.visible(message, keepsLines: true).count <= messageLimit
+        // Any number of accents on a letter count as one character.
+        PlainText.visible(title).unicodeScalars.count <= titleLimit && PlainText.visible(message, keepsLines: true).unicodeScalars.count <= messageLimit
     }
 
     var isCurrent: Bool { expires > .now && asker?.isAlive == true }
@@ -153,31 +154,42 @@ extension Workspace {
 /// Makes text from Windows programs safe to show and to pass on.
 public enum PlainText {
     /// For a question about something: shows characters that can't be seen as their code,
-    /// because `set<U+200B>up.exe` isn't `setup.exe`.
+    /// because `set<U+200B>up.exe` isn't `setup.exe`. The same for a pile of accents on
+    /// one letter, which would cover the lines above.
     public static func visible(_ text: String, keepsLines: Bool = false) -> String {
-        text.unicodeScalars.map { scalar in
-            switch scalar.properties.generalCategory {
+        var marks = 0
+        return text.unicodeScalars.map { scalar in
+            marks = isMark(scalar) ? marks + 1 : 0
+            return switch scalar.properties.generalCategory {
             case .control where scalar == "\n" && keepsLines: "\n"
             case .control, .lineSeparator, .paragraphSeparator: " "
-            case .format, .surrogate, .privateUse, .unassigned: "<U+" + String(scalar.value, radix: 16, uppercase: true) + ">"
+            case .format, .surrogate, .privateUse, .unassigned, _ where marks > markLimit: "<U+" + String(scalar.value, radix: 16, uppercase: true) + ">"
             default: String(scalar)
             }
         }.joined()
     }
 
+    /// More than any language puts on one letter.
+    private static let markLimit = 6
+    private static func isMark(_ scalar: Unicode.Scalar) -> Bool { [.nonspacingMark, .enclosingMark].contains(scalar.properties.generalCategory) }
+
     /// Removes characters that can't be seen or that change the direction of the text
     /// around them, and shortens it.
     public static func clean(_ text: String, limit: Int, keepsLines: Bool = false) -> String {
-        var result = String.UnicodeScalarView()
+        var result = String.UnicodeScalarView(), marks = 0, count = 0, isCut = false
         for scalar in text.unicodeScalars {
+            // Some letters join to one character without end.
+            count += 1
+            if count > limit * 5 { isCut = true; break }
+            marks = isMark(scalar) ? marks + 1 : 0
             switch scalar.properties.generalCategory {
             case .control where scalar == "\n" && keepsLines: result.append(scalar)
             case .control, .lineSeparator, .paragraphSeparator: result.append(" ")
-            case .format, .surrogate, .privateUse, .unassigned: break
+            case .format, .surrogate, .privateUse, .unassigned, _ where marks > markLimit: break
             default: result.append(scalar)
             }
         }
         let cleaned = String(result)
-        return cleaned.count > limit ? cleaned.prefix(limit) + "…" : cleaned
+        return cleaned.count > limit || isCut ? cleaned.prefix(limit) + "…" : cleaned
     }
 }

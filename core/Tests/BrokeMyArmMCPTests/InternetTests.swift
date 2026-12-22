@@ -63,7 +63,7 @@ struct InternetTests {
         #expect(question.message.contains("No real launcher has been tried"), "\(question.message)")
         _ = try await answer
         #expect(try test.store.bottle(named: "Moonbase").settings.sandboxLevel == .withInternet)
-        for _ in 0..<200 where test.test.wine.state.withLock({ $0.programs.count < 2 }) { try await Task.sleep(for: .milliseconds(20)) }
+        try await test.started()
         test.test.wine.state.withLock { $0.programs.last }?.end(.exited(0))
     }
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Presses keys in the running game, for tests with nobody at the keyboard.
-# Start play.sh first, with the same BMA_DESKTOP if you changed it.
+# Start play.sh first, and set BMA_DESKTOP and BMA_SECONDS the same way here.
 #
 #   recipes/nfs-most-wanted-2012/keys.sh STEP...
 #   recipes/nfs-most-wanted-2012/keys.sh focus:CgsGameWindowClass tap:ENTER
@@ -19,4 +19,4 @@ exe=$tools/sendkeys.exe
 
 # The helper has to join the game's desktop to reach its window.
 WINEDEBUG=-all exec "$sandbox" --engine "$engine" --run-dir "$run" --read "$tools" -- \
-  explorer "/desktop=NFSMW,${BMA_DESKTOP:-1280x720}" "Z:$exe" "$@"
+  explorer "/desktop=$desktop_name,${BMA_DESKTOP:-1280x720}" "Z:$exe" "$@"

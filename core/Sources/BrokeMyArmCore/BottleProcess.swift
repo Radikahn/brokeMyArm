@@ -70,13 +70,17 @@ extension BottleStore {
     /// call it on the main thread. `ActivityMonitor.games` has the result.
     /// - Parameter processes: What runs in the bottle, or nil to look.
     public func runningGames(in bottle: Bottle, activity: BottleActivity, processes: [BottleProcess]? = nil) -> Set<Game.ID> {
-        guard case .running(let session) = activity, !bottle.settings.games.isEmpty else { return [] }
+        running(bottle.settings.games, in: bottle, activity: activity, processes: processes)
+    }
+
+    func running(_ games: [Game], in bottle: Bottle, activity: BottleActivity, processes: [BottleProcess]?) -> Set<Game.ID> {
+        guard case .running(let session) = activity, !games.isEmpty else { return [] }
         let paths = bottle.paths
         let programs = (processes ?? self.processes(in: bottle.id)).filter { !$0.isPartOfWindows }
         let running = Set(programs.compactMap { paths.fileIdentity(windowsPath: $0.program) })
-        let files = Dictionary(uniqueKeysWithValues: bottle.settings.games.map { ($0.id, paths.fileIdentity(windowsPath: $0.program)) })
+        let files = Dictionary(uniqueKeysWithValues: games.map { ($0.id, paths.fileIdentity(windowsPath: $0.program)) })
         let isOnlyGames = running.isSubset(of: files.values.compactMap(\.self))
-        return Set(bottle.settings.games.filter { game in
+        return Set(games.filter { game in
             if let file = files[game.id] ?? nil, running.contains(file) { return true }
             guard let session, let file = try? LaunchPlan.locate(game.program, paths: paths, folders: bottle.settings.folders) else { return false }
             return switch session.state(of: file.path) {

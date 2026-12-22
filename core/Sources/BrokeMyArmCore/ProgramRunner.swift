@@ -95,7 +95,9 @@ public struct ProgramRunner: Sendable {
     /// `BottleStore.runningGames`, which answers for all games of a bottle at once.
     public func isRunning(_ game: Game, in id: Bottle.ID, activity: BottleActivity, processes: [BottleProcess]? = nil) -> Bool {
         guard activity.isRunning, let bottle = try? store.bottle(id) else { return false }
-        return store.runningGames(in: bottle, activity: activity, processes: processes).contains(game.id)
+        // It may not have been added yet.
+        let games = bottle.settings.games.filter { $0.id != game.id } + [game]
+        return store.running(games, in: bottle, activity: activity, processes: processes).contains(game.id)
     }
 
     /// Moves a bottle to another engine. Wine's own files belong to one version, so

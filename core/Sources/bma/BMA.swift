@@ -33,31 +33,12 @@ private func fileURL(_ path: String) -> URL { URL(filePath: path) }
 
 // MARK: - Looking around
 
-struct Engines: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "List installed engines, the software that runs Windows programs.")
-
-    func run() async throws {
-        let engines = workspace.engines.all()
-        guard !engines.isEmpty else { throw CoreError.noEngines(directory: workspace.engines.directory.path) }
-        for (index, engine) in engines.enumerated() {
-            print("\(engine.id)\(index == 0 ? "  (default)" : "")")
-            print("  Runs:      \(engine.bitness.sorted().map(\.description).joined(separator: " and ")) programs")
-            print("  Graphics:  \(GraphicsMethod.all.filter { engine.methods.contains($0.id) }.map(\.name).joined(separator: ", "))")
-            if let components = engine.manifest?.components, !components.isEmpty {
-                print("  Contains:  \(components.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))")
-            }
-            for limitation in engine.limitations { print("  Note:      \(limitation.reason)") }
-            if let warning = engine.warning { print("  Warning:   \(warning)") }
-        }
-    }
-}
-
 struct Methods: AsyncParsableCommand {
     static let configuration = CommandConfiguration(abstract: "List graphics methods, or show which ones suit a program.")
 
     @Option(name: .customLong("for"), help: ArgumentHelp("Show which methods can run this program.", valueName: "file.exe"))
     var program: String?
-    @Option(help: "The engine to check. Defaults to the first one that `bma engines` lists.")
+    @Option(help: "The engine to check. Defaults to the first one that `bma engine list` lists.")
     var engine: String?
 
     func run() async throws {
@@ -123,7 +104,7 @@ struct BottleCommand: AsyncParsableCommand {
     struct Create: AsyncParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Create a bottle.")
         @Argument(help: "A name for the bottle.") var name: String
-        @Option(help: "The engine to use. See `bma engines`.") var engine: String?
+        @Option(help: "The engine to use. See `bma engine list`.") var engine: String?
         @Option(help: "The graphics method for programs in this bottle.") var method: MethodChoice = .automatic
         @Flag(inversion: .prefixedNo, help: newBottleSandboxHelp) var sandbox = true
 
@@ -249,7 +230,7 @@ struct GameCommand: AsyncParsableCommand {
         @Option(help: "What to call the game. Defaults to the name in its program.") var name: String?
         @Option(help: ArgumentHelp("The program to play, relative to the folder. Defaults to the most likely one.", valueName: "file.exe")) var program: String?
         @Option(help: "Add it to this bottle instead of a new one.") var bottle: String?
-        @Option(help: "The engine for a new bottle. Defaults to the best one for the program. See `bma engines`.") var engine: String?
+        @Option(help: "The engine for a new bottle. Defaults to the best one for the program. See `bma engine list`.") var engine: String?
         @Flag(inversion: .prefixedNo, help: newBottleSandboxHelp) var sandbox: Bool?
         @Option(help: ArgumentHelp("Copy the game into this folder instead of the bottle. The folder becomes a drive of the bottle.", valueName: "folder")) var copyTo: String?
         @Flag(help: "Play the game from its own folder without a copy. The folder becomes a drive of the bottle, and programs there can change it.") var inPlace = false
@@ -314,7 +295,7 @@ struct GameCommand: AsyncParsableCommand {
         @Argument(help: "The installer, a .exe or .msi file.") var installer: String
         @Option(help: "What to call the game. Defaults to a name from the installer.") var name: String?
         @Option(help: ArgumentHelp("The installed program to play. Defaults to the most likely one.", valueName: "file.exe")) var program: String?
-        @Option(help: "The engine. Defaults to the best one for the installer. See `bma engines`.") var engine: String?
+        @Option(help: "The engine. Defaults to the best one for the installer. See `bma engine list`.") var engine: String?
         @Option(help: ArgumentHelp("A folder that the new bottle sees as drive D:, to install into.", valueName: "folder")) var folder: String?
         @Flag(inversion: .prefixedNo, help: newBottleSandboxHelp) var sandbox = true
 

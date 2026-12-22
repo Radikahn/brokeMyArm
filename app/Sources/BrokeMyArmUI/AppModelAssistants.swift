@@ -41,6 +41,7 @@ extension AppModel {
         NSApp?.activate()
         switch page {
         case .library: selection = .library
+        case .storage: selection = .storage
         case .approvals: break
         case .game(let ref): if entry(ref) != nil { selection = .game(ref) }
         case .logs(let id): return bottles.first { $0.id == id }.map { LogTarget($0) }

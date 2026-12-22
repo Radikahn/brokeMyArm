@@ -49,16 +49,19 @@ open class AppDelegate: NSObject, NSApplicationDelegate {
     public func applicationDidBecomeActive(_ notification: Notification) { Task { await model.reloadEngines() } }
     public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
-    /// Games carry on without the app. Only a game that is still being added is lost.
+    /// Games carry on without the app. Only a game that is still being added or moved would be stopped.
     public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard model.additions.contains(where: { $0.error == nil }) else { return .terminateNow }
+        let isAdding = model.additions.contains { $0.error == nil }, isMoving = !model.moves.isEmpty
+        guard isAdding || isMoving else { return .terminateNow }
         let alert = NSAlert()
-        alert.messageText = "A game or bottle is still being made"
-        alert.informativeText = "If you quit now, you have to start it again."
-        alert.addButton(withTitle: "Keep Adding")
+        alert.messageText = isMoving ? "A game is still being moved" : "A game or bottle is still being made"
+        alert.informativeText = !isMoving ? "If you quit now, you have to start it again."
+            : "If you quit now, the move stops and the game stays where it was." + (isAdding ? " What's being added has to be started again." : "")
+        alert.addButton(withTitle: isMoving ? "Keep Moving" : "Keep Adding")
         alert.addButton(withTitle: "Quit Anyway")
         guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
         Task {
+            await model.cancelMoves()
             await model.cancelAdditions()
             sender.reply(toApplicationShouldTerminate: true)
         }

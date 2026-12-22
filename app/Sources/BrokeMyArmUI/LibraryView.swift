@@ -223,6 +223,7 @@ struct AdditionPage: View {
                 NoteBox(symbol: "exclamationmark.triangle.fill", tint: .orange, title: addition.isBottle ? "The bottle couldn't be made" : "It couldn't be added", message: error) {
                     Button("Try Again") { model.retry(addition) }
                     Button("Remove") { model.cancel(addition) }
+                    if addition.isShortOfSpace { Button("See What Takes Space") { model.selection = .storage } }
                 }
                 .frame(maxWidth: 480)
             } else {

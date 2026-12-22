@@ -47,6 +47,7 @@ private struct LauncherGameCommands: View {
         // Only shows it. See `Finder`.
         Button("Show in Finder") { if let folder = status.bottle.macURL(windowsPath: game.folder) { Finder.reveal(folder) } }.disabled(!game.isInstalled)
         Button("Show Logs") { model.openLogs(LogTarget(status.bottle), openWindow) }
+        Button("How to Move It…") { model.explainMoving(status.recipe) }.disabled(!game.isInstalled)
     }
 }
 

@@ -259,10 +259,15 @@ extension BottleStore {
             let path = parts.prefix(count).joined(separator: "\\")
             let isShared = bottle.settings.games.contains { $0.id != game.id && Self.isInside($0.program, path) && !Self.isInside($0.program, parts.prefix(count + 1).joined(separator: "\\")) }
             let inside = bottle.macURL(windowsPath: path).flatMap { try? FileManager.default.contentsOfDirectory(atPath: $0.path) } ?? []
-            if !isShared && inside.filter({ !$0.hasPrefix(".") }).count > 1 && !parts[count - 1].lowercased().hasSuffix("games") { break }
+            if !isShared && inside.filter({ !$0.hasPrefix(".") }).count > 1 && !Self.isForEveryone(parts[count - 1]) { break }
             count += 1
         }
         return parts.prefix(max(count, 2)).joined(separator: "\\")
+    }
+
+    /// Whether a folder of this name holds things of many programs, so that it's never the folder of one game.
+    private static func isForEveryone(_ name: String) -> Bool {
+        name.lowercased().hasSuffix("games") || name.lowercased() == "common files"
     }
 
     /// Whether the old folder may go once there's a new one. See `GameFiles.canDelete`.
@@ -438,7 +443,8 @@ extension BottleStore {
                 guard let name = leftover.name else { return .done }
                 let path = URL(filePath: original)
                 guard let home = try? TrustedFolder(path.deletingLastPathComponent().path) else { return .later }
-                if home.handle.info(path.lastPathComponent) == nil, parent.info(name) != nil {
+                // Only the folder that was on its way goes back, not one that has its name by now.
+                if home.handle.info(path.lastPathComponent) == nil, let number = leftover.number, parent.info(name).map({ UInt64($0.st_ino) }) == number {
                     return renameat(parent.fd, name, home.handle.fd, path.lastPathComponent) == 0 ? .done : .later
                 }
                 // Only removes it if it's empty.

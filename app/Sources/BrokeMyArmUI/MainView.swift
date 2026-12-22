@@ -33,6 +33,7 @@ public struct MainView: View {
         .sheet(item: $model.launcherInstall) { sheet in LauncherInstallSheet(sheet: sheet, model: model) }
         .alert(model.notice?.title ?? "", isPresented: Binding { model.notice != nil } set: { if !$0 { model.notice = nil } }, presenting: model.notice) { _ in
         } message: { Text($0.message) }
+        .sheet(item: $model.moving) { move in MoveSheet(move: move, model: model) }
         .assistantQuestions(model)
         .onOpenURL { url in
             if url.isFileURL {
@@ -55,6 +56,7 @@ public struct MainView: View {
         case .launcher(let id):
             if let status = model.launcher(id) { LauncherPage(status: status, model: model).id(id) } else { library }
         case .bottles: BottlesPage(model: model)
+        case .storage: StoragePage(model: model)
         case .library, nil: library
         }
     }
@@ -70,6 +72,7 @@ private struct Sidebar: View {
             Section {
                 page("All Games", "square.grid.2x2").tag(SidebarItem.library)
                 page("Bottles", "waterbottle").tag(SidebarItem.bottles)
+                page("Storage", "internaldrive").tag(SidebarItem.storage)
             }
             if !model.additions.isEmpty || !model.installations.isEmpty {
                 Section("Adding") {
@@ -94,6 +97,19 @@ private struct Sidebar: View {
                             if model.isInstalling(bottle.id) { ProgressView().controlSize(.mini) }
                         }
                         .tag(SidebarItem.installation(bottle.id))
+                    }
+                }
+            }
+            if !model.moves.isEmpty {
+                Section("Moving") {
+                    ForEach(model.games.filter { model.moves[$0.id] != nil }) { entry in
+                        HStack(spacing: 8) {
+                            GameIcon(image: model.icons.icon(for: entry.programURL), size: 20)
+                            Text(entry.name).lineLimit(1)
+                            Spacer(minLength: 4)
+                            ProgressView().controlSize(.mini)
+                        }
+                        .tag(SidebarItem.game(entry.id))
                     }
                 }
             }
@@ -159,13 +175,18 @@ struct GameCommands: View {
 
     var body: some View {
         switch model.state(of: entry) {
-        case .stopped: Button("Play") { Task { await model.play(entry.id) } }
+        case .stopped: Button("Play") { Task { await model.play(entry.id) } }.disabled(model.isMoving(in: entry.bottle.id))
         case .running: Button("Quit…") { StopAlert.ask(entry, model: model) }
         case .bottleBusy: Button("Stop…") { StopAlert.ask(entry, model: model) }
         case .starting, .stopping: EmptyView()
         }
         Divider()
         Button("Show Settings") { model.selection = .game(entry.id) }
+        if model.moves[entry.id] == nil {
+            Button("Move…") { model.startMoving(entry.id) }.disabled(model.state(of: entry).isActive)
+        } else {
+            Button("Cancel Move") { model.cancelMove(entry.id) }
+        }
         Button("Show in Finder") { Finder.showFiles(of: entry) }
         Button("Show Logs") { model.openLogs(LogTarget(entry), openWindow) }
     }

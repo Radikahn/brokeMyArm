@@ -190,6 +190,7 @@ struct GamePage: View {
     private var fileSection: some View {
         Section("Files") {
             LabeledContent("Game folder") { Button("Show in Finder") { Finder.showFiles(of: entry) } }
+            MoveRow(entry: entry, model: model, isBusy: state.isActive)
             LabeledContent("Logs") { Button("Show Logs") { model.openLogs(LogTarget(entry), openWindow) } }
             LabeledContent("Other programs") {
                 Menu("Run Another Program") { OtherPrograms(entry: entry, model: model, details: details) }.fixedSize()

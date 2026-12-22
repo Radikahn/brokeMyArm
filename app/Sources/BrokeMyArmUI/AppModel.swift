@@ -65,6 +65,7 @@ public final class AppModel {
     public var selection: SidebarItem? = .library
     public var newGame: NewGameModel?
     public var moving: MoveModel?
+    public var snapshotSheet: SnapshotsModel?
     /// The games that are on their way to another place.
     public internal(set) var moves: [GameRef: MoveModel] = [:]
     public let storage = StorageModel()

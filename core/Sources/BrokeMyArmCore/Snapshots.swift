@@ -108,7 +108,7 @@ extension BottleStore {
 
     @concurrent
     public func deleteSnapshot(_ snapshot: Snapshot.ID, in id: Bottle.ID) async throws {
-        let (handle, lock) = try await lock(id)
+        let (handle, lock) = try await lock(id, isDeleting: true)
         defer { lock.release() }
         guard let folder = try? handle.open(Self.snapshotsFolder), folder.info(snapshot.uuidString) != nil else { throw CoreError.snapshotNotFound }
         // Renaming first, so that a half deleted one never looks whole.

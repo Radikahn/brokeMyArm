@@ -216,7 +216,7 @@ public struct BottleStore: Sendable {
     /// bottle has to be a real folder, and links inside are removed, not followed.
     @concurrent
     public func delete(_ id: Bottle.ID) async throws {
-        let (_, lock) = try await lock(id)
+        let (_, lock) = try await lock(id, isDeleting: true)
         defer { lock.release() }
         try requireStopped(id, name: (try? bottle(id))?.name ?? id.description, action: "delete")
         try deleteLocked(id)
@@ -235,7 +235,9 @@ public struct BottleStore: Sendable {
 
     /// Locks an existing bottle, checking that it's a real folder that is still
     /// in place once the lock is ours.
-    func lock(_ id: Bottle.ID) async throws -> (DirectoryHandle, DirectoryHandle.Lock) {
+    /// - Parameter isDeleting: Deleting works also when going back to a snapshot can't be
+    ///   finished, as with a full disk, because it's the way out.
+    func lock(_ id: Bottle.ID, isDeleting: Bool = false) async throws -> (DirectoryHandle, DirectoryHandle.Lock) {
         guard let root = try existingRoot(), root.info(id.description) != nil else { throw CoreError.bottleNotFound(name: id.description) }
         let handle = try root.open(id.description)
         let lock = try await handle.lock()
@@ -243,7 +245,9 @@ public struct BottleStore: Sendable {
             throw CoreError.bottleNotFound(name: id.description)
         }
         // Nobody else should ever see a move that is half done.
-        try finishGoingBack(handle)
+        do {
+            try finishGoingBack(handle)
+        } catch where isDeleting {}
         if (try? bottle(id))?.settings.leftovers.isEmpty == false { settleMoves(id) }
         return (handle, lock)
     }

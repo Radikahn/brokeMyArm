@@ -55,7 +55,7 @@ public struct HelpTopic: Identifiable, Hashable, Sendable {
             If the game is slow, choose a lower resolution in its own settings, and check that **Log detail** is Normal. Changes apply when the game starts next.
             """, keywords: "directx d3d dxmt dxvk d3dmetal opengl fps frame rate performance speed lag stutter black screen flicker colors display"),
         HelpTopic("mods", "Mods", """
-            Quit the game, open its folder with **Show in Finder** in the ⋯ menu, and put the mod's files where its instructions say. Keep a copy of every file that you replace.
+            Quit the game, open its folder with **Show in Finder** in the ⋯ menu, and put the mod's files where its instructions say. Keep a copy of every file that you replace. Or first choose **Snapshots…** in the ⋯ menu and take one, so that you can go back to how it was before the mod.
 
             If the mod has a DLL that Windows has too, such as dinput8, add its name under **Advanced**, so that the game loads the mod's. \
             Start the mod's own tools with **Run Another Program** in the ⋯ menu.
@@ -78,7 +78,7 @@ public struct HelpTopic: Identifiable, Hashable, Sendable {
             A launcher moves its own games, in its own settings.
             """, keywords: "disk space full free external drive ssd delete large size move moving folder", destination: .storage),
         HelpTopic("saved-games", "Saved games", """
-            Saved games stay in the game's bottle, unless the game keeps them in its own folder. Moving a game or changing its engine keeps them.
+            Saved games stay in the game's bottle, unless the game keeps them in its own folder. Moving a game or changing its engine keeps them. A snapshot (**Snapshots…** in the ⋯ menu of a game) keeps them as they are now, so that you can go back.
 
             Removing a game deletes them if the game has a bottle of its own; the question says so first. \
             On the Bottles page, open a bottle and choose **Duplicate…** to copy all that is inside it.

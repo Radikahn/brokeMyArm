@@ -30,3 +30,23 @@ let storageChecks = [
         try app.expect("no sheet") { app.model.moving == nil }
     },
 ]
+
+/// Keeping how a bottle is, and going back.
+let snapshotChecks = [
+    Check(name: "snapshots", prepare: { samples in samples.model.selection = .game(try await samples.addAll()[0]) }) { app in
+        try app.choose("Snapshots…", from: "More")
+        try app.see("There are none yet")
+        try app.press("Take Snapshot")
+        try app.expect("a snapshot") { app.model.snapshotSheet?.snapshots.count == 1 && app.model.snapshotSheet?.isBusy == false }
+        try app.checkLabels("the snapshots sheet")
+        try app.press("Go back to Snapshot")
+        try app.press("Go Back")
+        try app.see("It's back")
+        try app.expect("how it was to be kept") { app.model.snapshotSheet?.snapshots.count == 2 }
+        try app.press("Delete Before going back")
+        try app.press("Delete Snapshot")
+        try app.expect("one left") { app.model.snapshotSheet?.snapshots.count == 1 }
+        try app.press("Done")
+        try app.expect("no sheet") { app.model.snapshotSheet == nil }
+    },
+]

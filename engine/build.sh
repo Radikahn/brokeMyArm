@@ -18,10 +18,14 @@ root=$(cd "$(dirname "$0")/.." && pwd -P)
 cache=${BMA_CACHE:-$HOME/Library/Caches/brokemyarm}
 jobs=${BMA_JOBS:-6}
 wine_cflags=${BMA_WINE_CFLAGS:--O2}
-host_cc="/usr/bin/clang -arch x86_64"
-host_cxx="/usr/bin/clang++ -arch x86_64"
 mkdir -p "$cache/build" "$cache/engines"
 cache=$(cd "$cache" && pwd -P)
+# Compilers write the paths of source files into binaries, in log messages and
+# debug records. These keep the builder's folders, and so their name, out.
+cache_map="-ffile-prefix-map=$cache/="
+source_map="-ffile-prefix-map=$root/third_party/="
+host_cc="/usr/bin/clang -arch x86_64 $cache_map"
+host_cxx="/usr/bin/clang++ -arch x86_64 $cache_map"
 
 # DXMT needs macOS 14.
 export MACOSX_DEPLOYMENT_TARGET=14.0
@@ -87,7 +91,8 @@ build_wine() {
     i386_CC=i686-w64-mingw32-clang x86_64_CC=x86_64-w64-mingw32-clang
     # The build stops if Wine calls a function that MACOSX_DEPLOYMENT_TARGET lacks.
     # configure can't tell, because it only looks in the SDK. pipe2 needs macOS 27.
-    CFLAGS="$wine_cflags -Werror=unguarded-availability-new" CROSSCFLAGS="$wine_cflags"
+    CFLAGS="$wine_cflags $source_map $cache_map -Werror=unguarded-availability-new"
+    CROSSCFLAGS="$wine_cflags $source_map $cache_map"
     ac_cv_func_pipe2=no
     CPPFLAGS="-I$sdl_dir/include -I$moltenvk_dir/include"
     LDFLAGS="-L$moltenvk_dir/lib -Wl,-rpath,@loader_path/../../"
@@ -119,12 +124,20 @@ build_dxmt() {
   # DXMT calls "xcrun metal" and "git describe". Answer both here: the Metal
   # compiler lives in the cache, and a commit of this repo isn't DXMT's version.
   mkdir "$tools/dxmt"
+  # The Metal compiler records the path of the file it reads, whatever it is told
+  # to map, so it gets the source on its standard input instead.
   cat > "$tools/dxmt/xcrun" <<END
 #!/bin/bash
 if [ "\$1 \$2 \$3" = "-sdk macosx metal" ] || [ "\$1 \$2 \$3" = "-sdk macosx metallib" ]; then
   tool=\$3
   shift 3
-  SDKROOT=\$(/usr/bin/xcrun --sdk macosx --show-sdk-path) exec "$metal_dir/Metal.xctoolchain/usr/bin/\$tool" "\$@"
+  export SDKROOT=\$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
+  if [ \$tool = metal ] && [ "\$3" = -c ]; then
+    out=\$2 source=\$4
+    shift 4
+    exec "$metal_dir/Metal.xctoolchain/usr/bin/metal" -o "\$out" -I "\$(dirname "\$source")" -x metal -c "\$@" - < "\$source"
+  fi
+  exec "$metal_dir/Metal.xctoolchain/usr/bin/\$tool" "\$@"
 fi
 exec /usr/bin/xcrun "\$@"
 END
@@ -136,12 +149,13 @@ END
     echo "==> building DXMT, $bits-bit" >&2
     (
       export PATH=$tools/dxmt:$PATH CC_FOR_BUILD=/usr/bin/clang CXX_FOR_BUILD=/usr/bin/clang++
-      if [ "$(cat "$dir/llvm" 2> /dev/null)" != "$llvm_dir" ]; then
+      if [ "$(cat "$dir/llvm" 2> /dev/null)" != "$llvm_dir $cache_map" ]; then
         rm -rf "$dir"
         meson setup --cross-file "$root/third_party/dxmt/build-win$bits.txt" --buildtype release --prefix /engine \
           -Dstrip=true -Dnative_llvm_path="$llvm_dir" -Dwine_build_path="$build/wine" \
+          -Dc_args="$cache_map" -Dcpp_args="$cache_map" -Dbuild.c_args="$cache_map" -Dbuild.cpp_args="$cache_map" \
           "$dir" "$root/third_party/dxmt"
-        echo "$llvm_dir" > "$dir/llvm"
+        echo "$llvm_dir $cache_map" > "$dir/llvm"
       fi
       meson compile -C "$dir" -j "$jobs"
     ) > "$build/dxmt$bits.log" 2>&1 ||
@@ -171,6 +185,16 @@ assemble() { # target
   mkdir -p "$stage/libexec"
   cp -Rc "$gstreamer_dir/libexec/gstreamer-1.0" "$stage/libexec/"
   cp -Rc "$mono_dir/mono" "$gecko_dir/gecko" "$stage/share/wine/"
+
+  # Debug records from the linker name the object files. Only what we built has
+  # any that name our folders.
+  (grep -rlaF -e "$cache/" -e "$root/" "$stage/bin" "$stage/lib" || true) | while read -r file; do
+    case $(file -b "$file") in
+      Mach-O*)
+        strip -S "$file" 2> /dev/null
+        codesign --force --sign - "$file" 2> /dev/null ;;
+    esac
+  done
 
   cat > "$stage/engine.json" <<END
 {

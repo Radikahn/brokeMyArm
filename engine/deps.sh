@@ -33,7 +33,8 @@ component() {
   local name=$1 version=$2 hash out work pins prefix status
   shift 2
   pins=$(for prefix; do compgen -v "${prefix}_" | while read -r v; do echo "$v=${!v}"; done; done)
-  hash=$(printf '%s\n' "$(declare -f "build_$name")" "$pins" "$MACOSX_DEPLOYMENT_TARGET" |
+  # host_cc has compiler flags; the cache's own path in them mustn't count.
+  hash=$(printf '%s\n' "$(declare -f "build_$name")" "$pins" "$MACOSX_DEPLOYMENT_TARGET" "${host_cc//"$cache"/CACHE}" |
     shasum -a 256 | cut -c1-8)
   out=$cache/deps/$name-$version-$hash
   if [ ! -f "$out/.done" ]; then
@@ -104,7 +105,8 @@ build_llvm() {
     -DCMAKE_C_COMPILER=/usr/bin/clang -DCMAKE_CXX_COMPILER=/usr/bin/clang++ \
     -DCMAKE_OSX_ARCHITECTURES=x86_64 \
     -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_CXX_FLAGS=-D_LIBCPP_KEEP_TRANSITIVE_INCLUDES_LLVM23 \
+    -DCMAKE_C_FLAGS="$cache_map" \
+    -DCMAKE_CXX_FLAGS="-D_LIBCPP_KEEP_TRANSITIVE_INCLUDES_LLVM23 $cache_map" \
     -DLLVM_HOST_TRIPLE=x86_64-apple-darwin \
     -DLLVM_ENABLE_ASSERTIONS=On \
     -DLLVM_ENABLE_ZSTD=Off \

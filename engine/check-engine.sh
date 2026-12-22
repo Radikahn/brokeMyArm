@@ -1,11 +1,12 @@
 #!/bin/bash
-# Checks that an engine can be moved: every macOS binary in it is x86_64 and
-# links only to macOS itself or to files inside the engine.
+# Checks that an engine can be moved and given away: every macOS binary in it is
+# x86_64 and links only to macOS itself or to files inside the engine, and no file
+# names a folder in the home of whoever runs this.
 #
 #   engine/check-engine.sh ENGINE_DIR
 set -euo pipefail
 
-[ $# -eq 1 ] || { sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+[ $# -eq 1 ] || { sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 engine=$(cd "$1" && pwd -P)
 count=0 failed=0
 problem() { echo "FAIL  ${file#"$engine"/}: $1"; failed=1; }
@@ -46,5 +47,8 @@ done < <(find "$engine" -type f \
   \( -name '*.so' -o -name '*.dylib' -o -perm +111 ! -name '*.*' \) -exec sh -c 'file -b "$1" | grep -q ^Mach-O' _ {} \; -print)
 
 [ $count -gt 0 ] || { echo "FAIL  no macOS binaries in $engine"; exit 1; }
+while read -r file; do
+  problem "has a path in $HOME, which names whoever built it"
+done < <(LC_ALL=C grep -rlaF -e "$HOME/" "$engine" || true)
 [ $failed -eq 0 ] && echo "PASS  $count macOS binaries link only inside the engine or to macOS"
 exit $failed

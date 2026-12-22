@@ -268,7 +268,7 @@ It can't show that a real launcher works. Its pages are one colour drawn with Di
 
 ## The first real try
 
-Do Steam first, then the EA app. The others come after that, best in this order: Ubisoft Connect, Battle.net, GOG Galaxy, Epic. You need an engine whose `engine.json` lists `browser-arguments` (`local-wine-12.0-rc3-dxmt-0.81-c4534ec9` is installed on this Mac and does; `engine/build.sh` makes others) and the app built with `app/build.sh`. Both go the same way up to the launcher's window. In the commands, `bma` is `app/build/BrokeMyArm.app/Contents/MacOS/bma`.
+Do Steam first, then the EA app. The others come after that, best in this order: Ubisoft Connect, Battle.net, GOG Galaxy, Epic. You need an engine of our own (`engine/build.sh` makes one, and this Mac has one already: `local-wine-12.0-rc3-…` under Settings > Engines) and the app built with `app/build.sh`. Both go the same way up to the launcher's window. In the commands, `bma` is `app/build/BrokeMyArm.app/Contents/MacOS/bma`.
 
 ### Steam
 
@@ -289,6 +289,7 @@ When something fails, the Steam page has **Show Logs**, the engine and **Advance
 | Sign-in fails or waits forever | Log lines with `bcrypt`, `ncrypt`, `secur32` or `winhttp` | Try the QR code, then the password |
 | Download stalls | `bma launcher games Steam` (percent, paused), free space on the page's Drives | Pause and resume in Steam; quit Tailscale; **Stop Everything** and open again |
 | No window after a crash | | Delete `SingletonLock` in Steam's `htmlcache` folder in the bottle |
+| A game ends right after it starts, or stays black | Does it also end when Steam's overlay is off? | Steam draws its overlay into the game, which [has crashed games in Wine](https://bugs.winehq.org/show_bug.cgi?id=46305). Turn it off for the game: right-click it, **Properties > General**. If that isn't enough, add the DLLs `gameoverlayrenderer` and `gameoverlayrenderer64` with **Neither** under **Advanced** on Steam's page |
 
 ### EA app
 

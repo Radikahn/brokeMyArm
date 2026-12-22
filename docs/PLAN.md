@@ -59,14 +59,41 @@ Directories appear when they have something in them.
 
 ## Stages
 
-Stages 1 to 3 can run side by side.
+**Phase one, the foundation,** ended on 22 December 2026:
 
-1. **Most Wanted from the terminal.** Done when the game installs, reaches a race and is playable, on any engine that can draw it. Playable since 21 December 2026 on the ready-made Wine 8.16 engine. Still open: frame rates in a race.
-2. **Engine from source.** Done when Wine and DXMT build from `third_party/` with one command, and the result passes `tests/run-probes.sh` and draws DirectX 11 in a window.
-3. **Core and tests.** Done when `bma` can create a bottle and run a program with a chosen method, and game tests report a picture and frame rate without anyone watching.
-4. **App.** Done when someone can create a bottle, install a game, pick a method and play it without the terminal.
-5. **Breadth.** DXVK, D3DMetal import, Silent Hill 2, a 64-bit game, packaged builds.
-6. **ARM64 engine and modding.** Native engine before macOS 28. DLL overrides, bottle snapshots, and running mod tools in the same bottle as the game.
+1. **Most Wanted from the terminal.** It installs, plays with sound and an Xbox controller, and keeps its saves.
+2. **Engine from source.** `engine/build.sh` builds Wine and DXMT from `third_party/`, with our fix for the random 32-bit crash.
+3. **Core and tests.** `bma` creates bottles and runs programs with a chosen method. `tools/game-test` takes pictures and counts frames with nobody watching.
+4. **App.** It installs games or adds installed ones, plays them, and changes their settings.
+
+**Phase two:**
+
+5. **Launchers.** Steam and the EA app, with games installed anywhere on the Mac.
+6. **MCP server.** An assistant such as Claude can set up, start and debug everything the app can.
+7. **Windows and logs.** Game windows that can be resized or fill the screen, and the logs of everything that runs.
+
+**Later:**
+
+8. **Mods for Most Wanted.** This is what the owner wants to do with it. Files that replace the game's own, DLLs such as an ASI loader's `dinput8.dll`, a clean copy to go back to, and mod tools in the game's bottle.
+9. **Breadth.** DXVK, D3DMetal import, Silent Hill 2, a 64-bit game, packaged builds.
+10. **ARM64 engine,** before macOS 28.
+
+### Left over from phase one
+
+- Nobody has clicked through the app: menus, shortcuts, dialogs, drag and drop and VoiceOver are untested.
+- No real installer or launcher has been run through the app or `bma`, only small test installers of our own.
+- The app can't rename or duplicate a bottle, and deletes one only together with the last game in it. `bma` can do all three.
+- Most Wanted's speed in a race and in windows of other sizes hasn't been measured.
+- `engine/window-test` hasn't run on the final engine with the display on. It passed on a build of the same source.
+- `tools/game-test` doesn't measure speed over time, send input, record sound or test full screen.
+- Under `tools/game-test`, a program in a Wine desktop starts about 10 seconds late, because the harness waits for a signal that comes too late. Keys sent into Wine during such a run with the screen locked didn't reach the game, and we don't know why.
+
+### Before the repo goes public
+
+- Choose a licence for our own code.
+- Take the builder's user name out of the engine's binaries. It's in the source paths in their log messages.
+- Delete NVIDIA's `nvapi.lib` and `nvapi64.lib` from `third_party/dxmt/external/nvapi`. They're compiled files, which we don't want here, and our build doesn't use them.
+- Decide whether the Most Wanted recipe stays. It unpacks one particular installer, which isn't the official one.
 
 ## Known risks
 

@@ -22,6 +22,8 @@ recipes/nfs-most-wanted-2012/play.sh
 | `logs` | What the scripts log: `install.log`, `unpack-*.log`, `prefix.log`, `wine.log` |
 | `installer`, `setup-files`, `tools` | The unzipped installer, the files taken out of `setup.exe`, and the unpack helper |
 
+The [app](../../app/README.md) can play it too: add the folder `run/game`. That makes a copy with a prefix of its own, so your progress doesn't come along unless you copy the saves (see below).
+
 Keys: any key at the title screen, then **A** accelerates, **Z** brakes and reverses, the arrow keys steer. The Up arrow does nothing.
 
 `play.sh` settings, all optional: `BMA_DESKTOP=1920x1080` for a bigger window, `BMA_AUDIO=off` for no sound, `BMA_SECONDS=60` to stop by itself (for tests: the window is then called `TEST-do-not-play`), `BMA_HUD=1` for Metal's frame rate overlay. Its header lists the rest.
@@ -85,7 +87,7 @@ It never went above 61, so the game or DXMT is holding it at 60. The eight slowe
 0144:err:seh:NtRaiseException Exception frame is not in stack limits => unable to dispatch exception.
 ```
 
-It is the crash described under "32-bit programs can crash at random" in [docs/feasibility.md](../../docs/feasibility.md): Wine's 64-bit system call code runs while the processor is still in 32-bit mode. On Wine 11.23 the first fault was a read of 0x2EC5 at `wow64cpu.dll`+0x1135 in six runs out of six, during `GetSystemMetrics(20)`, straight after Delphi's `MakeObjectInstance` wrote a new window procedure thunk into its writable, executable page. The fix is not in this recipe; another thread owns it.
+It is the crash described under "32-bit programs can crash at random" in [docs/feasibility.md](../../docs/feasibility.md): Wine's 64-bit system call code runs while the processor is still in 32-bit mode. On Wine 11.23 the first fault was a read of 0x2EC5 at `wow64cpu.dll`+0x1135 in six runs out of six, during `GetSystemMetrics(20)`, straight after Delphi's `MakeObjectInstance` wrote a new window procedure thunk into its writable, executable page. Engines built from our own source have a fix (`wow64-mode-switch` in their `engine.json`).
 
 So `install.sh` does what the installer's script does, without its program:
 
@@ -108,7 +110,7 @@ On the Wine 11.23 engine DXMT can't draw in a window at all, so the game was onl
 
 ### On our own engine
 
-The game also runs on the engine we build from source, in the version with the fix for the 32-bit crash (`local-fix`: Wine 12.0-rc3, DXMT 0.81). It isn't the default yet, because that engine can't be fetched yet.
+The game also runs on the engine we build from source, with its fix for the 32-bit crash (Wine 12.0-rc3, DXMT 0.81). This recipe still uses Wine 8.16, because our engine can't be downloaded: `engine/build.sh` builds it. The app picks it by itself for a new 32-bit game.
 
 - One run of 6 minutes 15 seconds ended at its time limit without a crash: 18,629 frames, about three minutes of them driving on the open road, with a correct picture (`reports/fix-drive/`). The owner played part of it, with sound and Reverberation off, and said it works well.
 - Three more starts of 45 seconds each reached the title screen without a crash, at 59.8 to 59.9 frames a second (`reports/fix-start-1` to `-3`).
@@ -123,7 +125,7 @@ The game also runs on the engine we build from source, in the version with the f
 
 ## Open problems
 
-- **The random 32-bit crash could hit the game too.** It didn't in about 15 minutes of running across five starts, but the game makes the same kind of system calls as the programs that do crash.
+- **On Wine 8.16, the random 32-bit crash could hit the game too.** It didn't in about 15 minutes of running across five starts, but the game makes the same kind of system calls as the programs that do crash.
 - **The slow seconds** in the table above have no explanation yet.
 - **`game-test shot`** (a picture on request) never produced one for this game; pictures at set times (`--shot-at`) work. That is the harness's to fix.
 

@@ -76,10 +76,21 @@ extension BottleStore {
     public func estimate(_ new: NewGame) -> CopyEstimate {
         switch new.destination {
         case .bottle: CopyEstimate(from: new.source, size: new.size, to: directory)
-        case .copy(let folder): CopyEstimate(from: new.source, size: new.size, to: folder)
+        case .copy(let folder): estimate(new, copiedTo: folder)
         // Nothing is copied, but the bottle needs room.
         case .inPlace: CopyEstimate(isClone: true, size: new.size, available: CopyEstimate(from: directory, size: 0, to: directory).available)
         }
+    }
+
+    private func estimate(_ new: NewGame, copiedTo folder: URL) -> CopyEstimate {
+        let copy = CopyEstimate(from: new.source, size: new.size, to: folder)
+        var existing = directory.standardizedFileURL
+        while !FileManager.default.fileExists(atPath: existing.path) && existing.pathComponents.count > 1 { existing.deleteLastPathComponent() }
+        var target = stat(), bottles = stat()
+        guard stat(folder.path, &target) == 0, stat(existing.path, &bottles) == 0, target.st_dev != bottles.st_dev else { return copy }
+        // Windows still needs room where the bottles are. Say so if that's what's missing.
+        let room = CopyEstimate(isClone: true, size: new.size, available: CopyEstimate(from: directory, size: 0, to: directory).available)
+        return room.fits ? copy.onAnotherDisk() : room
     }
 
     /// Copies a game into a bottle and lists it there. The original isn't changed.

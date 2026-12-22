@@ -67,6 +67,7 @@ swift test --package-path core         # the library, without Wine
 core/integration-test.sh "$engine"     # bma with a real engine
 tools/test-turn core/logs-test.sh "$engine"  # what runs in a bottle and what it logs, with a real engine and small windows
 tools/test-turn core/mcp-test.sh "$engine"   # bma mcp with a real engine and a small window
+tools/test-turn core/folders-test.sh "$engine"          # games on another disk, played by a disk image; also: exfat, fat
 ```
 
 The integration test prints `KNOWN ENGINE CRASH` when Wine 11.23 crashes in the 32-bit DirectX 8 test at one of two places that are known to be the engine's fault. Any other crash is a failure.
@@ -307,6 +308,8 @@ A mistake in the file is an error that names the problem, and so is a setting th
 - **Deleting a bottle or removing a drive never touches the folder.** A drive can't be removed while a game on the list is on it.
 - **A game can live on a drive.** `NewGame.destination` copies it to a folder or plays it where it is, and the folder becomes a drive of its bottle. A single program file can't be played where it is, because its folder usually holds other things.
 - **Removing a game can delete only a folder that BrokeMyArm made for it** (`Game.madeFolder`, `BottleStore.files(of:in:)`). It refuses if another game's program is inside, if the folder was moved or replaced, or if any part of the way to it is a link. A game played where it is is never deleted.
+- **A copy to another disk needs room there for the game**, and room for Windows on the disk with the bottles.
+- **A disk that was disconnected and connected again** is the same to us, also on exFAT and FAT: a folder that BrokeMyArm made can still be deleted, and one that took its place can't. `core/folders-test.sh` checks this with a disk image.
 - **APFS works best.** On exFAT and FAT, macOS adds files whose names start with `._`, and Windows programs see them. FAT can't hold files of 4 GB or more. Disks with the Windows format NTFS are read-only on a Mac: games on them can be played, but not installed or updated.
 
 Wine also gives letters of its own to removable disks, such as USB sticks. Those come and go with the disk, and programs see them as removable.

@@ -16,13 +16,23 @@ public struct CopyEstimate: Hashable, Sendable {
 
     /// Windows itself, and some room for saved games.
     static let reserve: Int64 = 1_500_000_000
-    public var needed: Int64 { (isClone ? 0 : size) + Self.reserve }
+    /// Room for saved games on a disk that only gets the game. Windows is elsewhere.
+    static let savesReserve: Int64 = 100_000_000
+    private(set) var reserve = Self.reserve
+    public var needed: Int64 { (isClone ? 0 : size) + reserve }
     public var fits: Bool { available >= needed }
 
     init(isClone: Bool, size: Int64, available: Int64) {
         self.isClone = isClone
         self.size = size
         self.available = available
+    }
+
+    /// For a copy to another disk than the bottles'.
+    func onAnotherDisk() -> CopyEstimate {
+        var copy = self
+        copy.reserve = Self.savesReserve
+        return copy
     }
 
     /// - Parameter directory: Where the copy goes. It doesn't have to exist yet.

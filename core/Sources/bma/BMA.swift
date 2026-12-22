@@ -90,7 +90,6 @@ struct Inspect: AsyncParsableCommand {
 
 // MARK: - Bottles
 
-/// For every command that makes a bottle.
 /// `--sandbox`, `--internet` and `--no-sandbox` for a new bottle.
 struct SandboxOptions: ParsableArguments {
     @Flag(inversion: .prefixedNo, help: newBottleSandboxHelp) var sandbox: Bool?
@@ -104,6 +103,7 @@ struct SandboxOptions: ParsableArguments {
     }
 }
 
+/// For every command that makes a bottle.
 private let newBottleSandboxHelp: ArgumentHelp = """
     Whether everything in the new bottle runs in the sandbox. Without it, programs can use the internet, and read, \
     change and delete every file you can, not only the game's. Only turn it off for programs you trust.

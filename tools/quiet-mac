@@ -212,7 +212,8 @@ def cores_in_use(seconds=3):
         libc.host_statistics(libc.mach_host_self(), 3, ticks, ctypes.byref(count))  # HOST_CPU_LOAD_INFO
         used = {}
         for line in output("ps", "-axo", "pid=,time=,comm=").splitlines():
-            pid, spent, name = line.split(None, 2)
+            pid, spent, *name = line.split(None, 2)
+            name = name[0] if name else "?"  # a program can start another without a name
             minutes, rest = spent.rsplit(":", 1)
             hours, _, minutes = minutes.rpartition(":")
             used[pid, name] = int(hours or 0) * 3600 + int(minutes) * 60 + float(rest)

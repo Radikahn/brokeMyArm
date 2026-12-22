@@ -221,7 +221,9 @@ EOF
 # Wine asks the keychain's service for the root certificates that macOS trusts. That
 # service stays closed, so put the same ones in the prefix. Certificates that someone
 # added to this Mac are left out. "HostImportedCertificates" lists what Wine got from
-# the keychain, and it would delete those now. 32-bit programs have a list of their own.
+# the keychain, and it would delete those now. 32-bit programs have a list of their
+# own. Older Wines, such as 8.16, have no list and delete all that aren't in the
+# keychain, so there this can't work.
 roots=/System/Library/Keychains/SystemRootCertificates.keychain
 trusted=/System/Library/Keychains/SystemTrustSettings.plist
 root_certificates() {
@@ -257,7 +259,9 @@ start=(env -i ${keep[@]+"${keep[@]}"}
 if [ -n "$internet" ]; then
   mark=$(cat "$roots" "$trusted" | shasum | cut -d' ' -f1)
   registry=$run/prefix/system.reg
-  if [ ! -f "$registry" ] || ! grep -qF "\"RootCertificates\"=\"$mark\"" "$registry"; then
+  if ! LC_ALL=C grep -aq H.o.s.t.I.m.p.o.r.t.e.d "$engine/lib/wine/x86_64-windows/crypt32.dll" 2>/dev/null; then
+    echo "This engine's Wine is too old to check certificates in the sandbox, so secure connections will fail." >&2
+  elif [ ! -f "$registry" ] || ! grep -qF "\"RootCertificates\"=\"$mark\"" "$registry"; then
     root_certificates "$mark" | "${start[@]}" regedit /S - > /dev/null ||
       echo "The Mac's root certificates couldn't be added, so secure connections may fail." >&2
   fi

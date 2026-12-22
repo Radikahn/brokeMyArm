@@ -33,7 +33,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p "$work/engine/bin" "$work/outside/tmp"
+mkdir -p "$work/engine/bin" "$work/engine/lib/wine/x86_64-windows" "$work/outside/tmp"
+echo H_o_s_t_I_m_p_o_r_t_e_d > "$work/engine/lib/wine/x86_64-windows/crypt32.dll"  # what tells a newer Wine
 cc -O2 -Wall -Werror -o "$work/engine/bin/wine" "$root/tests/probes/probe_breakout.c" -framework CoreFoundation
 
 # Something to reach: a server of another prefix, a process, an app's settings and

@@ -9,6 +9,7 @@ See tests/README.md.
 """
 import argparse
 import ctypes
+import hashlib
 import json
 import os
 import re
@@ -52,6 +53,10 @@ SCENES = {
     # Free driving with the owner's saved game, always from the same place.
     "mw-drive": {"measure": (60, 125), "keys": ["25:tap:ENTER"]},
 }
+# Small programs from tests/speed, each as 32 and 64-bit, with what they need to link.
+DIRECT3D = ["-ld3d11", "-ldxgi", "-ld3dcompiler_47", "-luuid", "-lgdi32", "-luser32"]
+PROGRAMS = {"sync": [], "calls": [], "x87": [], "draw": DIRECT3D, "shaders": DIRECT3D, "start": DIRECT3D}
+SCENES.update({f"{name}-{bits}": {"program": name, "bits": bits} for name in PROGRAMS for bits in (32, 64)})
 
 
 # ---- Most Wanted ------------------------------------------------------------------
@@ -78,6 +83,16 @@ def clone(source, target):
     subprocess.run(["cp", "-c", "-R", str(source), str(target)], check=True)
 
 
+# No messages, no menu entries, and never a window that offers to install something.
+QUIET_WINE = dict(os.environ, WINEDEBUG="-all", WINEDLLOVERRIDES="mscoree,mshtml,appwiz.cpl=;winemenubuilder.exe,winedbg.exe=d")
+
+
+def make_prefix(engine, run):
+    subprocess.run([str(ROOT / "tools/sandbox/sandboxed-wine"), "--engine", str(engine), "--run-dir", str(run), "--", "wineboot", "-u"],
+                   env=QUIET_WINE, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run([str(engine / "bin/wineserver"), "-w"], env=dict(os.environ, WINEPREFIX=str(run / "prefix")))
+
+
 def install_most_wanted(engine):
     """A copy of the game with a prefix made by this engine."""
     run = WORK / "most-wanted" / engine.name
@@ -89,10 +104,7 @@ def install_most_wanted(engine):
     shutil.rmtree(run, ignore_errors=True)
     run.mkdir(parents=True)
     clone(OWNERS_GAME / "game", run / "game")
-    environment = dict(os.environ, WINEDEBUG="-all", WINEDLLOVERRIDES="mscoree,mshtml,appwiz.cpl=;winemenubuilder.exe=d")
-    subprocess.run([str(ROOT / "tools/sandbox/sandboxed-wine"), "--engine", str(engine), "--run-dir", str(run),
-                    "--", "wineboot", "-u"], env=environment, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    subprocess.run([str(engine / "bin/wineserver"), "-w"], env=dict(os.environ, WINEPREFIX=str(run / "prefix")))
+    make_prefix(engine, run)
     games = run / "prefix/drive_c/Games"
     games.mkdir()
     (games / "NFSMW").symlink_to("../../../game")
@@ -206,6 +218,76 @@ def run_most_wanted(side, scene_name, cold, out):
             "pictures": [picture["path"] for picture in details["pictures"]]}
 
 
+# ---- the small programs ------------------------------------------------------------------
+
+
+def prepare_small(engine):
+    """A Wine prefix for the small programs."""
+    run = WORK / "small" / engine.name
+    if not (run / "ready").exists():
+        shutil.rmtree(run, ignore_errors=True)
+        run.mkdir(parents=True)
+        make_prefix(engine, run)
+        (run / "ready").touch()
+    return run
+
+
+def build_small(name, bits):
+    sources = ROOT / "tests/speed"
+    toolchain = load("game-test").TOOLCHAIN
+    if not toolchain.is_dir():
+        fail("no compiler; run tools/fetch-prebuilt-engine.sh first")
+    # Named after its source, because other worktrees put theirs here too.
+    digest = hashlib.sha256(b"".join(f.read_bytes() for f in (sources / f"{name}.c", *sorted(sources.glob("*.h")))))
+    program = WORK / "programs" / digest.hexdigest()[:16] / f"{name}-{bits}.exe"
+    if not program.exists():
+        program.parent.mkdir(parents=True, exist_ok=True)
+        partial = program.with_suffix(f".{os.getpid()}")
+        arch = {32: "i686", 64: "x86_64"}[bits]
+        subprocess.run([str(toolchain / f"{arch}-w64-mingw32-clang"), "-O2", "-Wall", "-o", str(partial),
+                        str(sources / f"{name}.c"), *PROGRAMS[name]], check=True)
+        partial.rename(program)
+    return program
+
+
+def run_small(side, scene_name, cold, out):
+    scene = SCENES[scene_name]
+    engine = Path(side["engine"])
+    run = prepare_small(engine)
+    program = build_small(scene["program"], scene["bits"])
+    if cold:
+        shutil.rmtree(run / "tmp", ignore_errors=True)
+    out.mkdir(parents=True)
+    quiet = load("quiet-mac")
+    before, began = quiet.processor_times(), time.time()
+    # Through a pipe: the sandbox doesn't let a program write to a file out here.
+    ran = subprocess.run(
+        ["perl", "-e", "alarm shift; exec @ARGV", "120", str(ROOT / "tools/sandbox/sandboxed-wine"), "--engine", str(engine),
+         "--run-dir", str(run), "--read", str(program.parent), "--", f"Z:{program}"],
+        env=dict(QUIET_WINE, **dict(item.split("=", 1) for item in side["settings"])), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    status, text = ran.returncode, ran.stdout.decode(errors="replace")
+    (out / "output.log").write_text(text)
+    server = [str(engine / "bin/wineserver")]
+    environment = dict(os.environ, WINEPREFIX=str(run / "prefix"))
+    after = quiet.processor_times()
+    if status:
+        subprocess.run([*server, "-k"], env=environment)
+    subprocess.run([*server, "-w"], env=environment)
+    values = {name: [float(value), unit] for name, value, unit in re.findall(r"^speed: (\S+) (\S+) (\S+)\r?$", text, re.M)}
+    for shown in re.findall(r"^first picture: ([0-9.]+)", text, re.M):
+        values["start-to-first-picture"] = [float(shown) - began * 1000, "ms"]
+    if status or not values:
+        return {"problem": f"{program.name} failed with status {status}: {text.strip()[-300:]}"}
+    # The program and Wine are new since `before`. Anything older is something else.
+    busy, shares = quiet.cores_between(before, after)
+    other = {key: share for key, share in shares.items() if key in before[1] and key[1] not in HELPERS}
+    cores = sum(other.values())
+    answer = {"values": values, "isQuiet": cores <= quiet.MOST_CORES, "otherCores": round(cores, 2)}
+    if not answer["isQuiet"]:
+        answer["disturbed"] = f"{cores:.1f} processor cores did something else ({quiet.busiest(other)})"
+    return answer
+
+
 def bma():
     """Our command line tool, which knows how to read the log."""
     built = subprocess.run(["nice", "-n", "10", "swift", "build", "--package-path", str(ROOT / "core"), "-c", "release", "--product", "bma"],
@@ -252,7 +334,18 @@ def verdict(old, new, more_is_better):
 
 
 def counts(run):
-    return bool(run.get("report")) and not run.get("problem")
+    return bool(run.get("report") or run.get("values")) and not run.get("problem")
+
+
+def is_quiet(run):
+    return (run.get("report") or run)["isQuiet"]
+
+
+def numbers(run):
+    """What to show for this kind of run, as in NUMBERS."""
+    if run.get("report"):
+        return NUMBERS
+    return [(f"{name}, {unit}", lambda r, name=name: r["values"][name][0], 2, False) for name, (_, unit) in run["values"].items()]
 
 
 def describe(sides):
@@ -261,7 +354,7 @@ def describe(sides):
     if not all(runs):
         return print("No run worked: " + "; ".join(str(run.get("problem")) for side in sides for run in side["runs"]))
     rows = [["", *(side["name"] for side in sides), *(["difference"] if len(sides) == 2 else [])]]
-    for title, value, digits, more_is_better in NUMBERS:
+    for title, value, digits, more_is_better in numbers(runs[0][0]):
         columns = [[value(run) for run in side] for side in runs]
         row = [title] + [f"{sum(c) / len(c):.{digits}f} ({min(c):.{digits}f} to {max(c):.{digits}f})" for c in columns]
         rows.append(row + ([verdict(*columns, more_is_better)] if len(sides) == 2 else []))
@@ -269,7 +362,7 @@ def describe(sides):
     for row in rows:
         print("  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip())
     print("\nAverage, and the lowest and highest run. Runs that count: " + ", ".join(f"{len(side)} of {len(s['runs'])}" for side, s in zip(runs, sides)))
-    disturbed = [run["disturbed"] or "started on a busy Mac" for side in runs for run in side if not run["report"]["isQuiet"]]
+    disturbed = [run["disturbed"] or "started on a busy Mac" for side in runs for run in side if not is_quiet(run)]
     if disturbed:
         print(f"THE MAC WASN'T QUIET in {len(disturbed)} runs, so this isn't a result: {disturbed[0]}")
 
@@ -293,9 +386,10 @@ def one_run(job):
     """Inside a turn: `job` is a file that says what to run and gets the answer."""
     job = Path(job)
     wanted = json.loads(job.read_text())
-    answer = run_most_wanted(wanted["side"], wanted["scene"], wanted["cold"], Path(wanted["out"]))
-    if answer.get("report") and wanted["busy"]:
-        answer["report"]["isQuiet"] = False
+    run = run_small if "program" in SCENES[wanted["scene"]] else run_most_wanted
+    answer = run(wanted["side"], wanted["scene"], wanted["cold"], Path(wanted["out"]))
+    if wanted["busy"] and counts(answer):
+        (answer.get("report") or answer)["isQuiet"] = False
     job.write_text(json.dumps(answer))
 
 
@@ -327,9 +421,15 @@ def measure(options):
         if options.settings:
             sides[0]["name"] = "without"
             sides.append(dict(sides[0], name="with " + " ".join(options.settings), settings=options.settings, runs=[]))
-    bma()
+    small = SCENES[options.scene].get("program")
+    if small:
+        build_small(small, SCENES[options.scene]["bits"])
+    else:
+        bma()
     for engine in engines:
-        install_most_wanted(engine)
+        prepare_small(engine) if small else install_most_wanted(engine)
+    if options.runs is None:
+        options.runs = 5 if small else 3
 
     name = f"{time.strftime('%Y%m%d-%H%M%S')}-{options.scene}" + (f"-{options.label}" if options.label else "")
     folder = RESULTS / name
@@ -373,12 +473,12 @@ def main():
     commands = parser.add_subparsers(dest="action")
     commands.required = True
     run = commands.add_parser("run", help="run a scene several times")
-    run.add_argument("scene", choices=SCENES)
+    run.add_argument("scene", choices=SCENES, metavar="SCENE", help=", ".join(SCENES))
     run.add_argument("--engine", action="append", required=True, help="an engine's folder. With two, they take turns")
     run.add_argument("--set", action="append", default=[], type=setting, metavar="NAME=VALUE", dest="settings",
                      help="a variable (WINE*, DXMT_*, MTL_*), one of the game's settings, or size=1280x720. "
                           "With one engine: compares it without and with these. With two: for both")
-    run.add_argument("--runs", type=int, default=3, help="for each side (default 3)")
+    run.add_argument("--runs", type=int, help="for each side (default 3 with a game, 5 with a small program)")
     run.add_argument("--cold", action="store_true", help="empty the shader caches before each run")
     run.add_argument("--label", type=lambda text: re.sub(r"[^A-Za-z0-9._-]+", "-", text), help="for the result's file name")
     run.add_argument("--busy", action="store_true", help="don't wait for a quiet Mac. To try things out: the result doesn't count")

@@ -17,6 +17,7 @@ void bma_add_key(const char *text)
 
 static int bring_to_front(HWND w)
 {
+    take_input();
     if (GetForegroundWindow() == w) return 1;
     /* Windows only lets the thread that owns the input queue move the focus. */
     DWORD theirs = GetWindowThreadProcessId(w, NULL), mine = GetCurrentThreadId();

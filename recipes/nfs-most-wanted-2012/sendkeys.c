@@ -60,6 +60,7 @@ static int focus(const char *class_name)
     HWND w = FindWindowA(class_name, NULL);
     DWORD theirs, mine = GetCurrentThreadId();
     if (!w) { say("sendkeys: no window of class %s\n", class_name); return 0; }
+    take_input();
     /* Windows only lets the thread that owns the input queue move the focus. */
     theirs = GetWindowThreadProcessId(w, NULL);
     AttachThreadInput(mine, theirs, TRUE);

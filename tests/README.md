@@ -12,6 +12,7 @@
 | `tests/avx-test.sh ENGINE_DIR` | That a program sees AVX only if it's asked for, and keeps its values in those registers. Opens no window |
 | `engine/window-test/*.sh ENGINE_DIR` | What macOS shows of a window: scaling, pictures from another process, flashing. See [engine/README.md](../engine/README.md) |
 | `tests/quiet-mac-test.sh` | That our builds pause during a speed test and always go on afterwards, also when it gets killed. Needs no engine and opens no window |
+| `tests/speed-test-test.py` | That `tools/speed-test` tells a real difference from chance. Needs no engine and opens no window |
 | `tests/capture-test.py ENGINE_DIR [NAME...]` | `tools/game-test` itself |
 | `tools/game-test run -- PROGRAM` | A program: did it start, what does it look like, did it exit cleanly |
 
@@ -149,3 +150,49 @@ opens small windows and takes several minutes, except for the `matcher`,
 It prints `PASS`, `FAIL`, `KNOWN` (a limit of that engine) or `KNOWN-CRASH` (the
 random crash above), and exits 0, 1 if anything failed, or 2 if the only failures
 were known crashes.
+
+## speed-test
+
+Measures how fast something runs on an engine, or compares two engines or settings.
+It takes its own turns with `tools/test-turn --speed`, one for each run.
+
+```sh
+tools/speed-test run sync-32 --engine OLD --engine NEW            # two engines take turns: old, new, new, old, ...
+tools/speed-test run mw-drive --engine DIR --set DXMT_CONFIG=...  # without and with a setting
+tools/speed-test run mw-drive --engine DIR --set size=1280x720    # also one of the game's own, such as Reverb=1
+tools/speed-test run mw-drive --engine DIR --cold                 # each run with empty shader caches
+tools/speed-test compare RESULT RESULT                            # two results from before
+```
+
+| Scene | What it does |
+|---|---|
+| `mw-title` | Most Wanted's title screen, for 30 seconds. Always the same pictures |
+| `mw-drive` | Most Wanted, driving, for a good minute, from the same place in the same saved game |
+| `sync-32`, `sync-64` | Threads that wait for and wake each other: events, semaphores, one of several, a mutex |
+| `draw-32`, `draw-64` | 3600 small draw calls in each frame |
+| `shaders-32`, `shaders-64` | 300 shaders that no cache can know, and how long until the picture of each is there. Then the same ones again |
+| `x87-32`, `x87-64` | A reverberation with the old floating point unit, and the same one with SSE2 |
+| `calls-32`, `calls-64` | A system call that Wine answers by itself, and one for Wine's server |
+| `start-32`, `start-64` | From starting Wine to the first picture |
+
+Each number has the average of all runs, the lowest and the highest one. A
+difference counts as real if every run of one side is better than every run of the
+other, and the averages are further apart than runs of the same side. With three runs
+of the same thing, chance still looks like that for 1 number in 20, with five for 1 in
+500. So give a close result more `--runs`.
+
+- One run of each side warms the shader caches up and doesn't count, except with `--cold`.
+- A run during which something else used more than 1.5 processor cores isn't quiet. The
+  table then says so, and it isn't a result.
+- `--busy` doesn't wait for a quiet Mac. It's for trying things out.
+- Results go to `$BMA_CACHE/speed-results`. The folder next to a result has what the
+  program printed and, for the game, pictures from right before and after the part that
+  counts. Look at them: is it the right place?
+
+The numbers for frames come from Metal's own overlay, which is invisible here. It
+says how long each picture stayed on the display, not how fast the game could go. So
+at 60 Hz, frames take 16.7 ms, 33.3 ms and so on.
+
+Most Wanted needs the game in `$BMA_CACHE/games/nfs-most-wanted-2012`, which it only
+reads. It plays a copy in `$BMA_CACHE/speed-test`, silently, with the settings at the
+top of the script.

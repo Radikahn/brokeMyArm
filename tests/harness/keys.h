@@ -25,6 +25,10 @@ static inline int key_code(const char *name, int *extended)
     return 0;
 }
 
+/* Windows takes pressed keys only on the desktop that gets the input. A desktop from
+ * "explorer /desktop=" isn't that until someone clicks in it. */
+static inline int take_input(void) { return SwitchDesktop(GetThreadDesktop(GetCurrentThreadId())); }
+
 /* Returns 0 if there is no such key. */
 static inline int press(const char *name, int up)
 {

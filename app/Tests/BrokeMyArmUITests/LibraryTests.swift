@@ -147,6 +147,29 @@ struct LibraryTests {
         #expect(model.entry(ref)?.name == "Tiny Orbit" && model.notice != nil)
     }
 
+    @Test func inGameSettings() async throws {
+        let app = try await TestApp(recipe: #"{"version": 1, "programs": ["tiny orbit.exe"], "settingsFile": "Documents/orbit/orbit.cfg", "settings": [{"section": "Sound", "key": "Echo", "label": "Echo", "explanation": "x", "recommended": "0", "values": [{"value": "0", "label": "Off"}, {"value": "1", "label": "On"}]}]}"#)
+        let ref = try await app.game(), model = app.model
+        let entry = try #require(model.entry(ref)), echo = try #require(model.recipe(for: entry)?.settings.first)
+        await model.loadDetails(ref)
+        #expect(model.details[ref]?.settings?.value(of: echo) == "0", "What it will get")
+        model.setGameSetting(echo, to: "1", for: ref)
+        #expect(model.details[ref]?.settings?.value(of: echo) == "1")
+        await model.finishSaving()
+        let file = app.test.bottles.paths(ref.bottle).driveC.appending(path: "users/me/Documents/orbit/orbit.cfg")
+        #expect(try String(contentsOf: file, encoding: .utf8) == "[Sound]\r\nEcho=1\r\n")
+
+        // Too late: the game has it open. What is shown goes back to what the file says.
+        await model.play(ref)
+        model.setGameSetting(echo, to: "0", for: ref)
+        try await eventually("the refusal") { model.notice != nil && model.details[ref]?.settings?.value(of: echo) == "1" }
+        await model.stop(ref.bottle)
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createSymbolicLink(at: file, withDestinationURL: URL(filePath: "/etc/hosts"))
+        await model.loadDetails(ref)
+        #expect(model.details[ref]?.settingsProblem != nil && model.details[ref]?.settings == nil)
+    }
+
     @Test func details() async throws {
         let app = try await TestApp(), ref = try await app.game(), model = app.model
         let entry = try #require(model.entry(ref)), folder = try #require(entry.folderURL)

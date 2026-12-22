@@ -39,6 +39,7 @@ struct GamePage: View {
             graphics
             window
             launch
+            if let recipe = model.recipe(for: entry), !recipe.settings.isEmpty { GameSettingsSection(recipe: recipe, entry: entry, model: model) }
             safety
             files
             Section(isExpanded: $showsAdvanced) { AdvancedSettings(entry: entry, model: model) } header: { Text("Advanced") }
@@ -46,7 +47,8 @@ struct GamePage: View {
         .formStyle(.grouped)
         .navigationTitle(entry.name)
         .navigationSubtitle(state == .running ? "Running" : "")
-        .task(id: "\(entry.game.program) \(entry.bottle.settings.engine ?? "")") { await model.loadDetails(entry.id) }
+        // Again when the game ends, because it saves its settings then.
+        .task(id: "\(entry.game.program) \(entry.bottle.settings.engine ?? "") \(state.isActive)") { await model.loadDetails(entry.id) }
         .toolbar { toolbar }
         .confirmationDialog("Turn off the sandbox for \(entry.name)?", isPresented: $asksToLeaveSandbox) {
             Button("Turn Off the Sandbox", role: .destructive) { model.setSandboxed(entry.bottle.id, false) }

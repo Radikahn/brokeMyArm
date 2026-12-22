@@ -22,6 +22,11 @@ cp "$binaries/BrokeMyArm" "$new/Contents/MacOS/"
 cp "$root/app/bundle/Info.plist" "$new/Contents/"
 cp "$root/tools/sandbox/sandboxed-wine" "$new/Contents/Resources/"
 chmod 755 "$new/Contents/Resources/sandboxed-wine"
+for recipe in "$root"/recipes/*/game.json; do
+  name=$(basename "$(dirname "$recipe")")
+  mkdir -p "$new/Contents/Resources/recipes/$name"
+  cp "$recipe" "$new/Contents/Resources/recipes/$name/"
+done
 swift "$root/app/bundle/draw-icon.swift" "$work/AppIcon.iconset"
 iconutil -c icns -o "$new/Contents/Resources/AppIcon.icns" "$work/AppIcon.iconset"
 plutil -lint -s "$new/Contents/Info.plist"

@@ -93,6 +93,7 @@ func drawAll() async throws {
 
     samples.model.selection = .game(games[1])
     await samples.model.loadDetails(games[1])
+    for (setting, value) in zip(samples.test.runner.recipes.recipes[0].settings, ["0", "1", "2"]) { samples.model.setGameSetting(setting, to: value, for: games[1]) }
     samples.model.updateBottle(games[1].bottle) {
         $0.dllOverrides = ["dinput8": .nativeThenBuiltin]
         $0.environment = ["DXMT_LOG_LEVEL": "info"]

@@ -5,11 +5,13 @@ public struct Workspace: Sendable {
     public let engines: EngineStore
     public let bottles: BottleStore
     public let runner: ProgramRunner
+    public var recipes: RecipeStore { runner.recipes }
 
-    public init(enginesDirectory: URL, bottlesDirectory: URL, sandboxTool: URL?, runtime: WineRuntime = WineRuntime()) {
+    public init(enginesDirectory: URL, bottlesDirectory: URL, sandboxTool: URL?, recipesDirectory: URL? = nil,
+                runtime: WineRuntime = WineRuntime()) {
         engines = EngineStore(directory: enginesDirectory)
         bottles = BottleStore(directory: bottlesDirectory, engines: engines, runtime: runtime)
-        runner = ProgramRunner(store: bottles, sandboxTool: sandboxTool)
+        runner = ProgramRunner(store: bottles, sandboxTool: sandboxTool, recipes: RecipeStore(directory: recipesDirectory))
     }
 
     /// The standard directories, unless these variables say otherwise:
@@ -23,16 +25,18 @@ public struct Workspace: Sendable {
         return Workspace(
             enginesDirectory: cache.appending(path: "engines", directoryHint: .isDirectory),
             bottlesDirectory: bottles,
-            sandboxTool: environment["BMA_SANDBOX_TOOL"].map { URL(filePath: $0) } ?? findSandboxTool())
+            sandboxTool: environment["BMA_SANDBOX_TOOL"].map { URL(filePath: $0) } ?? find("sandboxed-wine", inRepo: "tools/sandbox/sandboxed-wine"),
+            recipesDirectory: find("recipes", inRepo: "recipes"))
     }
 
     /// Looks in the app's resources, then in the repo that contains this program.
-    private static func findSandboxTool() -> URL? {
-        if let bundled = Bundle.main.url(forResource: "sandboxed-wine", withExtension: nil) { return bundled }
+    private static func find(_ resource: String, inRepo path: String) -> URL? {
+        if let bundled = Bundle.main.url(forResource: resource, withExtension: nil) { return bundled }
         var folder = Bundle.main.executableURL?.resolvingSymlinksInPath().deletingLastPathComponent()
         while let current = folder, current.pathComponents.count > 1 {
+            // Only our own repo has both, so a folder that happens to be called "recipes" doesn't count.
             let tool = current.appending(path: "tools/sandbox/sandboxed-wine")
-            if FileManager.default.isExecutableFile(atPath: tool.path) { return tool }
+            if FileManager.default.isExecutableFile(atPath: tool.path) { return current.appending(path: path) }
             folder = current.deletingLastPathComponent()
         }
         return nil

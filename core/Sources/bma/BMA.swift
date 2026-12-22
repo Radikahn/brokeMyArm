@@ -229,7 +229,7 @@ struct BottleCommand: AsyncParsableCommand {
 struct GameCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "game", abstract: "Add games to the library that the app shows, and play them.",
-        subcommands: [Add.self, List.self, Play.self])
+        subcommands: [Add.self, List.self, Play.self, Settings.self])
 
     struct Add: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
@@ -310,13 +310,7 @@ struct GameCommand: AsyncParsableCommand {
         @Option(help: "The bottle it's in, when several games have this name.") var bottle: String?
 
         func run() async throws {
-            let matches = try GameCommand.allGames().filter { found in
-                found.game.name.caseInsensitiveCompare(game) == .orderedSame && bottle.map { $0.caseInsensitiveCompare(found.bottle.name) == .orderedSame } ?? true
-            }
-            guard let match = matches.first else { throw ValidationError("There is no game called \"\(game)\". See: bma game list") }
-            guard matches.count == 1 else {
-                throw ValidationError("Several games are called \"\(game)\". Name the bottle with --bottle: \(matches.map(\.bottle.name).joined(separator: ", "))")
-            }
+            let match = try GameCommand.find(game, bottle: bottle)
             let started = Date.now
             let running = try await start { try await workspace.runner.launch(game: match.game.id, in: match.bottle.id) }
             let status = await follow(running)
@@ -326,6 +320,53 @@ struct GameCommand: AsyncParsableCommand {
             if report.isProblem { printError("\n\(report.title). \(report.message)") }
             throw codeToPassOn(status, failed: report.isProblem)
         }
+    }
+
+    struct Settings: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Show or change a game's own settings.",
+            discussion: "Only for games with a recipe that lists some. The game has to be stopped to change them.")
+        @Argument(help: "The game's name.") var game: String
+        @Argument(help: "The setting to change.") var setting: String?
+        @Argument(help: "Its new value.") var value: String?
+        @Option(help: "The bottle it's in, when several games have this name.") var bottle: String?
+
+        func validate() throws {
+            if setting != nil && value == nil { throw ValidationError("Say what to set \"\(setting!)\" to.") }
+        }
+
+        func run() async throws {
+            let match = try GameCommand.find(game, bottle: bottle)
+            guard let recipe = workspace.recipes.recipe(for: match.game), !recipe.settings.isEmpty else {
+                throw ValidationError("There is no recipe with settings for \"\(match.game.name)\".")
+            }
+            if let setting, let value {
+                guard let wanted = recipe.setting(named: setting) else {
+                    throw ValidationError("There is no setting \"\(setting)\". Known: \(recipe.settings.map(\.key).joined(separator: ", "))")
+                }
+                guard let new = wanted.values.first(where: { $0.value == value || $0.label.caseInsensitiveCompare(value) == .orderedSame }) else {
+                    throw ValidationError("\(wanted.key) can be: \(wanted.values.map(\.label).joined(separator: ", "))")
+                }
+                try await workspace.bottles.setGameSetting(wanted, of: recipe, to: new.value, in: match.bottle.id)
+                print("\(wanted.label): \(new.label)")
+                return
+            }
+            let current = try workspace.bottles.gameSettings(recipe, in: match.bottle.id)
+            printTable([["SETTING", "VALUE", "RECOMMENDED", "WHAT IT DOES"]] + recipe.settings.map { setting in
+                [setting.key, current.value(of: setting).map(setting.label(of:)) ?? "not set", setting.recommended.map(setting.label(of:)) ?? "", setting.explanation]
+            })
+        }
+    }
+
+    fileprivate static func find(_ name: String, bottle: String?) throws -> (bottle: Bottle, game: Game) {
+        let matches = try allGames().filter { found in
+            found.game.name.caseInsensitiveCompare(name) == .orderedSame && bottle.map { $0.caseInsensitiveCompare(found.bottle.name) == .orderedSame } ?? true
+        }
+        guard let match = matches.first else { throw ValidationError("There is no game called \"\(name)\". See: bma game list") }
+        guard matches.count == 1 else {
+            throw ValidationError("Several games are called \"\(name)\". Name the bottle with --bottle: \(matches.map(\.bottle.name).joined(separator: ", "))")
+        }
+        return match
     }
 
     fileprivate static func allGames() throws -> [(bottle: Bottle, game: Game)] {

@@ -3,7 +3,7 @@ import Foundation
 
 /// The three levels of `SandboxLevel` as an assistant sees them: `sandbox` and `internet`.
 extension Parameter {
-    static let internet = flag("internet", "true for the sandbox with internet: programs also reach the internet and the home network, but none of the person's other files. Enough for most installers that download something, and for online games.")
+    static let internet = flag("internet", "true for the sandbox with internet. See set_sandbox.")
 }
 
 extension ToolCall {

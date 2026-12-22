@@ -231,6 +231,14 @@ public struct LogReader: Sendable {
     }
 }
 
+extension LogReader {
+    /// Whether a line is an error that Wine prints at every start here, and that never matters.
+    public static func isUsual(_ line: String) -> Bool {
+        var line = line
+        return line.withUTF8 { $0.isEmpty ? false : Matcher.isUsual(UnsafeRawBufferPointer($0)) }
+    }
+}
+
 /// Takes lines apart, and drops the ones that a filter doesn't want as early as possible.
 private struct Matcher {
     private let filter: LogFilter
@@ -272,9 +280,16 @@ private struct Matcher {
         }
     }
 
+    /// Errors that Wine prints at every start here, and that never matter: we turn off
+    /// its menu builder, and it has no driver for Bluetooth.
+    static func isUsual(_ text: UnsafeRawBufferPointer) -> Bool {
+        func contains(_ part: StaticString) -> Bool { memmem(text.baseAddress!, text.count, part.utf8Start, part.utf8CodeUnitCount) != nil }
+        return contains("winemenubuilder.exe -a -r") || contains("Services\\\\winebth\"")
+    }
+
     static func severity(_ text: UnsafeRawBufferPointer) -> LogSeverity {
         if let header = LogFormat.wineHeader(of: text) {
-            if LogFormat.equal(text, header.kind, "err") { return .error }
+            if LogFormat.equal(text, header.kind, "err") { return isUsual(text) ? .info : .error }
             if LogFormat.equal(text, header.kind, "warn") { return .warning }
             return LogFormat.equal(text, header.kind, "trace") ? .detail : .info
         }

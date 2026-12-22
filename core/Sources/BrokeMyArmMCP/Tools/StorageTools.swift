@@ -7,8 +7,8 @@ extension Tool {
     private static let getStorage = Tool(
         "get_storage", title: "See what takes space", .reads,
         """
-        Lists each disk's free space and what games, bottles, launchers, engines and logs take there, the largest first. Use it when a disk is full or before \
-        a big install. It reads every file, so it can take a minute. "to_free" says which tool helps.
+        What games, bottles, launchers, engines and logs take on each disk, the largest first, and the free space. It can take a minute. "to_free" says which \
+        tool helps.
         """
     ) { call in
         try await call.job("Measure what takes space") { _ in
@@ -29,9 +29,8 @@ extension Tool {
     private static let moveGame = Tool(
         "move_game", title: "Move a game", .changes,
         """
-        Moves a game's files to a folder anywhere on the Mac, such as one on an external disk, or back into its bottle. Saved games and settings stay. The copy is \
-        compared with the original before that is deleted, so a big game takes a while. The person is asked first. Nothing may be running in the bottle. \
-        A launcher's games can't be moved with this.
+        Moves a game's files to a folder on the Mac, such as one on an external disk, or back into its bottle. Saved games and settings stay. The person is \
+        asked first, and nothing may be running in the bottle. Not for a launcher's games.
         """,
         parameters: Parameter.game + [
             .text("folder", "The folder that the game's folder goes into, as a full path. It has to exist, and becomes a drive of the bottle."),

@@ -6,10 +6,7 @@ extension Tool {
 
     private static let listEngines = Tool(
         "list_engines", title: "List engines", .reads,
-        """
-        Lists the installed engines (the software that runs Windows programs) with their size, what they can do and which bottles use them, \
-        and the ready-made ones that install_engine can install. Call it when list_library shows no engine, or before removing one.
-        """
+        "The installed engines, with their size, what they can do and which bottles use them, and the ones that install_engine can install."
     ) { call in
         let installed = try await call.workspace.bottles.installedEngines()
         let ready = try? await call.workspace.engineInstaller.available()
@@ -37,10 +34,7 @@ extension Tool {
 
     private static let installEngine = Tool(
         "install_engine", title: "Install an engine", .changes,
-        """
-        Downloads and installs a ready-made engine, 200 to 300 MB. The person is asked first. Use it when no engine is installed; \
-        the default is the recommended one. It takes minutes, so follow the job with wait_for_job.
-        """,
+        "Downloads and installs an engine, 200 to 300 MB, when none is installed or another is needed. The person is asked first. It takes minutes.",
         parameters: [.text("engine", "The engine from list_engines' can_install. Defaults to the recommended one.")]
     ) { call in
         let wanted = call.text("engine")

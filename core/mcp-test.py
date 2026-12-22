@@ -1,5 +1,7 @@
 """The client of mcp-test.sh: starts `bma mcp` and uses its tools."""
 import json
+import os
+import pathlib
 import subprocess
 import sys
 import time
@@ -44,6 +46,21 @@ class Server:
         return self.process.wait(timeout=10)
 
 
+def say_yes():
+    """Answers the question that waits for a person, as the app would. Returns its title."""
+    folder = pathlib.Path(os.environ["BMA_BOTTLES"]) / ".assistants/questions"
+    for _ in range(50):
+        for file in folder.glob("*.question"):
+            question = json.loads(file.read_text())
+            # Complete before it has its name, because the server looks all the time.
+            answer = file.with_suffix(".new")
+            answer.write_text(json.dumps({"question": question, "isAllowed": True}))
+            answer.rename(file.with_suffix(".answer"))
+            return question["title"]
+        time.sleep(0.2)
+    return None
+
+
 failed = False
 
 
@@ -70,8 +87,14 @@ check("the server ends when its client does", server.close() == 0, "")
 server = Server()
 answer = server.call("get_game", GAME)
 check("the game carries on", answer["state"] == "running", answer)
+# This server didn't start the game, so somebody may be playing it.
 answer = server.call("stop_bottle", BOTTLE)
-check("stop", answer["was_running"] and server.call("get_game", GAME)["state"] == "stopped", answer)
+check("a person has to allow stopping it", answer["state"] == "working" and "person" in answer["now"], answer)
+check("it still runs until then", server.call("get_game", GAME)["state"] == "running", "")
+title = say_yes()
+check("the question names the bottle", "TEST do not play" in str(title), title)
+answer = server.finish("wait_for_job", {"job": answer["job"]})
+check("stop", '"was_running": true' in json.dumps(answer) and server.call("get_game", GAME)["state"] == "stopped", answer)
 
 answer = server.call("update_game", {**GAME, "program": "C:\\Games\\TEST do not play\\broken.exe"})
 check("play another program", "broken.exe" in str(answer), answer)

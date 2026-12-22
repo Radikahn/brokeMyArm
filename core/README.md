@@ -253,6 +253,8 @@ claude -p "Install /path/to/setup.exe, find out why it crashes and fix it." \
   --mcp-config /tmp/mcp.json --strict-mcp-config --tools "" --allowedTools mcp__brokemyarm
 ```
 
+`core/assistant-test.sh` does this with pretend games that each have something wrong, answers the questions, and shows every call. It uses your own Claude account.
+
 With `BMA_BOTTLES` set, the app isn't opened, so something else has to answer the questions in `$BMA_BOTTLES/.assistants/questions`.
 
 Two things that a model can't guess, and that answers therefore say:

@@ -4,11 +4,11 @@ import Foundation
 extension Parameter {
     /// For tools that work on a game: use both, then `ToolCall.game()`.
     static let game = [
-        Parameter.text("game", "The game's name or id, from list_library.").required,
-        Parameter.text("bottle", "The name or id of the game's bottle. Only needed when several games have the same name."),
+        Parameter.text("game", "The game's name or id.").required,
+        Parameter.text("bottle", "Its bottle, only if several games have the same name."),
     ]
     /// For tools that work on a bottle: use it with `ToolCall.bottle()`.
-    static let bottle = Parameter.text("bottle", "The bottle's name or id, from list_library.").required
+    static let bottle = Parameter.text("bottle", "The bottle's name or id.").required
 }
 
 struct FoundGame {
@@ -51,8 +51,8 @@ extension Tool {
     private static let listLibrary = Tool(
         "list_library", title: "List games and bottles", .reads,
         """
-        Lists every bottle with the games in it, what is running, game launchers and their games, the installed engines, and bottles whose settings are damaged. Start here: the other tools take the names or ids \
-        from this list. get_game and get_bottle have the details.
+        Lists every bottle with its games, what is running, game launchers and their games, and the installed engines. Start here: the other tools take the \
+        names or ids from this list. get_game and get_bottle have the details.
         """
     ) { call in
         let listing = try call.workspace.bottles.list()

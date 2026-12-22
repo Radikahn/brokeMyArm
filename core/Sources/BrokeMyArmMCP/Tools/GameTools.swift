@@ -7,8 +7,8 @@ extension Tool {
     private static let getGame = Tool(
         "get_game", title: "Show a game", .reads,
         """
-        Everything about one game: its settings, what kind of program it is, which graphics methods and engines suit it and why, other programs in its folder, \
-        and how its last run ended. Use it before you change something.
+        A game's settings, what kind of program it is, which graphics methods and engines suit it, other programs in its folder, and how its last run ended. \
+        Use it before you change something.
         """,
         parameters: Parameter.game
     ) { call in
@@ -72,9 +72,8 @@ extension Tool {
     private static let playGame = Tool(
         "play_game", title: "Play a game", .changes,
         """
-        Starts a game with its settings, as the Play button does, also one that a launcher such as Steam has installed (name it as in list_library), and watches it for a few seconds. If it's still running then, "state" is "working": it probably started well. \
-        If it ended, the result says why and what to try. wait_for_job tells how it ends later, read_log shows its messages meanwhile. \
-        It opens a window on the person's screen.
+        Starts a game with its settings, also one that a launcher such as Steam installed, and watches it for a few seconds. It opens a window on the person's \
+        screen. If "state" is then "working", it runs and probably started well. If it ended, the result says why and what to try.
         """,
         parameters: Parameter.game + [.number("watch_seconds", "How long to watch for a crash before answering. Defaults to 10.", in: 0...30), .flag("detailed_log", "true to log much more for this run, to find out why it fails. It can slow the game a lot.")]
     ) { call in
@@ -102,13 +101,13 @@ extension Tool {
     private static let updateGame = Tool(
         "update_game", title: "Change a game's settings", .changes,
         """
-        Changes how a game is started. Only what you pass changes, and it counts from the next time the game starts. Returns the new settings. \
-        A game's engine belongs to its bottle: change_engine changes it. In a bottle without a sandbox, the person is asked before the arguments or the program change.
+        Changes a game's settings, which count from its next start. It doesn't start the game: if the person wants that too, call play_game next. Pass only what should change. change_engine changes the engine. Without the full sandbox, the person \
+        is asked before the arguments or the program change.
         """,
         parameters: Parameter.game + [
             .text("method", "The graphics method, which turns DirectX into Metal. get_game says which ones suit the game.", choices: MethodChoice.allTexts),
-            .text("window", "The size of the window the game runs in, such as 1280x720, or \"game\" to let the game open its own windows and use full screen. The person can drag a window with a size to any size, and it is remembered."),
-            .flag("full_screen", "Start that window in full screen. Only for a game with a window size. While it runs, the green button switches."),
+            .text("window", "The size of the window the game runs in, such as 1280x720, or \"game\" to let the game open its own windows."),
+            .flag("full_screen", "Whether that window fills the screen. Only for a game with a window size. While it runs, the green button switches."),
             .flag("frame_rate", "Show Metal's overlay with the frame rate on the game's picture. Only for a game that DXMT draws. The person reads it: you can't."),
             .texts("arguments", "All arguments for the program, one text each, such as [\"-windowed\"]. An empty list removes them."),
             .text("program", "Which program Play starts: a path from other_programs in get_game."),
@@ -163,7 +162,7 @@ extension Tool {
                 if let program { game.program = program }
                 if let name { game.name = name }
             }
-            var notes = call.isRunning(found) ? ["The game is running. The change counts from its next start."] : []
+            var notes = [call.isRunning(found) ? "The game is running. The change counts from its next start." : "Saved. The game isn't running: play_game starts it."]
             if fullScreen == true, let engine = try? call.workspace.engines.engine(found.bottle.settings.engine), !engine.showsDesktopsAtAnySize {
                 notes.append(Engine.windowCaution)
             }
@@ -175,7 +174,7 @@ extension Tool {
                 "name": .name(game.name), "program": .name(game.program), "arguments": .array(game.arguments.map(JSON.name)),
                 "method": .string(game.graphicsMethod.text), "window": .string(game.desktop?.description ?? "game"),
                 "full_screen": .bool(game.startsInFullScreen), "frame_rate": .bool(game.showsFrameRate),
-                "note": notes.isEmpty ? nil : .string(notes.joined(separator: " ")),
+                "note": .string(notes.joined(separator: " ")),
             ])
         }
         // Outside the full sandbox, these decide what gets at the person's files or the internet.
@@ -245,11 +244,12 @@ extension RunReport {
         // In most engines, Wine's desktop, which gives a game its window size, loses what the program prints.
         let advice = losesOutput && report.isProblem
             ? ["update_game with window \"game\", then play_game: with a window size set, what the program itself prints, often why it failed, is not in the log."] : []
+        let lastLines = text.split(whereSeparator: \.isNewline).map(String.init).filter { !$0.hasPrefix("# ") && !LogReader.isUsual($0) }.suffix(6)
         return .fields([
             "ended": .string(outcome), "is_problem": .bool(report.isProblem), "message": .name([report.title + ".", report.message].joined(separator: " ")),
             "log_line": report.evidence.map(JSON.name),
             // What the program said before it ended. Lines with "# " are ours.
-            "last_lines": report.isProblem ? .array(text.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("# ") }.suffix(6).map { .name(String($0)) }) : nil, "ideas": (advice + ideas).isEmpty ? nil : .strings(advice + ideas),
+            "last_lines": report.isProblem ? .array(lastLines.map(JSON.name)) : nil, "ideas": (advice + ideas).isEmpty ? nil : .strings(advice + ideas),
             "started": .date(started), "log": (log?.url.lastPathComponent).map(JSON.string),
         ])
     }

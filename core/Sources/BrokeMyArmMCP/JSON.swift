@@ -16,7 +16,8 @@ public enum JSON: Hashable, Sendable {
     }
 
     public static func strings(_ strings: some Sequence<String>) -> JSON { .array(strings.map(JSON.string)) }
-    public static func date(_ date: Date) -> JSON { .string(date.formatted(.iso8601)) }
+    /// In the Mac's time zone, because models repeat it to the person as it is.
+    public static func date(_ date: Date) -> JSON { .string(date.formatted(Date.ISO8601FormatStyle(timeZone: .current))) }
 
     public subscript(key: String) -> JSON? { if case .object(let fields) = self { fields[key] } else { nil } }
     public var text: String? { if case .string(let text) = self { text } else { nil } }

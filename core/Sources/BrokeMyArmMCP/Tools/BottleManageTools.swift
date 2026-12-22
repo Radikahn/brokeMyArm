@@ -6,11 +6,11 @@ extension Tool {
 
     private static let createBottle = Tool(
         "create_bottle", title: "Make a new bottle", .changes,
-        "Makes an empty bottle. add_game and install_game make their own, so only use this to prepare one for something else.",
+        "Makes an empty bottle. add_game, install_game and install_launcher make their own.",
         parameters: [
             .text("name", "The bottle's name.").required,
             .text("engine", "An engine id from list_library. Defaults to the best one."),
-            .flag("sandbox", "true by default. false lets programs in it reach the internet and all of the person's files, so they are asked."),
+            .flag("sandbox", "true by default. For false, the person is asked."),
             .internet,
         ]
     ) { call in
@@ -41,9 +41,8 @@ extension Tool {
     private static let updateBottle = Tool(
         "update_bottle", title: "Change a bottle's settings", .changes,
         """
-        Renames a bottle, or changes the settings that all programs in it start with: graphics method, DLL overrides, environment variables. \
-        get_bottle shows them. A null value in a map removes that name. It counts from the next start. \
-        In a bottle without a sandbox, the person is asked about variables and overrides, so pass all of them in one call.
+        Renames a bottle, or changes what all programs in it start with, from the next start. get_bottle shows the settings. A null in a map removes that \
+        name. Without the full sandbox, the person is asked about variables and overrides, so pass all of them in one call.
         """,
         parameters: [
             .bottle,
@@ -117,10 +116,7 @@ extension Tool {
 
     private static let deleteBottle = Tool(
         "delete_bottle", title: "Delete a bottle", .destroys,
-        """
-        Deletes a bottle with everything in it, including its games and their saved games. It can't be undone, and the person is asked first. \
-        It has to be stopped. Also cancels an installation.
-        """,
+        "Deletes a bottle with its games and their saved games, for good. The person is asked first. It has to be stopped. Also cancels an installation.",
         parameters: [.bottle]
     ) { call in
         let bottle = try call.bottle()

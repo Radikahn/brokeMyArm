@@ -7,16 +7,16 @@ extension Tool {
     private static let installLauncher = Tool(
         "install_launcher", title: "Install a game launcher", .changes,
         """
-        Installs a game launcher such as Steam or the EA app, from an installer that the person downloaded from the official page. list_library gives the launchers we know \
-        with those pages; never download the installer yourself. It runs without a sandbox unless you set internet, so the person is asked first and then clicks through its windows. \
-        After that they sign in and install a game in the launcher, and list_library shows it.
+        Installs a game launcher such as Steam or the EA app from a setup file that the person downloaded from the official page. list_library gives the \
+        launchers and their pages; never download it yourself. The person is asked first, clicks through the windows, then signs in and installs a game in the \
+        launcher. After that, list_library shows the game.
         """,
         parameters: [
             .text("launcher", "The launcher's id from launchers_available in list_library.").required,
             .text("installer", "The downloaded setup file on the Mac, as a full path.").required,
             .text("games_folder", "A folder on the Mac for its games, which becomes drive D: of its bottle. Without it, games go inside the bottle."),
             .text("engine", "An engine id from list_library. Defaults to the best one."),
-            .flag("internet", "true for the sandbox with internet, which keeps the launcher and its games away from the person's other files. No real launcher has been tried in it yet, so it may not work."),
+            .flag("internet", "true for the sandbox with internet. By default it runs without a sandbox, because no real launcher has been tried in one yet."),
         ]
     ) { call in
         let level: SandboxLevel = call.flag("internet") == true ? .withInternet : .off
@@ -108,9 +108,8 @@ extension Tool {
     private static let quitLauncher = Tool(
         "quit_launcher", title: "Quit a launcher or its game", .destroys,
         """
-        With "game", force quits that game and leaves the launcher and its downloads running; unsaved progress is lost, so the person is asked first unless you started it. \
-        Without it, asks the launcher to end as its own menu does, which also stops its downloads and may end its games. get_bottle says what runs. \
-        Some launchers can't be asked: stop_bottle forces them.
+        Asks a launcher to end, which also stops its downloads and may end its games. If it can't be asked, stop_bottle forces it. With "game", force quits \
+        only that game: the launcher stays, unsaved progress is lost, and the person is asked first unless you started it.
         """,
         parameters: [.bottle, .text("game", "The name or id of one of the launcher's games, from list_library.")]
     ) { call in

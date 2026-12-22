@@ -11,6 +11,7 @@
 | `tests/connections-test.sh ENGINE_DIR` | That the list of network connections has the right ports, and that a program can offer hundreds of COM objects to others. Opens no window |
 | `tests/avx-test.sh ENGINE_DIR` | That a program sees AVX only if it's asked for, and keeps its values in those registers. Opens no window |
 | `engine/window-test/*.sh ENGINE_DIR` | What macOS shows of a window: scaling, pictures from another process, flashing. See [engine/README.md](../engine/README.md) |
+| `tests/quiet-mac-test.sh` | That our builds pause during a speed test and always go on afterwards, also when it gets killed. Needs no engine and opens no window |
 | `tests/capture-test.py ENGINE_DIR [NAME...]` | `tools/game-test` itself |
 | `tools/game-test run -- PROGRAM` | A program: did it start, what does it look like, did it exit cleanly |
 
@@ -19,6 +20,7 @@ Run `tools/fetch-prebuilt-engine.sh` first. It installs the compiler these use.
 The ones with an engine open windows, so on a shared Mac take a turn for them:
 `tools/test-turn tests/capture-test.py "$engine"`. Wrap `game-test run` the same
 way, but not `game-test shot`, which would wait for the run's own turn to end.
+To measure speed, use `tools/test-turn --speed`: it also makes the Mac quiet.
 
 ## game-test
 

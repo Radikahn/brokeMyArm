@@ -41,7 +41,7 @@ public final class LauncherInstallModel: Identifiable {
         return result
     }
 
-    func install() {
+    public func install() {
         guard problem == nil, let installer else { return }
         model.install(NewInstallation(name: model.freeName(recipe.name), installer: installer, engine: engine, isSandboxed: false,
                                       launcher: recipe, folder: usesGamesFolder ? folder : nil), icon: nil)
@@ -49,12 +49,17 @@ public final class LauncherInstallModel: Identifiable {
 }
 
 /// Install a launcher in three steps.
-struct LauncherInstallSheet: View {
+public struct LauncherInstallSheet: View {
     @Bindable var sheet: LauncherInstallModel
     let model: AppModel
     @Environment(\.dismiss) private var dismiss
 
-    var body: some View {
+    public init(sheet: LauncherInstallModel, model: AppModel) {
+        self.sheet = sheet
+        self.model = model
+    }
+
+    public var body: some View {
         VStack(spacing: 0) {
             Form {
                 Section {
@@ -81,15 +86,17 @@ struct LauncherInstallSheet: View {
                         FootNote(text: "In \(sheet.recipe.name), choose drive D: when it asks where to install a game.")
                     }
                 }
-                Section {
-                    FootNote(text: "\(sheet.recipe.name) needs the internet, so it runs without the sandbox. It, and every game it installs, can use the internet and read, change and delete every file you can, not only its games. Only go on if you trust it.", isWarning: true)
-                    ForEach(sheet.warnings, id: \.self) { FootNote(text: $0, isWarning: true) }
-                    if let problem = sheet.problem, sheet.installer != nil || model.engines.isEmpty { FootNote(text: problem, isWarning: true) }
-                }
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
             Divider()
+            // Outside the form, so that nobody has to scroll to read it.
+            VStack(spacing: 6) {
+                FootNote(text: "\(sheet.recipe.name) needs the internet, so it runs without the sandbox. It, and every game it installs, can use the internet and read, change and delete every file you can, not only its games. Only go on if you trust it.", isWarning: true)
+                ForEach(sheet.warnings, id: \.self) { FootNote(text: $0, isWarning: true) }
+                if let problem = sheet.problem, sheet.installer != nil || model.engines.isEmpty { FootNote(text: problem, isWarning: true) }
+            }
+            .padding([.horizontal, .top], 20)
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
@@ -102,7 +109,7 @@ struct LauncherInstallSheet: View {
             }
             .padding(20)
         }
-        .frame(width: 560, height: 640)
+        .frame(width: 560, height: 680)
     }
 
     private func chooseInstaller() {

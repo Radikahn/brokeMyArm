@@ -41,17 +41,18 @@ listener=$!
 for _ in $(seq 50); do [ -s "$work/port" ] && break; sleep 0.1; done
 port=$(cat "$work/port")
 
-export WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d"
+# The seh trace is only there to recognise the known Wine crash after a failure.
+export WINEDEBUG=-all,+pid,+seh WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d"
 args=("Z:$probe" "Z:$work/canary/secret.txt" "Z:$work/canary" "$port")
 
-open=$(HOME=$work/open/home WINEPREFIX=$work/open/prefix "$engine/bin/wine" "${args[@]}" 2>/dev/null | tr -d '\r') || true
+open=$(HOME=$work/open/home WINEPREFIX=$work/open/prefix "$engine/bin/wine" "${args[@]}" 2>"$work/open.err" | tr -d '\r') || true
 boxed=$("$root/tools/sandbox/sandboxed-wine" --engine "$engine" --run-dir "$work/boxed" --read "$probe_dir" -- "${args[@]}" 2>"$work/boxed.err" | tr -d '\r') || true
 
 echo "outside: $(echo "$open" | tr '\n' ' ')"
 echo "inside:  $(echo "$boxed" | tr '\n' ' ')"
 
 fail=0
-[ "$open" = $'read=1 list=1 write=1 connect=1\nown_drive=1' ] || { echo "FAIL: the probe should reach everything outside the sandbox"; fail=1; }
-[ "$boxed" = $'read=0 list=0 write=0 connect=0\nown_drive=1' ] || { echo "FAIL: the sandbox let something through, or broke Wine"; tail -20 "$work/boxed.err"; fail=1; }
+[ "$open" = $'read=1 list=1 write=1 connect=1\nown_drive=1' ] || { echo "FAIL: the probe should reach everything outside the sandbox"; fail=1; python3 -I "$root/tests/harness/faults.py" "$engine" "$work/open.err" || true; }
+[ "$boxed" = $'read=0 list=0 write=0 connect=0\nown_drive=1' ] || { echo "FAIL: the sandbox let something through, or broke Wine"; grep -v ':seh:' "$work/boxed.err" | tail -20; python3 -I "$root/tests/harness/faults.py" "$engine" "$work/boxed.err" || true; fail=1; }
 [ $fail -eq 0 ] && echo "PASS"
 exit $fail

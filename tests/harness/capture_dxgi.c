@@ -22,7 +22,7 @@ static bma_pixels pixels(DXGI_FORMAT f)
     }
 }
 
-static void capture11(const bma_present *p, IDXGISwapChain *chain, ID3D11Device *device)
+static void capture11(const bma_present *p, IDXGISwapChain *chain, ID3D11Device *device, const char *api)
 {
     ID3D11Texture2D *back = NULL, *resolved = NULL, *staging = NULL;
     ID3D11DeviceContext *context = NULL;
@@ -30,7 +30,7 @@ static void capture11(const bma_present *p, IDXGISwapChain *chain, ID3D11Device 
     D3D11_MAPPED_SUBRESOURCE map;
     HRESULT hr = IDXGISwapChain_GetBuffer(chain, 0, &IID_ID3D11Texture2D, (void **)&back);
     if (FAILED(hr)) {
-        bma_capture_failed(p, "d3d11", "GetBuffer", hr);
+        bma_capture_failed(p, api, "GetBuffer", hr);
         return;
     }
     ID3D11Device_GetImmediateContext(device, &context);
@@ -56,10 +56,10 @@ static void capture11(const bma_present *p, IDXGISwapChain *chain, ID3D11Device 
         hr = ID3D11DeviceContext_Map(context, (ID3D11Resource *)staging, 0, D3D11_MAP_READ, 0, &map);
     }
     if (SUCCEEDED(hr)) {
-        bma_save_frame(p, "d3d11", map.pData, map.RowPitch, desc.Width, desc.Height, pixels(desc.Format));
+        bma_save_frame(p, api, map.pData, map.RowPitch, desc.Width, desc.Height, pixels(desc.Format));
         ID3D11DeviceContext_Unmap(context, (ID3D11Resource *)staging, 0);
     } else {
-        bma_capture_failed(p, "d3d11", "copy back buffer", hr);
+        bma_capture_failed(p, api, "copy back buffer", hr);
     }
     if (staging) ID3D11Texture2D_Release(staging);
     if (resolved) ID3D11Texture2D_Release(resolved);
@@ -109,10 +109,36 @@ static void capture10(const bma_present *p, IDXGISwapChain *chain, ID3D10Device 
     ID3D10Texture2D_Release(back);
 }
 
+/* DXMT runs Direct3D 10 on its Direct3D 11 device, which no longer answers to
+ * Direct3D 10. So remember which devices were made as Direct3D 10 ones. */
+static void *d3d10_devices[8];
+static unsigned nd3d10;
+
+static void remember_d3d10(void *device)
+{
+    IUnknown *identity = NULL;
+    if (device && SUCCEEDED(IUnknown_QueryInterface((IUnknown *)device, &IID_IUnknown, (void **)&identity))) {
+        d3d10_devices[nd3d10++ % 8] = identity;
+        IUnknown_Release(identity);
+    }
+}
+
+static int made_as_d3d10(IDXGISwapChain *chain)
+{
+    IUnknown *device = NULL;
+    int found = 0;
+    if (FAILED(IDXGISwapChain_GetDevice(chain, &IID_IUnknown, (void **)&device))) return 0;
+    for (int i = 0; i < 8; i++)
+        if (d3d10_devices[i] == device) found = 1;
+    IUnknown_Release(device);
+    return found;
+}
+
 /* The API the program presents with, for reports. */
 static const char *api_of(IDXGISwapChain *chain)
 {
     IUnknown *device = NULL;
+    if (made_as_d3d10(chain)) return "d3d10";
     /* A D3D10 device in Wine also answers to D3D11, but not the reverse. */
     if (SUCCEEDED(IDXGISwapChain_GetDevice(chain, &IID_ID3D10Device, (void **)&device))) {
         IUnknown_Release(device);
@@ -130,7 +156,7 @@ static void capture(const bma_present *p, IDXGISwapChain *chain)
     ID3D11Device *d11 = NULL;
     ID3D10Device *d10 = NULL;
     if (SUCCEEDED(IDXGISwapChain_GetDevice(chain, &IID_ID3D11Device, (void **)&d11))) {
-        capture11(p, chain, d11);
+        capture11(p, chain, d11, api_of(chain));
         ID3D11Device_Release(d11);
     } else if (SUCCEEDED(IDXGISwapChain_GetDevice(chain, &IID_ID3D10Device, (void **)&d10))) {
         capture10(p, chain, d10);
@@ -261,9 +287,10 @@ static HRESULT WINAPI hook_factory2(UINT flags, REFIID id, void **out)
 }
 
 /* After any of the device functions: hook what they returned. */
-static void created(HRESULT hr, IDXGISwapChain **chain, void *device)
+static void created(HRESULT hr, IDXGISwapChain **chain, void *device, int d3d10)
 {
     if (FAILED(hr)) return;
+    if (d3d10) remember_d3d10(device);
     if (device) hook_device(device);
     if (chain && *chain) hook_swapchain(*chain);
 }
@@ -275,7 +302,7 @@ static HRESULT WINAPI hook_d3d11(IDXGIAdapter *adapter, D3D_DRIVER_TYPE type, HM
                                  ID3D11DeviceContext **context)
 {
     HRESULT hr = real_d3d11(adapter, type, software, flags, levels, nlevels, sdk, device, level, context);
-    created(hr, NULL, device ? *device : NULL);
+    created(hr, NULL, device ? *device : NULL, 0);
     return hr;
 }
 
@@ -288,7 +315,7 @@ static HRESULT WINAPI hook_d3d11_chain(IDXGIAdapter *adapter, D3D_DRIVER_TYPE ty
 {
     HRESULT hr = real_d3d11_chain(adapter, type, software, flags, levels, nlevels, sdk, desc, chain,
                                   device, level, context);
-    created(hr, chain, device ? *device : NULL);
+    created(hr, chain, device ? *device : NULL, 0);
     return hr;
 }
 
@@ -297,7 +324,7 @@ static HRESULT WINAPI hook_d3d10(IDXGIAdapter *adapter, D3D10_DRIVER_TYPE type, 
                                  UINT flags, UINT sdk, ID3D10Device **device)
 {
     HRESULT hr = real_d3d10(adapter, type, software, flags, sdk, device);
-    created(hr, NULL, device ? *device : NULL);
+    created(hr, NULL, device ? *device : NULL, 1);
     return hr;
 }
 
@@ -308,7 +335,7 @@ static HRESULT WINAPI hook_d3d10_chain(IDXGIAdapter *adapter, D3D10_DRIVER_TYPE 
                                        IDXGISwapChain **chain, ID3D10Device **device)
 {
     HRESULT hr = real_d3d10_chain(adapter, type, software, flags, sdk, desc, chain, device);
-    created(hr, chain, device ? *device : NULL);
+    created(hr, chain, device ? *device : NULL, 1);
     return hr;
 }
 
@@ -318,7 +345,7 @@ static HRESULT WINAPI hook_d3d10_1(IDXGIAdapter *adapter, D3D10_DRIVER_TYPE type
                                    UINT flags, D3D10_FEATURE_LEVEL1 level, UINT sdk, ID3D10Device1 **device)
 {
     HRESULT hr = real_d3d10_1(adapter, type, software, flags, level, sdk, device);
-    created(hr, NULL, device ? *device : NULL);
+    created(hr, NULL, device ? *device : NULL, 1);
     return hr;
 }
 
@@ -331,7 +358,7 @@ static HRESULT WINAPI hook_d3d10_1_chain(IDXGIAdapter *adapter, D3D10_DRIVER_TYP
                                          ID3D10Device1 **device)
 {
     HRESULT hr = real_d3d10_1_chain(adapter, type, software, flags, level, sdk, desc, chain, device);
-    created(hr, chain, device ? *device : NULL);
+    created(hr, chain, device ? *device : NULL, 1);
     return hr;
 }
 

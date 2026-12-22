@@ -1,0 +1,352 @@
+#!/usr/bin/python3
+"""Tests tools/game-test against an engine, with windowed programs we wrote.
+
+    tests/capture-test.py ENGINE_DIR [NAME...]
+
+Opens small windows for a few seconds each. Names limit it to matching cases.
+Prints one line per case:
+
+    PASS
+    FAIL
+    KNOWN        a limitation of a ready-made engine that we already know about
+    KNOWN-CRASH  the run hit the known Wine 11.23 crash, so it proved nothing
+
+Exits 0 if nothing failed, 1 if something did, and 2 if nothing failed but the
+known crash stopped a case from being checked. Nothing is retried.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT / "tests/harness"))
+import faults  # noqa: E402
+import png  # noqa: E402
+
+GAME_TEST = str(ROOT / "tools/game-test")
+CACHE = Path(os.environ.get("BMA_CACHE") or Path.home() / "Library/Caches/brokemyarm")
+TOOLCHAIN = CACHE / "toolchains/llvm-mingw-20261215-ucrt-macos-universal/bin"
+DEFAULT_ENGINE = "prebuilt-wine-11.23-dxmt-0.81"
+OLD_ENGINE = "prebuilt-wine-8.16-3shain-dxmt-0.81"
+
+BACKGROUND, BACKGROUND2 = (0x20, 0x40, 0xC0), (0x80, 0x20, 0x80)
+ORANGE, GREEN = (0xFF, 0x80, 0x00), (0x00, 0xC8, 0x64)
+
+# name: (source, libraries, bitnesses)
+PROGRAMS = {
+    "d3d8": ("window_d3d8.c", ["-ld3d8"], (32,)),
+    "d3d9": ("window_d3d9.c", ["-ldxguid"], (32, 64)),
+    "d3d10": ("window_d3d10.c", ["-ld3d10", "-ldxgi"], (32, 64)),
+    "d3d11": ("window_d3d11.c", ["-ld3d11", "-ldxgi"], (32, 64)),
+    "gdi": ("window_gdi.c", [], (32,)),
+}
+
+
+class Failed(Exception):
+    pass
+
+
+class Known(Exception):
+    pass
+
+
+class KnownCrash(Exception):
+    pass
+
+
+def check(condition, message):
+    if not condition:
+        raise Failed(message)
+
+
+# ---- the crash matcher, without Wine --------------------------------------------
+
+
+def trace(offset, target, module="wow64cpu.dll", access=0, code="c0000005"):
+    lines = [
+        f"0154:0158:trace:seh:dispatch_exception code={code} (X) flags=0 addr=000000007B9F0000 ({module}+{offset:08X})",
+        f"0154:0158:trace:seh:dispatch_exception  info[0]={access:016X}",
+        f"0154:0158:trace:seh:dispatch_exception  info[1]={target:016X}",
+    ]
+    return [(line + "\n").encode() for line in lines]
+
+
+def matcher_case(lines, expected, known_build=True):
+    def run(_):
+        watch = faults.Watch(Path("/nonexistent"), Path("/nonexistent"), os.devnull, False)
+        watch.known_build = known_build
+        for line in lines:
+            watch.feed(line)
+        found = watch.known_issue(watch.fault_of(0x154)) is not None
+        check(found == expected, f"matched={found}, expected {expected}")
+
+    return run
+
+
+# ---- running programs ---------------------------------------------------------
+
+
+class Suite:
+    def __init__(self, engine, work):
+        self.engine = engine
+        self.work = work
+        self.bin = work / "bin"
+        self.name = engine.name
+
+    def build(self):
+        self.bin.mkdir()
+        for name, (source, libraries, bitnesses) in PROGRAMS.items():
+            for bits in bitnesses:
+                arch = {32: "i686", 64: "x86_64"}[bits]
+                subprocess.run(
+                    [str(TOOLCHAIN / f"{arch}-w64-mingw32-clang"), "-O2", "-o", str(self.bin / f"{name}-{bits}.exe"),
+                     str(ROOT / "tests/programs" / source), *libraries, "-luuid", "-luser32", "-lgdi32"],
+                    check=True,
+                )
+
+    def command(self, out, program, args, options):
+        return [GAME_TEST, "run", "--engine", str(self.engine), "--read", str(self.bin), "--out", str(out),
+                "--time-limit", "30", *options, "--", str(self.bin / f"{program}.exe"), *args]
+
+    def run(self, program, args=(), options=(), expect_exit=0):
+        out = Path(tempfile.mkdtemp(prefix=f"{program}-", dir=self.work))
+        result = subprocess.run(self.command(out, program, args, options), stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, universal_newlines=True, timeout=400)
+        return self.finish(program, out, result.returncode, result.stdout, expect_exit)
+
+    def finish(self, program, out, code, output, expect_exit):
+        report_path = out / "report.json"
+        check(report_path.exists(), f"no report, exit {code}:\n{output}")
+        report = json.loads(report_path.read_text())
+        self.known_limits(program, report, out)
+        crashes = [report["outcome"]] + report["harness_faults"]
+        for crash in crashes:
+            if "known_issue" in crash:
+                raise KnownCrash(crash["known_issue"])
+        check(code == expect_exit, f"exit {code}, expected {expect_exit}:\n{output}")
+        check(not Path(report["run_dir"]).exists(), "the temporary prefix is still there")
+        check(not any("left behind" in w for w in report["warnings"]), "Wine processes were left behind")
+        return report
+
+    def known_limits(self, program, report, out):
+        api, bits = program.split("-")[0], program.split("-")[1]
+        log = (out / "output.log").read_text(errors="replace") if (out / "output.log").exists() else ""
+        if self.name == DEFAULT_ENGINE and api in ("d3d10", "d3d11"):
+            if "no exported symbols needed by DXMT" in log:
+                raise Known("DXMT can't draw in a window with this Wine")
+        if self.name == OLD_ENGINE and api in ("d3d8", "d3d9") and bits == "32":
+            if report["outcome"]["state"] == "crashed" and not report["graphics"]["apis"]:
+                raise Known("32-bit Direct3D 9 and older crashes at startup with this Wine")
+
+
+def picture_of(report, label=None, source="frame"):
+    found = [p for p in report["pictures"] if p["source"] == source and label in (None, p["label"])]
+    check(found, f"no {source} picture {label or ''}: {report['pictures']} {report['warnings']}")
+    return png.read(found[0]["path"]), found[0]
+
+
+def check_pattern(picture, background=BACKGROUND, blocks=True):
+    check((picture.width, picture.height) == (320, 240), f"size {picture.width}x{picture.height}")
+    expected = {(2, 2): background, (160, 120): background, (317, 237): background,
+                (316, 2): background, (2, 236): background}
+    if blocks:
+        expected.update({(17, 17): ORANGE, (94, 62): ORANGE, (225, 177): GREEN, (302, 222): GREEN,
+                         (264, 40): background, (56, 200): background})
+    for (x, y), colour in expected.items():
+        found = picture.pixel(x, y)
+        check(max(abs(a - b) for a, b in zip(found, colour)) <= 1, f"pixel {x},{y} is {found}, not {colour}")
+
+
+# ---- the cases ------------------------------------------------------------------
+
+
+def frame_case(program, api, args=(), blocks=True):
+    def run(suite):
+        report = suite.run(program, ["--seconds", "3", *args], ["--shot-at", "1.5"])
+        picture, info = picture_of(report, "t1500ms")
+        check(info["api"] == api, f"captured {info['api']}")
+        check_pattern(picture, blocks=blocks)
+        check(report["graphics"]["apis"] == [api], f"apis {report['graphics']['apis']}")
+        check(sum(f["count"] for f in report["graphics"]["frames"]) > 30, "hardly any frames")
+
+    return run
+
+
+def timed(suite):
+    report = suite.run("d3d9-64", ["--seconds", "5", "--switch-at", "2.5"], ["--shot-at", "1,4"])
+    check_pattern(picture_of(report, "t1000ms")[0], BACKGROUND)
+    check_pattern(picture_of(report, "t4000ms")[0], BACKGROUND2)
+
+
+def request_case(launcher=()):
+    def run(suite):
+        out = Path(tempfile.mkdtemp(prefix="request-", dir=suite.work))
+        command = suite.command(out, "d3d9-64", ["--seconds", "60"], [])
+        if launcher:  # such as explorer, which starts the program in a desktop of its own
+            at = command.index("--") + 1
+            command[at:] = [*launcher, "Z:" + command[at].replace("/", "\\"), *command[at + 1:]]
+        run = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               universal_newlines=True)
+
+        def frame_on_request():
+            # Asked before the first frame, the answer is a picture of the window.
+            for _ in range(4):
+                shot = subprocess.run([GAME_TEST, "shot", str(out)], stdout=subprocess.PIPE,
+                                      universal_newlines=True, timeout=100)
+                frames = [p for p in shot.stdout.split() if p.endswith("-d3d9.png")]
+                if frames:
+                    return frames[0]
+                check(shot.returncode == 0, f"no picture on request: {shot.stdout}")
+                time.sleep(2)
+            raise Failed("only pictures of the window, none of a frame")
+
+        try:
+            time.sleep(1)  # so the first request comes while Wine is still starting
+            first, second = frame_on_request(), frame_on_request()
+            check(first != second, "the second request got no picture of its own")
+            check_pattern(png.read(second))
+            check(not (out / "report.json").exists(), "the run ended before the pictures were asked for")
+        finally:
+            run.terminate()
+            output = run.communicate(timeout=120)[0]
+        report = json.loads((out / "report.json").read_text())
+        check(report["outcome"]["state"] == "interrupted", f"{report['outcome']}\n{output}")
+        check(not Path(report["run_dir"]).exists(), "the temporary prefix is still there")
+
+    return run
+
+
+def window_only(suite):
+    report = suite.run("gdi-32", ["--seconds", "4"], ["--shot-at", "2"])
+    picture, _ = picture_of(report, "t2000ms", source="window")
+    check(picture.summary()["colours"] > 2, "the window picture is blank")
+    text = " ".join(t for w in report["windows"] for t in w["text"])
+    check("disc in drive D:" in text, f"message box text missing: {report['windows']}")
+
+
+def child_case(parent_bits, child_bits):
+    def run(suite):
+        # Wine 8.16 can't run a 32-bit Direct3D 9 child, so use Direct3D 11 there.
+        api = "d3d11" if suite.name == OLD_ENGINE else "d3d9"
+        parent, child = f"d3d9-{parent_bits}", f"{api}-{child_bits}"
+        other = "Z:" + str(suite.bin / f"{child}.exe").replace("/", "\\")
+        report = suite.run(parent, ["--spawn", other, "--seconds", "3"], ["--shot-at", "2"])
+        picture, info = picture_of(report, "t2000ms")
+        check_pattern(picture)
+        pids = {p["pid"]: p for p in report["processes"]}
+        check(pids[info["pid"]].get("bits") == child_bits, f"captured the wrong process: {pids}")
+        check(not pids[info["pid"]].get("main"), "captured the parent")
+
+    return run
+
+
+def exit_code(suite):
+    report = suite.run("d3d9-64", ["--seconds", "1", "--exit-code", "7"], expect_exit=1)
+    check(report["outcome"] == {"state": "exited", "exit_code": 7}, f"{report['outcome']}")
+
+
+def crash(suite):
+    report = suite.run("d3d9-64", ["--crash-at", "1"], expect_exit=1)
+    outcome = report["outcome"]
+    check(outcome["state"] == "crashed", f"{outcome}")
+    fault = outcome.get("fault", {})
+    check(fault.get("code") == "0xC0000005" and fault.get("access") == "writing" and fault.get("target") == "0x0",
+          f"fault {fault}")
+    if fault.get("module") != "d3d9-64.exe" or not fault.get("offset"):
+        raise Failed(f"the fault doesn't name the program: {fault}")
+
+
+def hang(suite):
+    report = suite.run("d3d9-64", ["--hang-at", "1"], ["--time-limit", "6"], expect_exit=2)
+    check(report["outcome"]["state"] == "time_limit", f"{report['outcome']}")
+
+
+def missing(suite):
+    out = Path(tempfile.mkdtemp(prefix="missing-", dir=suite.work))
+    result = subprocess.run(
+        [GAME_TEST, "run", "--engine", str(suite.engine), "--out", str(out), "--", "C:\\no-such-program.exe"],
+        stdout=subprocess.PIPE, universal_newlines=True, timeout=400)
+    check(result.returncode == 3, f"exit {result.returncode}:\n{result.stdout}")
+    report = json.loads((out / "report.json").read_text())
+    check(report["outcome"]["state"] == "did_not_start", f"{report['outcome']}")
+
+
+CASES = [
+    ("matcher: 0x1135 signature", matcher_case(trace(0x1135, 0x2EC5), True)),
+    ("matcher: 0x1239 signature", matcher_case(trace(0x1239, 0x2DC1), True)),
+    ("matcher: signature then unwind failure",
+     matcher_case(trace(0x1239, 0x2DC1) + trace(0x1FD06, 0, "ntdll.dll", code="c0000029"), True)),
+    ("matcher: addresses swapped", matcher_case(trace(0x1135, 0x2DC1), False)),
+    ("matcher: other offset", matcher_case(trace(0x1240, 0x2DC1), False)),
+    ("matcher: other module", matcher_case(trace(0x1239, 0x2DC1, "opengl32.dll"), False)),
+    ("matcher: a write", matcher_case(trace(0x1239, 0x2DC1, access=1), False)),
+    ("matcher: other Wine build", matcher_case(trace(0x1239, 0x2DC1), False, known_build=False)),
+    ("d3d8 32-bit", frame_case("d3d8-32", "d3d8")),
+    ("d3d9 32-bit", frame_case("d3d9-32", "d3d9")),
+    ("d3d9 64-bit", frame_case("d3d9-64", "d3d9")),
+    ("d3d9 32-bit multisampled", frame_case("d3d9-32", "d3d9", ["--msaa"])),
+    ("d3d9 64-bit Ex", frame_case("d3d9-64", "d3d9", ["--ex"])),
+    ("d3d10 32-bit", frame_case("d3d10-32", "d3d10")),
+    ("d3d10 64-bit", frame_case("d3d10-64", "d3d10")),
+    ("d3d11 32-bit", frame_case("d3d11-32", "d3d11")),
+    ("d3d11 64-bit", frame_case("d3d11-64", "d3d11")),
+    ("d3d11 64-bit flip model", frame_case("d3d11-64", "d3d11", ["--factory"])),
+    ("d3d11 64-bit multisampled", frame_case("d3d11-64", "d3d11", ["--msaa"], blocks=False)),
+    ("pictures at set times", timed),
+    ("picture on request", request_case()),
+    ("picture on request, started by explorer",
+     request_case(["explorer", "/desktop=bmatest,640x480"])),
+    ("window picture and dialog text", window_only),
+    ("child process, 32 to 64-bit", child_case(32, 64)),
+    ("child process, 64 to 32-bit", child_case(64, 32)),
+    ("exit code", exit_code),
+    ("crash", crash),
+    ("hang", hang),
+    ("program that doesn't exist", missing),
+]
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1].startswith("-"):
+        print(__doc__, file=sys.stderr)
+        return 64
+    engine = Path(sys.argv[1]).resolve()
+    wanted = sys.argv[2:]
+    CACHE.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="capture-test-", dir=CACHE))
+    suite = Suite(engine, work)
+    counts = {"PASS": 0, "FAIL": 0, "KNOWN": 0, "KNOWN-CRASH": 0}
+    try:
+        suite.build()
+        for name, case in CASES:
+            if wanted and not any(w in name for w in wanted):
+                continue
+            detail = ""
+            try:
+                case(suite)
+                result = "PASS"
+            except Known as reason:
+                result, detail = "KNOWN", str(reason)
+            except KnownCrash as reason:
+                result, detail = "KNOWN-CRASH", str(reason)
+            except (Failed, subprocess.TimeoutExpired, OSError, ValueError, KeyError) as reason:
+                result, detail = "FAIL", f"{type(reason).__name__}: {reason}"
+            counts[result] += 1
+            lines = detail.splitlines()
+            print(f"{result:<6} {name}" + (f": {lines[0]}" if lines else ""), flush=True)
+            for line in lines[1:]:
+                print(f"       {line}")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    print(", ".join(f"{n} {k}" for k, n in counts.items()))
+    return 1 if counts["FAIL"] else 2 if counts["KNOWN-CRASH"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

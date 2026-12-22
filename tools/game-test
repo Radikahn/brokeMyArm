@@ -16,6 +16,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -23,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 HARNESS = ROOT / "tests" / "harness"
 sys.path.insert(0, str(HARNESS))
 sys.dont_write_bytecode = True
+import faults  # noqa: E402
 import png  # noqa: E402
 
 CACHE = Path(os.environ.get("BMA_CACHE") or Path.home() / "Library/Caches/brokemyarm")
@@ -33,19 +35,6 @@ SHOT_NAME = re.compile(r"shot-[A-Za-z0-9]{1,32}-p\d{1,10}-[a-z0-9]{1,8}\.png")
 # Exit codes of `game-test run`.
 CLEAN, PROGRAM_FAILED, TIME_LIMIT, NOT_RUN = 0, 1, 2, 3
 
-WINDOWS_ERRORS = {
-    0x80000003: "breakpoint",
-    0xC0000005: "access violation",
-    0xC000001D: "illegal instruction",
-    0xC000007B: "bad image format",
-    0xC0000094: "divide by zero",
-    0xC00000FD: "stack overflow",
-    0xC0000135: "a DLL is missing",
-    0xC0000139: "a DLL lacks an entry point",
-    0xC0000142: "a DLL failed to initialise",
-    0xC0000409: "stack buffer overrun",
-    0xE06D7363: "uncaught C++ exception",
-}
 
 
 def fail(message):
@@ -249,7 +238,9 @@ class Run:
             self.warnings.append(f"picture {name} is unreadable: {error}")
             return
         target = self.out / name
-        target.write_bytes(png.encode(picture))
+        partial = self.out / (name + ".part")
+        partial.write_bytes(png.encode(picture))
+        os.replace(partial, target)  # `shot` never sees half a picture
         info = {"path": str(target), "width": picture.width, "height": picture.height}
         for key in ("label", "source", "api", "at_ms", "pid"):
             info[key] = event.get(key)
@@ -306,6 +297,9 @@ class Run:
             stamp = time.strftime("%Y%m%d-%H%M%S")
             self.out = CACHE / "reports" / f"{stamp}-{name}-{secrets.token_hex(2)}"
         self.out.mkdir(parents=True, exist_ok=True)
+        # Left by an earlier run into the same directory, these would mislead `shot`.
+        for stale in ("report.json", "request"):
+            (self.out / stale).unlink(missing_ok=True)
         print(f"report: {self.out}", flush=True)
 
         built = build()
@@ -315,6 +309,7 @@ class Run:
         stopped_by = None
         began = time.time()
         killed = 0
+        watch = reader = None
         try:
             for file in built.iterdir():
                 shutil.copyfile(file, self.session / file.name)
@@ -328,11 +323,15 @@ class Run:
             for d in reads:
                 command += ["--read", str(d)]
             command += ["--", windows_path(self.session / "bma-launch64.exe")]
-            with open(self.out / "output.log", "wb") as log:
-                process = subprocess.Popen(
-                    command, env=self.environment(), stdin=subprocess.DEVNULL, stdout=log,
-                    stderr=subprocess.STDOUT, start_new_session=True,
-                )
+            env = self.environment()
+            # Read what Wine prints, to say where a program crashed.
+            watch = faults.Watch(engine, run_dir, self.out / "output.log", "seh" in os.environ.get("WINEDEBUG", ""))
+            process = subprocess.Popen(
+                command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, start_new_session=True,
+            )
+            reader = threading.Thread(target=watch.follow, args=(process.stdout,), daemon=True)
+            reader.start()
             boot_deadline = time.monotonic() + options.boot_limit
             while process.poll() is None:
                 time.sleep(0.2)
@@ -356,6 +355,8 @@ class Run:
             signal.signal(signal.SIGINT, signal.SIG_IGN)
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
             killed = stop_wine(engine, run_dir, process, gently=not temporary and stopped_by is None)
+            if reader:
+                reader.join(timeout=10)  # everything holding the pipe is gone
             self.poll_events()
             self.collect_logs()
             shutil.rmtree(self.session, ignore_errors=True)
@@ -363,11 +364,11 @@ class Run:
                 shutil.rmtree(run_dir, ignore_errors=True)
         if killed:
             self.warnings.append(f"had to kill {killed} Wine process(es) left behind")
-        return self.report(program, args, engine, run_dir, began, stopped_by)
+        return self.report(program, args, engine, run_dir, began, stopped_by, watch)
 
     def environment(self):
         env = dict(os.environ)
-        env.setdefault("WINEDEBUG", "fixme-all")
+        env["WINEDEBUG"] = env.get("WINEDEBUG", "fixme-all") + "," + faults.DEBUG_CHANNELS
         env.setdefault("MVK_CONFIG_LOG_LEVEL", "1")
         env.setdefault("DXMT_LOG_PATH", windows_path(self.session))
         # No Mono, Gecko, desktop menu entries or crash dialogs, unless asked for.
@@ -393,7 +394,7 @@ class Run:
             if data is not None:
                 (self.out / log.name).write_bytes(data)
 
-    def report(self, program, args, engine, run_dir, began, stopped_by):
+    def report(self, program, args, engine, run_dir, began, stopped_by, watch):
         def of(kind):
             return [e for e in self.events if e["event"] == kind]
 
@@ -409,8 +410,34 @@ class Run:
             if e["event"] == "exit":
                 info["exit_code"] = number(e.get("code"))
                 info["main"] = bool(e.get("main"))
-        errors = [p for p in processes.values() if p.get("exit_code", 0) >= 0x80000000]
         main = next((p for p in processes.values() if p.get("main")), None)
+        # A crash can also leave a process hanging, or end it with a plain code.
+        # Our injector can crash too. That isn't the program's crash.
+        harness_faults = []
+        for e in of("helper"):
+            processes.pop(number(e.get("pid")), None)
+            fault = watch.fault_of(number(e.get("pid")))
+            if fault and number(e.get("pid")) not in {number(x.get("pid")) for x in of("process")}:
+                entry = faults.public(fault)
+                if watch.known_issue(fault):
+                    entry["known_issue"] = watch.known_issue(fault)
+                harness_faults.append(entry)
+                self.warnings.append(
+                    f"the harness's 32-bit injector crashed: {watch.known_issue(fault) or faults.describe(fault)}"
+                )
+        for info in processes.values():
+            code = info.get("exit_code")
+            if code != 0 and (code is None or code >= 0x80000000 or info["pid"] in watch.unhandled):
+                fault = watch.fault_of(info["pid"], code)
+                if fault and (info["pid"] in watch.unhandled or code is not None or watch.known_issue(fault)):
+                    info["fault"] = fault
+        # Only what the program itself started decides the outcome, not what
+        # Wine starts on its own, such as the debugger.
+        ours = {number(e.get("pid")) for e in of("start") + of("process") + of("child")}
+        errors = sorted(
+            (p for p in processes.values() if p["pid"] in ours and p.get("exit_code", 0) >= 0x80000000),
+            key=lambda p: not p.get("main"),
+        )
 
         if not of("start"):
             state, code = "did_not_start", NOT_RUN
@@ -438,7 +465,17 @@ class Run:
             outcome["exit_code"] = main["exit_code"]
         crash = errors[0]["exit_code"] if errors else None
         if crash is not None:
-            outcome["error"] = f"0x{crash:08X} {WINDOWS_ERRORS.get(crash, '')}".strip()
+            outcome["error"] = f"0x{crash:08X} {faults.name_of(crash)}".strip()
+        # Report the fault of the first process that died of one.
+        dead = errors + [p for p in processes.values() if p not in errors]
+        fault = next((p["fault"] for p in dead if "fault" in p), None)
+        if fault and code != CLEAN:
+            outcome["fault"] = faults.public(fault)
+            if watch.known_issue(fault):
+                outcome["known_issue"] = watch.known_issue(fault)
+        for info in processes.values():
+            if "fault" in info:
+                info["fault"] = faults.public(info["fault"])
         if of("start_failed"):
             outcome["error"] = f"could not start: Windows error {of('start_failed')[0].get('error')}"
 
@@ -461,10 +498,16 @@ class Run:
                 "dxmt": any(e.get("dxmt") for e in first),
                 "wined3d": any(e.get("wined3d") for e in first),
                 "frames": [{"pid": pid, "api": api, "count": n} for (pid, api), n in sorted(frames.items())],
-                "swapchains": [{k: v for k, v in e.items() if k != "event"} for e in of("swapchain")],
+                # One swap chain can be seen twice, from the factory and from its creator.
+                "swapchains": list({
+                    tuple(str(e.get(k)) for k in ("pid", "width", "height", "format", "windowed")):
+                    {k: v for k, v in e.items() if k != "event"}
+                    for e in of("swapchain")
+                }.values()),
             },
             "windows": [{k: v for k, v in e.items() if k != "event"} for e in of("window")],
             "pictures": self.pictures,
+            "harness_faults": harness_faults,
             "warnings": self.warnings,
         }
         (self.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -481,6 +524,10 @@ class Run:
         for window in report["windows"]:
             text = " | ".join(str(t) for t in window.get("text", []))
             print(f"window: {window.get('title')!r}" + (f": {text}" if text else ""))
+        if "fault" in outcome:
+            print(f"fault: {faults.describe(fault)}")
+        if "known_issue" in outcome:
+            print(f"known issue: {outcome['known_issue']}")
         for warning in self.warnings:
             print(f"warning: {warning}")
         return code
@@ -492,16 +539,22 @@ def request_picture(report_dir, wait):
         fail(f"no such report directory: {report_dir}")
     if (report_dir / "report.json").exists():
         fail("that run has finished")
-    before = set(report_dir.glob("shot-request*.png"))
+    # By time as well as name: an earlier run into this directory may have left
+    # pictures with the same names, as Wine reuses process IDs.
+    def pictures():
+        return {(p, p.stat().st_mtime_ns) for p in report_dir.glob("shot-request*.png")}
+
+    before = pictures()
     (report_dir / "request").touch()
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
-        new = set(report_dir.glob("shot-request*.png")) - before
-        if new:
-            time.sleep(0.3)  # let the run finish writing it
-            for path in sorted(set(report_dir.glob("shot-request*.png")) - before):
+        if pictures() - before:
+            time.sleep(0.5)  # other processes of the program may still be answering
+            for path, _ in sorted(pictures() - before):
                 print(path)
             return CLEAN
+        if (report_dir / "report.json").exists():
+            break
         time.sleep(0.2)
     print("game-test: no picture arrived; is the program still running?", file=sys.stderr)
     return PROGRAM_FAILED
@@ -534,7 +587,8 @@ def main():
 
     shot = commands.add_parser("shot", help="ask a running program for a picture now")
     shot.add_argument("report_dir")
-    shot.add_argument("--wait", type=float, default=20)
+    shot.add_argument("--wait", type=float, default=60,
+                      help="seconds to wait, which may include Wine starting up (default 60)")
 
     commands.add_parser("build", help="compile the Windows side and print where it went")
 

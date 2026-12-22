@@ -10,6 +10,7 @@
  *   --crash-at N    write through a null pointer after N seconds
  *   --hang-at N     stop presenting and never exit after N seconds
  *   --spawn         start a copy of itself without --spawn, then exit
+ *   --spawn PATH    start PATH with --seconds only, then exit
  */
 #ifndef BMA_TESTWIN_H
 #define BMA_TESTWIN_H
@@ -45,13 +46,17 @@ static double number(int argc, char **argv, const char *name, double otherwise)
     return i && i + 1 < argc ? atof(argv[i + 1]) : otherwise;
 }
 
-/* Starts this program again with the same arguments, minus --spawn. */
-static int spawn_copy(void)
+/* Starts `other`, or this program again with the same arguments, minus --spawn. */
+static int spawn_copy(const char *other)
 {
     char cmd[4096];
-    snprintf(cmd, sizeof cmd, "%s", GetCommandLineA());
-    char *at = strstr(cmd, " --spawn");
-    if (at) memmove(at, at + 8, strlen(at + 8) + 1);
+    if (other) {
+        snprintf(cmd, sizeof cmd, "\"%s\" --seconds %g", other, seconds);
+    } else {
+        snprintf(cmd, sizeof cmd, "%s", GetCommandLineA());
+        char *at = strstr(cmd, " --spawn");
+        if (at) memmove(at, at + 8, strlen(at + 8) + 1);
+    }
     STARTUPINFOA si = {sizeof si};
     PROCESS_INFORMATION pi;
     if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) return 1;
@@ -67,7 +72,10 @@ static HWND open_window(int argc, char **argv, const char *title)
     hang_at = number(argc, argv, "--hang-at", -1);
     exit_code = (int)number(argc, argv, "--exit-code", 0);
     spawn = option(argc, argv, "--spawn");
-    if (spawn) exit(spawn_copy());
+    if (spawn) {
+        const char *other = spawn + 1 < argc && argv[spawn + 1][0] != '-' ? argv[spawn + 1] : NULL;
+        exit(spawn_copy(other));
+    }
 
     WNDCLASSA wc = {0};
     wc.lpfnWndProc = DefWindowProcA;

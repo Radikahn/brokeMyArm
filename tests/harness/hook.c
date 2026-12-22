@@ -177,6 +177,27 @@ static create_w create_w_32, create_w_base;
 static create_a create_a_32, create_a_base;
 static DWORD child_slot;
 
+/* Set by the DLL once it has loaded in a process. */
+static HANDLE attached_event(DWORD pid)
+{
+    wchar_t name[64];
+    _snwprintf(name, 64, L"bma-attached-%lu", (unsigned long)pid);
+    return CreateEventW(NULL, TRUE, FALSE, name);
+}
+
+/* Lets the child run, and returns once it has loaded the DLL (or died). On
+ * Wine 8.16, a 32-bit child crashes while starting if its 64-bit parent exits
+ * before then. */
+static void resume_and_wait(const PROCESS_INFORMATION *pi)
+{
+    HANDLE wait[2] = {attached_event(pi->dwProcessId), pi->hProcess};
+    ResumeThread(pi->hThread);
+    if (wait[0]) {
+        WaitForMultipleObjects(2, wait, FALSE, 10000);
+        CloseHandle(wait[0]);
+    }
+}
+
 /* kernel32's version may call kernelbase's, so only the outer call injects. */
 #define CREATE_HOOK(name, type, original, app_t, cmd_t, si_t)                                      \
     static BOOL WINAPI name(app_t app, cmd_t cmd, LPSECURITY_ATTRIBUTES pa,                        \
@@ -194,7 +215,10 @@ static DWORD child_slot;
             bma_event(session, "{\"event\":\"child\",\"parent\":%lu,\"pid\":%lu,\"injected\":%s}", \
                       (unsigned long)GetCurrentProcessId(), (unsigned long)pi->dwProcessId,        \
                       injected ? "true" : "false");                                                \
-            if (!(flags & CREATE_SUSPENDED)) ResumeThread(pi->hThread);                            \
+            if (!(flags & CREATE_SUSPENDED)) {                                                     \
+                if (injected) resume_and_wait(pi);                                                 \
+                else ResumeThread(pi->hThread);                                                    \
+            }                                                                                      \
         }                                                                                          \
         TlsSetValue(child_slot, NULL);                                                             \
         SetLastError(error);                                                                       \
@@ -568,6 +592,14 @@ static void capture_window(const char *label)
 
 /* ---- the watching thread ------------------------------------------------ */
 
+static int something_to_picture(void)
+{
+    HWND w = NULL;
+    if (frames) return 1;
+    EnumWindows(largest_window, (LPARAM)&w);
+    return w != NULL;
+}
+
 #define MAX_SHOTS 64
 static ULONGLONG shots[MAX_SHOTS];
 static int nshots, next_shot;
@@ -600,28 +632,34 @@ static unsigned long read_request(void)
 static DWORD WINAPI watch(void *unused)
 {
     (void)unused;
-    unsigned long last_request = read_request();
+    /* Starts from zero, so a request made while the program was still starting
+     * is answered too. */
+    unsigned long last_request = 0;
     LONG reported = 0;
     for (unsigned tick = 0;; tick++) {
         Sleep(100);
-        ULONGLONG now = GetTickCount64();
 
         if (!want.pending && next_shot < nshots && elapsed() >= shots[next_shot]) {
             char label[32];
             snprintf(label, sizeof label, "t%llums", shots[next_shot++]);
             ask_for_picture(label);
         }
+        /* A request stays unanswered until there is something to picture: this
+         * process may still be starting, or may only be starting another one. */
         unsigned long request = read_request();
-        if (!want.pending && request > last_request) {
+        if (!want.pending && request > last_request && something_to_picture()) {
             char label[32];
             last_request = request;
             snprintf(label, sizeof label, "request%lu", request);
             ask_for_picture(label);
         }
 
-        /* No Present for two seconds: picture the window instead. */
+        /* No Present for two seconds: picture the window instead. The clock is
+         * read only now, after want.since may have been set; read any earlier,
+         * the unsigned difference could wrap and drop the request at once. */
+        ULONGLONG last = last_present_ms, now = GetTickCount64();
         if (want.pending && now - want.since >= 2000) {
-            if (!want.window_done && now - last_present_ms >= 2000) {
+            if (!want.window_done && now - last >= 2000) {
                 want.window_done = 1;
                 capture_window(want.label);
                 if (!frames) want.pending = 0;
@@ -696,5 +734,9 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, void *reserved)
     patch_modules();
 
     CloseHandle(CreateThread(NULL, 0, watch, NULL, 0, NULL));
+    /* Our parent may be waiting for this. The handle stays open so that the
+     * event lasts as long as we do. */
+    HANDLE attached = attached_event(GetCurrentProcessId());
+    if (attached) SetEvent(attached);
     return TRUE;
 }

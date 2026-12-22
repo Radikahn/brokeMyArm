@@ -9,9 +9,12 @@
 # Prints PASS or FAIL per probe and exits 1 if any failed. KNOWN marks a
 # limitation of a ready-made engine that we already know about: it isn't a pass,
 # and it doesn't change the exit code.
+#
+# On Wine 11.23, 32-bit programs crash at random. A FAIL that matches that crash
+# says so. It is still a FAIL, and nothing is retried.
 set -euo pipefail
 
-[ $# -eq 1 ] || { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+[ $# -eq 1 ] || { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 engine=$(cd "$1" && pwd -P)
 cache=${BMA_CACHE:-$HOME/Library/Caches/brokemyarm}
@@ -28,10 +31,22 @@ src=$root/tests/probes
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/d3d8-32.exe" "$src/probe_d3d8.c" -ld3d8 -lgdi32 -luser32
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/sandbox-32.exe" "$src/probe_sandbox.c" -lws2_32
 
-export WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d" DXMT_LOG_LEVEL=none
+# The seh trace is only there to recognise the known crash in a failed probe.
+export WINEDEBUG=-all,+pid,+seh WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d;winedbg.exe=d" DXMT_LOG_LEVEL=none
 failed=0
 report() { # name status output
-  if [ "$2" -eq 0 ]; then echo "PASS  $1"; else echo "FAIL  $1"; sed 's/^/      /' <<< "$3"; failed=1; fi
+  if [ "$2" -eq 0 ]; then
+    echo "PASS  $1"
+  else
+    echo "FAIL  $1 (exit status $2)"
+    [ -z "$3" ] || sed 's/^/      /' <<< "$3"
+    if [ -f "$work/$1.err" ]; then
+      # Wine's and DXMT's own error lines, then whether this is the known crash.
+      grep -E '(^|:)err:' "$work/$1.err" | grep -vE 'err:(ole|setupapi)' | tail -5 | sed 's/^/      /' || true
+      python3 -I "$root/tests/harness/faults.py" "$engine" "$work/$1.err" | sed 's/^/      /' || true
+    fi
+    failed=1
+  fi
 }
 
 run_probe() { # name
@@ -42,7 +57,7 @@ run_probe() { # name
 
 for probe in d3d11-32 d3d11-64 d3d8-32; do
   status=0
-  out=$(run_probe "$probe" 2>/dev/null) || status=$?
+  out=$(run_probe "$probe" 2>"$work/$probe.err") || status=$?
   # Wine 8.16 crashes before the probe can print anything. 64-bit is fine, so
   # it's that version's early 32-bit support.
   if [ "$probe" = d3d8-32 ] && [ "$status" -ne 0 ] && [ -z "$out" ] &&
@@ -56,9 +71,9 @@ done
 # DXMT says why it can't open a window on stderr, so keep that and let it speak.
 for probe in d3d11-window-32 d3d11-window-64; do
   status=0
-  out=$(DXMT_LOG_LEVEL=error DXMT_LOG_PATH=none MVK_CONFIG_LOG_LEVEL=1 run_probe "$probe" 2>&1) || status=$?
+  out=$(DXMT_LOG_LEVEL=error DXMT_LOG_PATH=none MVK_CONFIG_LOG_LEVEL=1 run_probe "$probe" 2>"$work/$probe.err") || status=$?
   if [ "$status" -ne 0 ] && [ "$(basename "$engine")" = prebuilt-wine-11.23-dxmt-0.81 ] &&
-    grep -q 'no exported symbols needed by DXMT' <<< "$out"; then
+    grep -q 'no exported symbols needed by DXMT' "$work/$probe.err"; then
     echo "KNOWN $probe: DXMT can't draw in a window with this Wine (winemac.so doesn't export what it needs)"
   else
     report "$probe" "$status" "$out"

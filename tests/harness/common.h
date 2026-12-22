@@ -94,6 +94,8 @@ static inline int bma_inject(const wchar_t *session, HANDLE process, HANDLE thre
         DWORD code = 1;
         if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi))
             return 0;
+        /* So the report doesn't take our injector for part of the program. */
+        bma_event(session, "{\"event\":\"helper\",\"pid\":%lu}", (unsigned long)pi.dwProcessId);
         if (WaitForSingleObject(pi.hProcess, 30000) == WAIT_OBJECT_0)
             GetExitCodeProcess(pi.hProcess, &code);
         CloseHandle(pi.hThread);

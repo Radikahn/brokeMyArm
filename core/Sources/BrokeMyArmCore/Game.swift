@@ -17,6 +17,9 @@ public struct Game: Identifiable, Codable, Hashable, Sendable {
     public var desktop: DesktopSize?
     public var added: Date
     public var lastPlayed: Date?
+    /// The file number of `folder`, if BrokeMyArm made it. Removing the game may delete
+    /// only such a folder.
+    public internal(set) var madeFolder: UInt64?
 
     public init(id: UUID = UUID(), name: String, program: String, folder: String? = nil, arguments: [String] = [],
                 graphicsMethod: MethodChoice = .automatic, desktop: DesktopSize? = .standard, added: Date = .now, lastPlayed: Date? = nil) {
@@ -42,6 +45,7 @@ public struct Game: Identifiable, Codable, Hashable, Sendable {
         desktop = try c.decodeIfPresent(DesktopSize.self, forKey: .desktop)
         added = try c.decodeIfPresent(Date.self, forKey: .added) ?? .distantPast
         lastPlayed = try c.decodeIfPresent(Date.self, forKey: .lastPlayed)
+        madeFolder = try c.decodeIfPresent(UInt64.self, forKey: .madeFolder)
     }
 
     /// The file name of the program, such as `game.exe`.

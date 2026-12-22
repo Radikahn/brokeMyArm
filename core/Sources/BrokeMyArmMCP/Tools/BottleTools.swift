@@ -7,7 +7,7 @@ extension Tool {
     private static let getBottle = Tool(
         "get_bottle", title: "Show a bottle", .reads,
         """
-        Everything about one bottle: its engine, sandbox, environment variables and DLL overrides, its folder on the Mac, what runs in it, and its logs, newest first. \
+        Everything about one bottle: its engine, sandbox, environment variables and DLL overrides, its folder on the Mac, the other folders it sees as drives with their free space, what runs in it, and its logs, newest first. \
         While something is being installed, what the installer left.
         """,
         parameters: [.bottle, .flag("size", "true to also measure how much disk space it takes, which can take a few seconds.")]
@@ -23,7 +23,15 @@ extension Tool {
         }
         var size: JSON?
         if call.flag("size") == true { size = .int(Int(try await call.workspace.bottles.size(of: bottle.id))) }
+        let drives: [JSON] = settings.folders.map { folder in
+            let state = folder.state
+            return .fields([
+                "drive": .string(folder.windowsPath), "folder": .name(folder.path), "free_gb": folder.freeSpace.map { .int(Int($0 / 1_000_000_000)) },
+                "problem": state.problem.map { .name($0) },
+            ])
+        }
         return .fields([
+            "drives": .array(drives),
             "installer": settings.installation.map { .name($0.installer) }, "installed_programs": installed, "size_in_bytes": size,
             "id": .string(bottle.id.description), "name": .name(bottle.name), "now": running,
             "engine": .string((try? call.workspace.engines.engine(settings.engine).id) ?? settings.engine ?? "none installed"),

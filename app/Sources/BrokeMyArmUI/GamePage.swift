@@ -7,6 +7,7 @@ struct GamePage: View {
     let entry: GameEntry
     let model: AppModel
     @State private var asksToRemove = false
+    @State private var files: GameFiles?
     @State private var asksToLeaveSandbox = false
     @State private var newEngine: Engine?
     @State private var showsAdvanced: Bool
@@ -41,7 +42,8 @@ struct GamePage: View {
             launch
             if let recipe = model.recipe(for: entry), !recipe.settings.isEmpty { GameSettingsSection(recipe: recipe, entry: entry, model: model) }
             safety
-            files
+            fileSection
+            FoldersSection(bottle: entry.bottle, model: model, isBusy: state.isActive)
             Section {
                 // Not a DisclosureGroup: VoiceOver can't open those.
                 Button { showsAdvanced.toggle() } label: {
@@ -75,12 +77,39 @@ struct GamePage: View {
                 + (details?.program.flatMap { engine.caution(for: $0.bitness) }.map { "\n\n\($0)" } ?? ""))
         }
         .confirmationDialog("Remove \(entry.name)?", isPresented: $asksToRemove) {
-            Button(model.isAlone(entry) ? "Delete Game and Saved Games" : "Remove from Library", role: .destructive) { Task { await model.remove(entry.id) } }
+            // A bottle of its own takes the files inside it along anyway.
+            if files?.canDelete == true && (isOutsideBottle || !model.isAlone(entry)) {
+                Button(model.isAlone(entry) ? "Delete Game, Saved Games and Its Folder" : "Remove and Delete Its Folder", role: .destructive) {
+                    Task { await model.remove(entry.id, deletingFiles: true) }
+                }
+                Button(model.isAlone(entry) ? "Delete Game and Saved Games, Keep the Folder" : "Remove from Library, Keep the Folder", role: .destructive) {
+                    Task { await model.remove(entry.id) }
+                }
+            } else {
+                Button(model.isAlone(entry) ? "Delete Game and Saved Games" : "Remove from Library", role: .destructive) { Task { await model.remove(entry.id) } }
+            }
         } message: {
-            Text(model.isAlone(entry)
-                ? "This deletes the bottle with BrokeMyArm's copy of the game, its settings and its saved games. It can't be undone. The folder you added the game from isn't touched."
-                : "Other games use the same bottle, so this only takes the game off the list. Its files stay in the bottle.")
+            Text(removalMessage)
         }
+    }
+
+    private var isOutsideBottle: Bool { !entry.game.program.uppercased().hasPrefix("C:") }
+
+    private var removalMessage: String {
+        var text = model.isAlone(entry)
+            ? "This deletes the bottle with its settings and saved games. It can't be undone."
+            : "Other games use the same bottle, so this only takes the game off the list."
+        if isOutsideBottle {
+            text += " The game's files are in \(files?.folder?.path ?? "a folder that isn't there right now"), outside the bottle."
+            text += files?.canDelete == true ? " BrokeMyArm made that folder, so you can delete it too." : " They stay there."
+        } else {
+            if model.isAlone(entry) {
+                text += " That includes BrokeMyArm's copy of the game. The folder you added it from isn't touched."
+            } else {
+                text += files?.canDelete == true ? " You can delete its folder in the bottle too, or leave it there." : " Its files stay in the bottle."
+            }
+        }
+        return text
     }
 
     // MARK: Sections
@@ -152,7 +181,7 @@ struct GamePage: View {
         }
     }
 
-    private var files: some View {
+    private var fileSection: some View {
         Section("Files") {
             LabeledContent("Game folder") { Button("Show in Finder") { Finder.showFiles(of: entry) } }
             LabeledContent("Logs") { Button("Show Logs") { openWindow(value: LogTarget(entry)) } }
@@ -169,7 +198,13 @@ struct GamePage: View {
                 Button("Show Logs") { openWindow(value: LogTarget(entry)) }
                 Menu("Run Another Program") { OtherPrograms(entry: entry, model: model, details: details) }
                 Divider()
-                Button("Remove…", role: .destructive) { asksToRemove = true }.disabled(state.isActive)
+                Button("Remove…", role: .destructive) {
+                    Task {
+                        files = await model.files(of: entry.id)
+                        asksToRemove = true
+                    }
+                }
+                .disabled(state.isActive)
             }
             .help("More things to do with this game")
         }

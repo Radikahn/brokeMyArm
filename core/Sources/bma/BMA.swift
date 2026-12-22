@@ -239,7 +239,7 @@ struct BottleCommand: AsyncParsableCommand {
 struct GameCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "game", abstract: "Add games to the library that the app shows, and play them.",
-        subcommands: [Add.self, Install.self, List.self, Play.self, Settings.self])
+        subcommands: [Add.self, Install.self, List.self, Play.self, Settings.self, Remove.self])
 
     struct Add: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
@@ -251,12 +251,15 @@ struct GameCommand: AsyncParsableCommand {
         @Option(help: "Add it to this bottle instead of a new one.") var bottle: String?
         @Option(help: "The engine for a new bottle. Defaults to the best one for the program. See `bma engines`.") var engine: String?
         @Flag(inversion: .prefixedNo, help: newBottleSandboxHelp) var sandbox: Bool?
+        @Option(help: ArgumentHelp("Copy the game into this folder instead of the bottle. The folder becomes a drive of the bottle.", valueName: "folder")) var copyTo: String?
+        @Flag(help: "Play the game from its own folder without a copy. The folder becomes a drive of the bottle, and programs there can change it.") var inPlace = false
         @Option(help: "The graphics method.") var method: MethodChoice = .automatic
         @Option(help: "The window's size, such as 1280x720, or \"game\" to let the game decide.") var window = DesktopSize.standard.description
         @Argument(parsing: .postTerminator, help: "Arguments for the game, after --.") var arguments: [String] = []
 
         func validate() throws {
             if window != "game" && DesktopSize(window)?.isValid != true { throw ValidationError("\"\(window)\" isn't a size such as 1280x720, or \"game\".") }
+            if inPlace && copyTo != nil { throw ValidationError("--in-place and --copy-to can't be used together.") }
             if bottle != nil && engine != nil { throw ValidationError("An existing bottle keeps its engine, so --engine and --bottle can't be used together.") }
             if bottle != nil && sandbox != nil { throw ValidationError("An existing bottle keeps its sandbox setting, so --bottle can't be used with --sandbox or --no-sandbox. See: bma help bottle sandbox") }
         }
@@ -272,6 +275,11 @@ struct GameCommand: AsyncParsableCommand {
             var new = NewGame(scan, program: chosen)
             if let name { new.name = name }
             new.method = method
+            if inPlace { new.destination = .inPlace }
+            if let copyTo { new.destination = .copy(to: fileURL(copyTo)) }
+            if inPlace || copyTo != nil {
+                for note in try workspace.bottles.folderNotes(copyTo.map(fileURL) ?? new.source) { printError("Note: \(note.message)") }
+            }
             new.desktop = DesktopSize(window)
             new.arguments = arguments
             new.bottle = try bottle.map { try workspace.bottles.bottle(named: $0).id }
@@ -307,11 +315,17 @@ struct GameCommand: AsyncParsableCommand {
         @Option(help: "What to call the game. Defaults to a name from the installer.") var name: String?
         @Option(help: ArgumentHelp("The installed program to play. Defaults to the most likely one.", valueName: "file.exe")) var program: String?
         @Option(help: "The engine. Defaults to the best one for the installer. See `bma engines`.") var engine: String?
+        @Option(help: ArgumentHelp("A folder that the new bottle sees as drive D:, to install into.", valueName: "folder")) var folder: String?
         @Flag(inversion: .prefixedNo, help: newBottleSandboxHelp) var sandbox = true
 
         func run() async throws {
             let file = fileURL(installer)
-            let new = NewInstallation(name: name ?? NewInstallation.suggestedName(for: file), installer: file, engine: engine, isSandboxed: sandbox)
+            var new = NewInstallation(name: name ?? NewInstallation.suggestedName(for: file), installer: file, engine: engine, isSandboxed: sandbox)
+            if let folder {
+                for note in try workspace.bottles.folderNotes(fileURL(folder)) { printError("Note: \(note.message)") }
+                new.folder = fileURL(folder)
+                printError("The folder is drive D: in the installer. Install the program there.")
+            }
             let work = Task { try await workspace.runner.install(new) { step in if case .copying(let copy?) = step, copy.copied > 0 { return } else { printError("\(step.message)...") } } }
             let signals = onInterrupt { work.cancel() }
             let running: RunningProgram
@@ -376,6 +390,23 @@ struct GameCommand: AsyncParsableCommand {
                                    context: .init(program: plan.program, engine: plan.engine, method: plan.method.id, engines: workspace.engines.all()))
             if report.isProblem { printError("\n\(report.title). \(report.message)") }
             throw codeToPassOn(status, failed: report.isProblem)
+        }
+    }
+
+    struct Remove: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Take a game off the list.",
+            discussion: "Its files stay where they are, unless you add --delete-files. That only works for a folder that BrokeMyArm made.")
+        @Argument(help: "The game's name.") var game: String
+        @Option(help: "The bottle it's in, when several games have this name.") var bottle: String?
+        @Flag(help: "Also delete the game's folder, and saved games in it.") var deleteFiles = false
+
+        func run() async throws {
+            let match = try GameCommand.find(game, bottle: bottle)
+            let files = try workspace.bottles.files(of: match.game.id, in: match.bottle.id)
+            try await workspace.bottles.removeGame(match.game.id, in: match.bottle.id, deletingFiles: deleteFiles)
+            let folder = files.folder?.path ?? match.game.program
+            print("Removed \"\(match.game.name)\". \(deleteFiles ? "Deleted" : "Its files are still in") \(folder)")
         }
     }
 

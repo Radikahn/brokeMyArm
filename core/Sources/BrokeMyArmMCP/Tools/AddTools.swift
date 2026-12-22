@@ -8,7 +8,7 @@ extension Tool {
         "add_game", title: "Add an installed game", .changes,
         """
         Copies a game that is already installed, given as its folder or .exe, into a bottle and lists it in the library. The original isn't changed. \
-        The person is asked first. For a setup program use install_game. Copying can take minutes.
+        With copy_to the copy goes to a folder such as one on an external disk, and with in_place nothing is copied. The person is asked first. For a setup program use install_game. Copying can take minutes.
         """,
         parameters: [
             .text("path", "The game's folder or .exe on the Mac, as a full path.").required,
@@ -17,6 +17,8 @@ extension Tool {
             .text("bottle", "An existing bottle to add it to. Defaults to a new one."),
             .text("engine", "For a new bottle: an engine id from list_library. Defaults to the best one."),
             .flag("sandbox", "For a new bottle, true by default. false lets it reach the internet and the person's files, for launchers and online games."),
+            .text("copy_to", "A folder on the Mac to copy the game to, instead of into the bottle. It becomes a drive of the bottle. Full path."),
+            .flag("in_place", "true to play the game from the folder it's in, without a copy."),
         ]
     ) { call in
         let path = try call.macPath("path"), name = call.text("name"), program = call.text("program"), engine = call.text("engine")
@@ -38,11 +40,23 @@ extension Tool {
         new.bottle = bottle?.id
         new.isSandboxed = isSandboxed
         new.engine = engine ?? call.workspace.engines.recommended(for: chosen.program)?.id
-        return try await call.job("Add \(new.name)") { [new] job in
-            var message = "BrokeMyArm will copy \(path.path) and add \(chosen.relativePath) to your library, so that it can be played."
+        // The folder that programs get, if the game doesn't go into the bottle.
+        var shared: (folder: URL, drive: BottleFolder?, notes: [FolderNote])?
+        let inPlace = call.flag("in_place") == true
+        if inPlace && call.text("copy_to") != nil { throw ToolError("Use copy_to or in_place, not both.") }
+        if inPlace && new.program.isEmpty { throw ToolError("This program is in a folder with other files, so it can't be played where it is. Use copy_to.") }
+        if inPlace || call.text("copy_to") != nil {
+            shared = try call.shared(inPlace ? new.source : call.macPath("copy_to"), with: bottle)
+            new.destination = inPlace ? .inPlace : .copy(to: shared!.folder)
+        }
+        return try await call.job("Add \(new.name)") { [new, shared] job in
+            var message = inPlace ? "BrokeMyArm will add \(chosen.relativePath) in \(path.path) to your library and play it where it is."
+                : "BrokeMyArm will copy \(path.path)\(shared.map { " to \($0.folder.path)" } ?? "") and add \(chosen.relativePath) to your library, so that it can be played."
+            if let shared { message += Tool.access(shared.folder, shared.drive, shared.notes) }
             if bottle == nil && !isSandboxed { message += " It gets no sandbox, so it can read, change and delete your files, and use the internet." }
             if let bottle, !bottle.settings.sandbox { message += " The bottle \"\(bottle.name)\" has no sandbox, so it can read, change and delete your files." }
             try await job.ask("Add \"\(new.name)\" to the library?", message: message)
+            if let shared { try Tool.requireSame(shared.folder) }
             let ref = try await call.workspace.bottles.addGame(new) { job.report($0) }
             let added = try call.workspace.bottles.bottle(ref.bottle)
             return ["game": .string(ref.game.uuidString), "name": .name(new.name), "bottle": .string(ref.bottle.description),
@@ -61,17 +75,21 @@ extension Tool {
             .text("name", "What to call the game. Defaults to a name from the installer."),
             .text("engine", "An engine id from list_library. Defaults to the best one."),
             .flag("sandbox", "true by default, with no internet. false for installers that download something, and launchers."),
+            .text("folder", "A folder on the Mac, such as one on an external disk, that the new bottle sees as drive D:, to install into. Full path."),
         ]
     ) { call in
         let file = try call.macPath("installer"), isSandboxed = call.flag("sandbox") ?? true
         let name = call.text("name") ?? NewInstallation.suggestedName(for: file), engine = call.text("engine")
         try Game.validateName(name)
         guard FileManager.default.fileExists(atPath: file.path) else { throw CoreError.fileNotFound(path: file.path) }
+        let shared = try call.text("folder").map { _ in try call.shared(call.macPath("folder"), with: nil) }
         return try await call.job("Install \(name)") { job in
             var message = "BrokeMyArm will run \(file.path) as an installer in a new bottle."
             if !isSandboxed { message += " Without a sandbox it can read, change and delete your files, and use the internet." }
+            if let shared { message += Tool.access(shared.folder, nil, shared.notes) }
             try await job.ask("Run the installer for \"\(name)\"?", message: message)
-            let new = NewInstallation(name: name, installer: file, engine: engine, isSandboxed: isSandboxed)
+            if let shared { try Tool.requireSame(shared.folder) }
+            let new = NewInstallation(name: name, installer: file, engine: engine, isSandboxed: isSandboxed, folder: shared?.folder)
             let running = try await call.workspace.runner.install(new) { job.report($0) }
             return try await call.follow(installer: running, job)
         }
@@ -130,27 +148,56 @@ extension Tool {
         "remove_game", title: "Remove a game", .destroys,
         """
         Takes a game out of the library. If it's the only game in its bottle, the bottle is deleted with the copy of the game and its saved games. \
-        Otherwise the files stay. The person is asked first.
+        Otherwise the files stay. delete_files also deletes the game's folder, which works only for one that BrokeMyArm made. The person is asked first.
         """,
-        parameters: Parameter.game
+        parameters: Parameter.game + [.flag("delete_files", "true to also delete the game's folder, on a drive or in a shared bottle.")]
     ) { call in
         let found = try call.game(), bottle = found.bottle
         let isAlone = bottle.settings.games.count == 1
         if isAlone && call.workspace.bottles.activity(bottle.id).isRunning { throw ToolError("\"\(found.game.name)\" is running. stop_bottle ends it first.") }
-        return try await call.job("Remove \(found.game.name)") { job in
-            try await job.ask(isAlone ? "Delete \"\(found.game.name)\" and its saved games?" : "Remove \"\(found.game.name)\" from the library?",
-                              message: isAlone ? call.deletionMessage(bottle) : "Other games use the same bottle, so this only takes the game off the list. Its files stay.")
+        var folder: URL?
+        if call.flag("delete_files") == true {
+            if call.workspace.bottles.activity(bottle.id).isRunning { throw ToolError("\"\(bottle.name)\" is running. stop_bottle ends it first.") }
+            let files = try call.workspace.bottles.files(of: found.game.id, in: bottle.id)
+            guard files.canDelete, let owned = files.folder else {
+                throw ToolError("BrokeMyArm didn't make a folder for \"\(found.game.name)\", or it isn't there right now, so it won't delete its files. Leave out delete_files.")
+            }
+            folder = owned
+        }
+        return try await call.job("Remove \(found.game.name)") { [folder] job in
+            var message = isAlone ? call.deletionMessage(bottle) : "Other games use the same bottle, so this takes the game off the list."
+            if let folder { message += "\n\nThis folder is deleted with everything in it:\n\(PlainText.clean(folder.path, limit: 1000))" }
+            else if !isAlone { message += " Its files stay." }
+            try await job.ask(isAlone ? "Delete \"\(found.game.name)\" and its saved games?" : "Remove \"\(found.game.name)\" from the library?", message: message)
+            if folder != nil { try await call.workspace.bottles.removeGame(found.game.id, in: bottle.id, deletingFiles: true) }
             if isAlone {
                 try await call.workspace.bottles.delete(bottle.id)
-            } else {
+            } else if folder == nil {
                 try await call.workspace.bottles.forgetGame(found.game.id, in: bottle.id)
             }
-            return ["removed": .name(found.game.name), "files_deleted": .bool(isAlone)]
+            return ["removed": .name(found.game.name), "files_deleted": .bool(isAlone || folder != nil)]
         }
     }
 }
 
+extension Tool {
+    /// What the person is told when programs get at a folder.
+    static func access(_ folder: URL, _ drive: BottleFolder?, _ notes: [FolderNote]) -> String {
+        if let drive { return " It's on drive \(drive.letter): (\(PlainText.clean(drive.path, limit: 1000))), which the bottle already has." }
+        let warnings = notes.filter { $0 != .holdsFiles }.map { " " + PlainText.clean($0.message, limit: 400) }.joined()
+        return "\n\nPrograms in the bottle will be able to read, change and delete everything in this folder:\n\(PlainText.clean(folder.path, limit: 1000))" + warnings
+    }
+}
+
 extension ToolCall {
+    /// Checks a folder before the person is asked about it.
+    func shared(_ url: URL, with bottle: Bottle?) throws -> (folder: URL, drive: BottleFolder?, notes: [FolderNote]) {
+        let path = try BottleStore.realFolderPath(url)
+        let drive = bottle?.settings.folders.first { path == $0.path || path.hasPrefix($0.path + "/") }
+        let notes = drive == nil ? try workspace.bottles.folderNotes(URL(filePath: path), for: bottle?.id) : []
+        return (URL(filePath: path, directoryHint: .isDirectory), drive, notes)
+    }
+
     /// A path on the Mac from the model.
     func macPath(_ parameter: String) throws -> URL {
         var path = try required(parameter)

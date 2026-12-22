@@ -67,6 +67,7 @@ public struct NewGameSheet: View {
             } footer: {
                 SheetFooter("This is an installer. It runs in a new bottle, a separate Windows, and opens its own windows. When it's done, you pick the game it installed.")
             }
+            LocationSection(sheet: sheet)
             Section { SandboxChoice(isOn: $sheet.isSandboxed, offNote: "The installer, and everything it installs, can") }
             if let obstacle = sheet.obstacle { Section { FootNote(text: obstacle, isWarning: true) } }
         }
@@ -84,12 +85,13 @@ public struct NewGameSheet: View {
                 } else if let program = sheet.program {
                     LabeledContent("Program to play", value: program.relativePath)
                 }
-                LabeledContent("Copied from") {
+                LabeledContent(sheet.location == .inPlace ? "Found in" : "Copied from") {
                     let path = sheet.found.map { ($0.source.path as NSString).abbreviatingWithTildeInPath } ?? ""
                     Text(path).lineLimit(1).truncationMode(.middle).help(path)
                 }
-                if let estimate = sheet.estimate { LabeledContent("Size") { SizeText(estimate: estimate) } }
+                if let estimate = sheet.estimate, sheet.location == .bottle { LabeledContent("Size") { SizeText(estimate: estimate) } }
             }
+            LocationSection(sheet: sheet)
             Section {
                 Picker("Graphics method", selection: $sheet.method) { MethodOptions(advice: sheet.advice) }
                 if let advice = sheet.advice {

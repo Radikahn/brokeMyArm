@@ -23,6 +23,11 @@ $bma game install ~/Discs/setup.exe   # runs an installer in a new sandboxed bot
 $bma game list
 $bma game play "My Game"              # with the settings it has in the app
 $bma game settings "My Game" Reverb off
+$bma game add ~/Games/MyGame --copy-to /Volumes/Games    # copies to a folder of your choice, seen as a drive
+$bma game add /Volumes/Games/MyGame --in-place           # plays it where it is, without a copy
+$bma game install ~/Discs/setup.exe --folder /Volumes/Games/Installed   # the installer can install there
+$bma game remove "My Game"                               # takes it off the list; files stay
+$bma game remove "My Game" --delete-files                # also deletes a folder that BrokeMyArm made
 ```
 
 The last one changes a setting of the game itself, in the game's own file. That works for games with a [`game.json`](#recipes).
@@ -275,6 +280,8 @@ A mistake in the file is an error that names the problem, and so is a setting th
 - **A link is never followed.** If something replaced the folder with one, it counts as unusable until you choose the folder again.
 - **Several bottles can share a folder,** and a duplicate shares its original's. All of them have to have the same sandbox setting. Otherwise a sandboxed program could change a game that then runs without the sandbox.
 - **Deleting a bottle or removing a drive never touches the folder.** A drive can't be removed while a game on the list is on it.
+- **A game can live on a drive.** `NewGame.destination` copies it to a folder or plays it where it is, and the folder becomes a drive of its bottle. A single program file can't be played where it is, because its folder usually holds other things.
+- **Removing a game can delete only a folder that BrokeMyArm made for it** (`Game.madeFolder`, `BottleStore.files(of:in:)`). It refuses if another game's program is inside, if the folder was moved or replaced, or if any part of the way to it is a link. A game played where it is is never deleted.
 - **APFS works best.** On exFAT and FAT, macOS adds files whose names start with `._`, and Windows programs see them. FAT can't hold files of 4 GB or more. Disks with the Windows format NTFS are read-only on a Mac: games on them can be played, but not installed or updated.
 
 Wine also gives letters of its own to removable disks, such as USB sticks. Those come and go with the disk, and programs see them as removable.

@@ -20,15 +20,23 @@ public final class NewGameModel: Identifiable {
     public var method = MethodChoice.automatic
     public var desktop: DesktopSize? = .standard
     /// Nil for a new bottle.
-    public var bottle: Bottle.ID? { didSet { updateEngine() } }
+    public var bottle: Bottle.ID? { didSet { updateEngine(); folderChanged() } }
     /// For a new bottle.
     public var isSandboxed = true
+    /// Where the game's files go. For an installer, `.copy` means: install into a folder.
+    public var location = Location.bottle { didSet { folderChanged() } }
+    /// For `.copy`.
+    public var chosenFolder: URL? { didSet { folderChanged() } }
+    /// What to know about the folder that becomes a drive, before using it.
+    public internal(set) var folderNotes: [FolderNote] = []
+    public internal(set) var folderProblem: String?
+    @ObservationIgnored var folderTask: Task<Void, Never>?
     public private(set) var engine: Engine?
     public private(set) var icon: NSImage?
     public private(set) var estimate: CopyEstimate?
     public let bottles: [Bottle]
 
-    private let workspace: Workspace
+    let workspace: Workspace
     private let engines: [Engine]
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var suggestedName = ""
@@ -81,7 +89,8 @@ public final class NewGameModel: Identifiable {
     /// Why the game can't be added as things are.
     public var obstacle: String? {
         if engines.isEmpty { return CoreError.noEngines(directory: workspace.engines.directory.path).description }
-        if installer == nil, let estimate, !estimate.fits { return CoreError.notEnoughSpace(needed: estimate.needed, available: estimate.available).description }
+        if let folderObstacle { return folderObstacle }
+        if installer == nil, location == .bottle, let estimate, !estimate.fits { return CoreError.notEnoughSpace(needed: estimate.needed, available: estimate.available).description }
         do { try Game.validateName(name) } catch { return (error as? CoreError)?.description }
         return nil
     }
@@ -90,7 +99,9 @@ public final class NewGameModel: Identifiable {
 
     public var installation: NewInstallation? {
         guard canAdd, let installer else { return nil }
-        return NewInstallation(name: name.trimmingCharacters(in: .whitespacesAndNewlines), installer: installer, engine: engine?.id, isSandboxed: isSandboxed)
+        var new = NewInstallation(name: name.trimmingCharacters(in: .whitespacesAndNewlines), installer: installer, engine: engine?.id, isSandboxed: isSandboxed)
+        if location == .copy { new.folder = chosenFolder }
+        return new
     }
 
     public var result: NewGame? {
@@ -102,10 +113,12 @@ public final class NewGameModel: Identifiable {
         new.engine = engine?.id
         new.bottle = bottle
         new.isSandboxed = isSandboxed
+        new.destination = destination
         return new
     }
 
     private func programChanged() {
+        folderChanged()
         icon = program.flatMap { IconStore.icon(of: $0.program) }
         // Keep a name that someone typed.
         if name == suggestedName, let found {

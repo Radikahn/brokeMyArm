@@ -149,6 +149,22 @@ func drawAll() async throws {
     await samples.model.loadDetails(games[2])
     try await draw("7-game-small-window", size: NSSize(width: 720, height: 460), MainView(model: samples.model))
     try await draw("6-game-crashed", size: tall, MainView(model: samples.model))
+
+    // A bottle with folders: one that is there and one whose disk isn't.
+    let library = samples.test.directory.path("disk/Games"), gone = samples.test.directory.path("other disk/Games")
+    for folder in [library, gone] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    await samples.model.addFolder(library, to: games[1].bottle)
+    await samples.model.addFolder(gone, to: games[1].bottle)
+    try FileManager.default.removeItem(at: gone)
+    samples.model.selection = .game(games[1])
+    try await draw("10-game-drives", size: NSSize(width: 980, height: 1800), MainView(model: samples.model))
+    samples.model.startAdding(library.deletingLastPathComponent().deletingLastPathComponent().appending(path: "installed/Tiny Orbit"))
+    if let sheet = samples.model.newGame {
+        await sheet.finishScanning()
+        sheet.location = .inPlace
+        await sheet.finishLooking()
+        try await draw("10-add-game-in-place", size: nil, NewGameSheet(sheet: sheet, model: samples.model))
+    }
 }
 
 let app = NSApplication.shared

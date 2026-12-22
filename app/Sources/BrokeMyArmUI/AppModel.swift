@@ -530,13 +530,14 @@ public final class AppModel {
 
     /// Deletes the game with its bottle, or only takes it off the list if other games
     /// share the bottle. Ask the person first.
-    public func remove(_ ref: GameRef) async {
+    public func remove(_ ref: GameRef, deletingFiles: Bool = false) async {
         guard let entry = entry(ref) else { return }
         await finishSaving()
         do {
+            if deletingFiles { try await workspace.bottles.removeGame(ref.game, in: ref.bottle, deletingFiles: true) }
             if isAlone(entry) {
                 try await workspace.bottles.delete(ref.bottle)
-            } else {
+            } else if !deletingFiles {
                 try await workspace.bottles.forgetGame(ref.game, in: ref.bottle)
             }
             reports[ref] = nil

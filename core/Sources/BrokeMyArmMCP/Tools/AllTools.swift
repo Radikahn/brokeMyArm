@@ -7,6 +7,7 @@ extension Tool {
         bottleManagement,
         adding,
         app,
+        folders,
         logs,
         jobs,
     ].flatMap { $0 }

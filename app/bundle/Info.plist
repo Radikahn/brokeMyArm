@@ -41,11 +41,11 @@
 		</dict>
 	</array>
 	<!-- macOS shows these when it asks. Games count as part of the app that starts them. -->
-	<key>NSRemovableVolumesUsageDescription</key><string>The game you chose is on another disk. BrokeMyArm reads it to copy the game into its library.</string>
-	<key>NSNetworkVolumesUsageDescription</key><string>The game you chose is on a network disk. BrokeMyArm reads it to copy the game into its library.</string>
-	<key>NSDownloadsFolderUsageDescription</key><string>The game you chose is in Downloads. BrokeMyArm reads it to copy the game into its library.</string>
-	<key>NSDocumentsFolderUsageDescription</key><string>The game you chose is in Documents. BrokeMyArm reads it to copy the game into its library.</string>
-	<key>NSDesktopFolderUsageDescription</key><string>The game you chose is on the desktop. BrokeMyArm reads it to copy the game into its library.</string>
+	<key>NSRemovableVolumesUsageDescription</key><string>You chose something on another disk. BrokeMyArm and the games it starts read it there, and copy or change files in folders you choose for games.</string>
+	<key>NSNetworkVolumesUsageDescription</key><string>You chose something on a network disk. BrokeMyArm and the games it starts read it there, and copy or change files in folders you choose for games.</string>
+	<key>NSDownloadsFolderUsageDescription</key><string>You chose something in Downloads. BrokeMyArm and the games it starts read it there, and copy or change files in folders you choose for games.</string>
+	<key>NSDocumentsFolderUsageDescription</key><string>You chose something in Documents. BrokeMyArm and the games it starts read it there, and copy or change files in folders you choose for games.</string>
+	<key>NSDesktopFolderUsageDescription</key><string>You chose something on the desktop. BrokeMyArm and the games it starts read it there, and copy or change files in folders you choose for games.</string>
 	<key>NSMicrophoneUsageDescription</key><string>A game wants to use the microphone, for example for voice chat. Most games work without it.</string>
 </dict>
 </plist>

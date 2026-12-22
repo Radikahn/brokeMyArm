@@ -179,14 +179,13 @@ extension BottleStore {
         var name = folderName
         do {
             if !inPlace {
-                let parent = try DirectoryHandle.open(path)
-                var number = 2
-                while parent.info(name) != nil {
-                    name = "\(folderName) \(number)"
-                    number += 1
-                }
+                // Under a name of our own first. Only what this call created is ever deleted,
+                // even when two games of the same name are added at once.
+                let parent = try DirectoryHandle.open(path), temporary = ".bma-\(UUID().uuidString)"
+                made = URL(filePath: path).appending(path: temporary)
+                try copy(new, into: path, folderName: temporary, isClone: isClone, progress: progress)
+                name = try parent.claim(temporary, as: folderName)
                 made = URL(filePath: path).appending(path: name)
-                try copy(new, into: path, folderName: name, isClone: isClone, progress: progress)
             }
             let folderURL = made ?? URL(filePath: path)
             let windows = drive.windowsPath(of: folderURL.path)
@@ -250,5 +249,26 @@ extension BottleStore {
                 number += 1
             }
         }
+    }
+}
+
+extension DirectoryHandle {
+    /// Renames a folder to a name, or to "name 2" and so on if that's taken.
+    /// - Returns: The name it got.
+    func claim(_ folder: String, as wanted: String) throws -> String {
+        var name = wanted, number = 2
+        // Making a folder fails if the name is taken, in one step. Renaming then replaces
+        // our empty one, on every kind of disk.
+        while mkdirat(fd, name, 0o700) != 0 {
+            guard errno == EEXIST else { throw CoreError.fileProblem(action: "create", path: name, reason: posixReason()) }
+            name = "\(wanted) \(number)"
+            number += 1
+        }
+        guard renameat(fd, folder, fd, name) == 0 else {
+            let reason = posixReason()
+            unlinkat(fd, name, AT_REMOVEDIR)
+            throw CoreError.fileProblem(action: "rename", path: name, reason: reason)
+        }
+        return name
     }
 }

@@ -12,7 +12,7 @@ struct Check: Sendable {
     var prepare: @MainActor @Sendable (Samples) async throws -> Void = { _ in }
     let steps: @Sendable (Driver) throws -> Void
 
-    static let all = libraryChecks + playingChecks + settingsChecks + bottleChecks + assistantChecks
+    static let all = libraryChecks + playingChecks + settingsChecks + bottleChecks + assistantChecks + folderChecks
 
     /// Becomes the app. Never returns.
     @MainActor func runInside() -> Never {

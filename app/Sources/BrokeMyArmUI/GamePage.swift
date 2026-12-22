@@ -77,7 +77,8 @@ struct GamePage: View {
                 + (details?.program.flatMap { engine.caution(for: $0.bitness) }.map { "\n\n\($0)" } ?? ""))
         }
         .confirmationDialog("Remove \(entry.name)?", isPresented: $asksToRemove) {
-            if files?.canDelete == true && isOutsideBottle {
+            // A bottle of its own takes the files inside it along anyway.
+            if files?.canDelete == true && (isOutsideBottle || !model.isAlone(entry)) {
                 Button(model.isAlone(entry) ? "Delete Game, Saved Games and Its Folder" : "Remove and Delete Its Folder", role: .destructive) {
                     Task { await model.remove(entry.id, deletingFiles: true) }
                 }
@@ -102,7 +103,11 @@ struct GamePage: View {
             text += " The game's files are in \(files?.folder?.path ?? "a folder that isn't there right now"), outside the bottle."
             text += files?.canDelete == true ? " BrokeMyArm made that folder, so you can delete it too." : " They stay there."
         } else {
-            text += model.isAlone(entry) ? " That includes BrokeMyArm's copy of the game. The folder you added it from isn't touched." : " Its files stay in the bottle."
+            if model.isAlone(entry) {
+                text += " That includes BrokeMyArm's copy of the game. The folder you added it from isn't touched."
+            } else {
+                text += files?.canDelete == true ? " You can delete its folder in the bottle too, or leave it there." : " Its files stay in the bottle."
+            }
         }
         return text
     }

@@ -42,6 +42,20 @@ struct DestinationTests {
         #expect(!exists("disk/Library/Tiny Orbit") && exists("disk/Library/Tiny Orbit 2/Tiny Orbit.exe"))
     }
 
+    @Test func twoOfTheSameNameAtOnce() async throws {
+        let library = try folder("disk/Library")
+        var one = try await newGame(.copy(to: library)), two = one
+        // Each into a bottle of its own, so that only the folder is shared.
+        one.bottle = try await store.addGame(newGame(.bottle, name: "First")).bottle
+        two.bottle = try await store.addGame(newGame(.bottle, name: "Second")).bottle
+        async let first = store.addGame(one)
+        async let second = store.addGame(two)
+        let refs = try await [first, second]
+        let folders = try refs.map { try store.game($0.game, in: $0.bottle).folder }
+        #expect(Set(folders) == [#"D:\Tiny Orbit"#, #"D:\Tiny Orbit 2"#])
+        #expect(try files.contentsOfDirectory(atPath: library.path).sorted() == ["Tiny Orbit", "Tiny Orbit 2"])
+    }
+
     @Test func playedWhereItIs() async throws {
         let new = try await newGame(.inPlace)
         let ref = try await store.addGame(new)

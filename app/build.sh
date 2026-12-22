@@ -1,6 +1,7 @@
 #!/bin/bash
 # Makes BrokeMyArm.app. It has no engine inside: the app uses the ones in
-# $BMA_CACHE/engines (see tools/fetch-prebuilt-engine.sh).
+# $BMA_CACHE/engines, and installs them with tools/fetch-prebuilt-engine.sh, which
+# is in the app.
 #
 #   app/build.sh [FOLDER]     default: app/build
 set -euo pipefail
@@ -25,8 +26,8 @@ cp "$binaries/BrokeMyArm" "$binaries/bma-log" "$new/Contents/MacOS/"
 # app's resources as its own.
 cp "$bma" "$new/Contents/MacOS/"
 cp "$root/app/bundle/Info.plist" "$new/Contents/"
-cp "$root/tools/sandbox/sandboxed-wine" "$new/Contents/Resources/"
-chmod 755 "$new/Contents/Resources/sandboxed-wine"
+cp "$root/tools/sandbox/sandboxed-wine" "$root/tools/fetch-prebuilt-engine.sh" "$new/Contents/Resources/"
+chmod 755 "$new/Contents/Resources"/{sandboxed-wine,fetch-prebuilt-engine.sh}
 for recipe in "$root"/recipes/*/{game,launcher}.json; do
   name=$(basename "$(dirname "$recipe")")
   mkdir -p "$new/Contents/Resources/recipes/$name"

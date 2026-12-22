@@ -288,9 +288,11 @@ public struct TestWorkspace: Sendable {
         if let recipe { try directory.file("recipes/a-game/game.json", Data(recipe.utf8)) }
         for engine in engines { try Self.addEngine(engine, in: directory) }
         try directory.file("sandboxed-wine", executable: true)
+        try directory.file("fetch-prebuilt-engine.sh", Data(PretendInstaller.script.utf8), executable: true)
         workspace = Workspace(
             enginesDirectory: directory.path("engines"), bottlesDirectory: directory.path("bottles"),
             sandboxTool: directory.path("sandboxed-wine"), recipesDirectory: directory.path("recipes"),
+            engineTool: directory.path("fetch-prebuilt-engine.sh"),
             runtime: WineRuntime(processes: wine, servers: wine, table: wine))
     }
 

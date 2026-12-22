@@ -5,18 +5,23 @@ public struct Workspace: Sendable {
     public let engines: EngineStore
     public let bottles: BottleStore
     public let runner: ProgramRunner
+    public let engineInstaller: EngineInstaller
     public var recipes: RecipeStore { runner.recipes }
 
-    public init(enginesDirectory: URL, bottlesDirectory: URL, sandboxTool: URL?, recipesDirectory: URL? = nil,
+    /// - Parameters:
+    ///   - enginesDirectory: Has to be called `engines` for installing engines to work.
+    ///   - engineTool: `tools/fetch-prebuilt-engine.sh`.
+    public init(enginesDirectory: URL, bottlesDirectory: URL, sandboxTool: URL?, recipesDirectory: URL? = nil, engineTool: URL? = nil,
                 runtime: WineRuntime = WineRuntime()) {
         engines = EngineStore(directory: enginesDirectory)
+        engineInstaller = EngineInstaller(engines: engines, tool: engineTool)
         bottles = BottleStore(directory: bottlesDirectory, engines: engines, runtime: runtime)
         runner = ProgramRunner(store: bottles, sandboxTool: sandboxTool, recipes: RecipeStore(directory: recipesDirectory))
     }
 
     /// The standard directories, unless these variables say otherwise:
     /// `BMA_CACHE` (engines are in its `engines` folder), `BMA_BOTTLES`, `BMA_SANDBOX_TOOL`,
-    /// `BMA_RECIPES`.
+    /// `BMA_RECIPES`, `BMA_ENGINE_TOOL`.
     public static func standard(environment: [String: String] = ProcessInfo.processInfo.environment) -> Workspace {
         func directory(_ variable: String) -> URL? {
             environment[variable].flatMap { $0.isEmpty ? nil : URL(filePath: $0, directoryHint: .isDirectory) }
@@ -27,7 +32,8 @@ public struct Workspace: Sendable {
             enginesDirectory: cache.appending(path: "engines", directoryHint: .isDirectory),
             bottlesDirectory: bottles,
             sandboxTool: environment["BMA_SANDBOX_TOOL"].map { URL(filePath: $0) } ?? find("sandboxed-wine", inRepo: "tools/sandbox/sandboxed-wine"),
-            recipesDirectory: directory("BMA_RECIPES") ?? find("recipes", inRepo: "recipes"))
+            recipesDirectory: directory("BMA_RECIPES") ?? find("recipes", inRepo: "recipes"),
+            engineTool: environment["BMA_ENGINE_TOOL"].map { URL(filePath: $0) } ?? find("fetch-prebuilt-engine.sh", inRepo: "tools/fetch-prebuilt-engine.sh"))
     }
 
     /// Looks in the app's resources, then in the repo that contains this program.

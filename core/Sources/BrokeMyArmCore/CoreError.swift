@@ -1,0 +1,115 @@
+import Foundation
+
+/// Everything that can go wrong in the core, worded for someone who doesn't know Wine.
+public enum CoreError: Error, Equatable, Sendable {
+    // Files
+    case fileNotFound(path: String)
+    case fileProblem(action: String, path: String, reason: String)
+
+    // Programs
+    case notAWindowsProgram(file: String, reason: String)
+    case unsupportedProgram(file: String, reason: String)
+    case damagedProgram(file: String, reason: String)
+
+    // Engines and methods
+    case noEngines(directory: String)
+    case engineNotFound(name: String, available: [String])
+    case engineCannotRun(engine: String, program: String, bitness: Bitness)
+    case engineFailed(engine: String, reason: String)
+    case methodUnavailable(method: String, reasons: [String], canBeForced: Bool)
+    case noSuitableMethod(program: String, explanation: String)
+
+    // Bottles
+    case invalidBottleName(reason: String)
+    case bottleNameTaken(name: String)
+    /// `damaged` lists settings files that couldn't be read. One may be the bottle in question.
+    case bottleNotFound(name: String, damaged: [String] = [])
+    case bottleRunning(name: String, action: String)
+    case bottleModeConflict(name: String, runningSandboxed: Bool?)
+    case bottleEngineConflict(name: String, runningEngine: String)
+    case bottleBusy
+    case bottleUnsafe(path: String, reason: String)
+    case settingsDamaged(path: String, reason: String)
+    case settingsTooNew(path: String, version: Int, supported: Int)
+    case invalidSetting(reason: String)
+    case bottleSetupFailed(reason: String, logTail: String)
+    case bottleWouldNotStop(name: String)
+
+    // Launching
+    case sandboxToolMissing
+    case sandboxFolderTooBroad(path: String)
+    case noLogs(bottle: String)
+}
+
+extension CoreError: LocalizedError, CustomStringConvertible {
+    public var errorDescription: String? { description }
+
+    public var description: String {
+        switch self {
+        case .fileNotFound(let path):
+            "There is no file at \(path)."
+        case .fileProblem(let action, let path, let reason):
+            "Couldn't \(action) \(path): \(reason)."
+        case .notAWindowsProgram(let file, let reason):
+            "\(file) isn't a Windows program: \(reason)."
+        case .unsupportedProgram(let file, let reason):
+            "\(file) can't run here: \(reason)."
+        case .damagedProgram(let file, let reason):
+            "\(file) is damaged or incomplete: \(reason). Try copying or downloading it again."
+        case .noEngines(let directory):
+            "No engine is installed. An engine is what runs Windows programs. Install the ready-made one with tools/fetch-prebuilt-engine.sh. BrokeMyArm looks in \(directory)."
+        case .engineNotFound(let name, let available):
+            "The engine \"\(name)\" isn't installed. "
+                + (available.isEmpty ? "No other engines are installed either." : "Installed engines: \(available.joined(separator: ", ")).")
+        case .engineCannotRun(let engine, let program, let bitness):
+            "\(program) is a \(bitness) program, and the engine \"\(engine)\" can't run those."
+        case .engineFailed(let engine, let reason):
+            "The engine \"\(engine)\" couldn't start: \(reason)."
+        case .methodUnavailable(let method, let reasons, let canBeForced):
+            "\(method) can't be used for this program. \(reasons.joined(separator: " "))"
+                + (canBeForced ? " You can try it anyway with --force." : "")
+        case .noSuitableMethod(let program, let explanation):
+            "There is no graphics method that can run \(program). \(explanation)"
+        case .invalidBottleName(let reason):
+            "That bottle name can't be used: \(reason)."
+        case .bottleNameTaken(let name):
+            "There is already a bottle called \"\(name)\". Choose another name."
+        case .bottleNotFound(let name, let damaged):
+            "There is no bottle called \"\(name)\"."
+                + (damaged.isEmpty ? "" : " It may be one whose settings can't be read: \(damaged.joined(separator: ", ")). `bma bottle list` says what's wrong.")
+        case .bottleRunning(let name, let action):
+            "Programs are still running in \"\(name)\". Stop the bottle before you \(action) it."
+        case .bottleModeConflict(let name, let sandboxed):
+            switch sandboxed {
+            case true?:
+                "\"\(name)\" is already running in the sandbox. Mixing sandboxed and normal programs would let the sandboxed ones out, so stop the bottle first."
+            case false?:
+                "\"\(name)\" is already running without the sandbox. Mixing sandboxed and normal programs would let the sandboxed ones out, so stop the bottle first."
+            case nil:
+                "\"\(name)\" is being used by something other than BrokeMyArm. Stop the bottle first."
+            }
+        case .bottleEngineConflict(let name, let engine):
+            "\"\(name)\" is already running with a different engine (\(engine)). Stop the bottle first."
+        case .bottleBusy:
+            "Another BrokeMyArm window or command is changing this right now. Try again in a moment."
+        case .bottleUnsafe(let path, let reason):
+            "Refusing to use \(path): \(reason)."
+        case .settingsDamaged(let path, let reason):
+            "The settings file \(path) has a problem: \(reason). Nothing was changed. Fix the file, or restore it from a backup."
+        case .settingsTooNew(let path, let version, let supported):
+            "The settings file \(path) was made by a newer BrokeMyArm (format \(version); this one understands up to \(supported)). Nothing was changed. Update BrokeMyArm to use this bottle."
+        case .invalidSetting(let reason):
+            "That setting can't be used: \(reason)."
+        case .bottleSetupFailed(let reason, let logTail):
+            "The bottle couldn't be set up: \(reason)." + (logTail.isEmpty ? "" : "\n\nThe last messages were:\n\(logTail)")
+        case .bottleWouldNotStop(let name):
+            "\"\(name)\" is still running after being told to stop. Try again, or restart the Mac if it stays stuck."
+        case .sandboxToolMissing:
+            "The sandbox tool (tools/sandbox/sandboxed-wine) is missing, so nothing was started. Set BMA_SANDBOX_TOOL to its path."
+        case .sandboxFolderTooBroad(let path):
+            "A sandboxed program can read everything in its own folder, and this one is directly in \(path). Move it to a folder of its own and try again."
+        case .noLogs(let bottle):
+            "\"\(bottle)\" has no logs yet. They appear after you run a program."
+        }
+    }
+}

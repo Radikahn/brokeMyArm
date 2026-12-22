@@ -1,0 +1,468 @@
+import AppKit
+import BrokeMyArmCore
+import Observation
+
+/// A game as the library shows it.
+public struct GameEntry: Identifiable, Hashable, Sendable {
+    public let bottle: Bottle
+    public var game: Game
+
+    public var id: GameRef { GameRef(bottle: bottle.id, game: game.id) }
+    public var name: String { game.name }
+    public var programURL: URL? { bottle.paths.macURL(windowsPath: game.program) }
+    /// The game's folder as a Windows path. A game added by hand may only name its program.
+    public var folderPath: String { game.folder ?? game.program.split(separator: "\\").dropLast().joined(separator: "\\") }
+    public var folderURL: URL? { bottle.paths.macURL(windowsPath: folderPath) }
+    public var isSandboxed: Bool { bottle.settings.sandbox }
+}
+
+public enum GameState: Hashable, Sendable {
+    case stopped, starting, running, stopping
+    /// Something else runs in the game's bottle.
+    case bottleBusy
+
+    var isActive: Bool { self != .stopped }
+}
+
+public enum SidebarItem: Hashable, Sendable {
+    case library
+    case game(GameRef)
+    case addition(UUID)
+}
+
+/// A message for an alert, when there is no better place to show what went wrong.
+public struct Notice: Identifiable, Equatable, Sendable {
+    public let id = UUID()
+    public let title: String
+    public let message: String
+}
+
+/// Everything the main window shows. All changes go through here.
+@MainActor @Observable
+public final class AppModel {
+    public let workspace: Workspace
+    public let icons = IconStore()
+    public private(set) var games: [GameEntry] = []
+    public private(set) var damaged: [DamagedBottle] = []
+    public private(set) var engines: [Engine] = []
+    public private(set) var additions: [Addition] = []
+    public private(set) var reports: [GameRef: RunReport] = [:]
+    public private(set) var details: [GameRef: GameDetails] = [:]
+    /// False until the disk has been read once, so that the library doesn't flash "empty".
+    public private(set) var hasLoaded = false
+    public var selection: SidebarItem? = .library
+    public var newGame: NewGameModel?
+    public var notice: Notice?
+
+    private let monitor: ActivityMonitor
+    private var starting: Set<GameRef> = []
+    private var stopping: Set<Bottle.ID> = []
+    /// Games whose end is still to be explained, including ones that an earlier
+    /// session of the app started.
+    @ObservationIgnored private var watched: Set<GameRef> = []
+    @ObservationIgnored private var wasStopped: Set<Bottle.ID> = []
+    @ObservationIgnored private var lastSave: Task<Void, Never>?
+    @ObservationIgnored private var updates: Task<Void, Never>?
+    /// How often to look whether a launcher started something. Tests can't wait that long.
+    @ObservationIgnored var launcherCheck = Duration.seconds(1)
+
+    public init(workspace: Workspace) {
+        self.workspace = workspace
+        monitor = ActivityMonitor(store: workspace.bottles)
+    }
+
+    // MARK: Keeping up with the disk
+
+    /// Reads everything now, then keeps looking for changes, such as ones made by `bma`.
+    public func start() {
+        guard updates == nil else { return }
+        updates = Task { [weak self] in
+            await self?.reloadEngines()
+            while !Task.isCancelled {
+                await self?.refresh()
+                if self == nil { return }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    public func reloadEngines() async {
+        let store = workspace.engines
+        engines = await Task.detached { store.all() }.value
+    }
+
+    public func refresh() async {
+        await reload()
+        await monitor.refresh()
+        noticeEndings()
+    }
+
+    private func reload() async {
+        let store = workspace.bottles
+        // A save that is under way knows better than the disk.
+        let pending = lastSave
+        let result = await Task.detached { Result { try store.list() } }.value
+        guard pending == lastSave else { return }
+        hasLoaded = true
+        guard case .success(let listing) = result else {
+            if case .failure(let error) = result, games.isEmpty, notice == nil { show(error, title: "The library can't be read") }
+            return
+        }
+        let found = listing.bottles.flatMap { bottle in bottle.settings.games.map { GameEntry(bottle: bottle, game: $0) } }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        // Assigning an equal value would still redraw every view.
+        if found != games { games = found }
+        if listing.damaged.map(\.id) != damaged.map(\.id) { damaged = listing.damaged }
+        if case .game(let ref) = selection, entry(ref) == nil { selection = .library }
+    }
+
+    // MARK: Games
+
+    public func entry(_ ref: GameRef) -> GameEntry? { games.first { $0.id == ref } }
+
+    public func state(of entry: GameEntry) -> GameState {
+        if starting.contains(entry.id) { return .starting }
+        let activity = monitor.activity(entry.bottle.id)
+        guard activity.isRunning else { return .stopped }
+        if stopping.contains(entry.bottle.id) { return .stopping }
+        return workspace.runner.isRunning(entry.game, in: entry.bottle.id, activity: activity) ? .running : .bottleBusy
+    }
+
+    public var selectedGame: GameEntry? {
+        if case .game(let ref) = selection { entry(ref) } else { nil }
+    }
+
+    public func engine(for bottle: Bottle) -> Engine? {
+        if let id = bottle.settings.engine { engines.first { $0.id == id } } else { engines.first }
+    }
+
+    /// Reads the game's program and looks for others next to it.
+    public func loadDetails(_ ref: GameRef) async {
+        guard let entry = entry(ref) else { return }
+        let loaded = await GameDetails.load(entry)
+        if details[ref] != loaded { details[ref] = loaded }
+    }
+
+    public func advice(for entry: GameEntry) -> MethodAdvice? {
+        guard let program = details[entry.id]?.program else { return nil }
+        return MethodAdvice(program: program, engine: engine(for: entry.bottle))
+    }
+
+    public func update(_ ref: GameRef, _ change: @escaping @Sendable (inout Game) -> Void) {
+        // Show the change at once. The disk follows, and wins if it disagrees.
+        if let index = games.firstIndex(where: { $0.id == ref }) { change(&games[index].game) }
+        save { try await $0.updateGame(ref.game, in: ref.bottle, change) }
+    }
+
+    public func updateBottle(_ id: Bottle.ID, _ change: @escaping @Sendable (inout BottleSettings) -> Void) {
+        save { _ = try await $0.updateSettings(id, change) }
+    }
+
+    /// Ask the person before turning it off.
+    public func setSandboxed(_ id: Bottle.ID, _ isOn: Bool) {
+        save { _ = try await $0.setSandboxed(id, isOn) }
+    }
+
+    /// One save after the other, in the order they were made.
+    private func save(_ work: @escaping @Sendable (BottleStore) async throws -> Void) {
+        let store = workspace.bottles, previous = lastSave
+        lastSave = Task {
+            await previous?.value
+            do {
+                try await work(store)
+            } catch {
+                show(error, title: "The change couldn't be saved")
+            }
+        }
+        let mine = lastSave
+        Task {
+            await mine?.value
+            if lastSave == mine { await reload() }
+        }
+    }
+
+    /// Waits until every change is on the disk and shown.
+    public func finishSaving() async {
+        while let current = lastSave {
+            await current.value
+            if current == lastSave { break }
+        }
+        await reload()
+    }
+
+    // MARK: Playing
+
+    public func play(_ ref: GameRef) async {
+        guard let entry = entry(ref), !starting.contains(ref) else { return }
+        reports[ref] = nil
+        starting.insert(ref)
+        defer { starting.remove(ref) }
+        await finishSaving()
+        wasStopped.remove(ref.bottle)
+        do {
+            let running = try await workspace.runner.launch(game: ref.game, in: ref.bottle)
+            await refresh()
+            follow(running, ref, name: entry.name)
+        } catch {
+            reports[ref] = RunReport(name: entry.name, error: error, context: await context(of: ref))
+        }
+    }
+
+    /// Ends everything in the game's bottle. Ask the person first.
+    public func stop(_ id: Bottle.ID) async {
+        stopping.insert(id)
+        wasStopped.insert(id)
+        defer { stopping.remove(id) }
+        do {
+            try await workspace.runner.stop(id)
+        } catch {
+            show(error, title: "It couldn't be stopped")
+        }
+        await refresh()
+    }
+
+    /// Runs another program in a game's bottle, such as a settings or mod tool.
+    public func run(_ program: URL, with ref: GameRef) async {
+        guard let entry = entry(ref) else { return }
+        await finishSaving()
+        do {
+            let running = try await workspace.runner.launch(LaunchRequest(program: program.path), in: ref.bottle)
+            await refresh()
+            let started = Date.now, name = program.lastPathComponent
+            Task {
+                let status = await running.waitUntilEnded()
+                let report = await Self.report(name: name, status: status, started: started, log: running.log, wasStopped: wasStopped.contains(ref.bottle))
+                // Many tools close at once when they're done, so only mention real trouble.
+                if report.isProblem && report.outcome != .endedEarly { notice = Notice(title: report.title, message: report.message) }
+            }
+        } catch {
+            show(error, title: "\(program.lastPathComponent) couldn't be started for \(entry.name)")
+        }
+    }
+
+    public func dismissReport(_ ref: GameRef) { reports[ref] = nil }
+
+    /// Does what a report suggests.
+    public func follow(_ suggestion: RunReport.Suggestion, for ref: GameRef) async {
+        switch suggestion {
+        case .playAgain: await play(ref)
+        case .useMethod(let id):
+            update(ref) { $0.graphicsMethod = .method(id) }
+            await play(ref)
+        case .useEngine(let id):
+            if await changeEngine(ref.bottle, to: id) { await play(ref) }
+        case .readLog: break
+        }
+    }
+
+    private func follow(_ running: RunningProgram, _ ref: GameRef, name: String) {
+        let started = Date.now
+        watched.remove(ref)
+        Task {
+            let status = await running.waitUntilEnded()
+            if status == .exited(0) && Date.now.timeIntervalSince(started) < 15 {
+                // A launcher may have started the real game. Wine's server stays for a
+                // few seconds either way.
+                for _ in 0..<10 where workspace.bottles.activity(ref.bottle).isRunning { try? await Task.sleep(for: launcherCheck) }
+                if workspace.bottles.activity(ref.bottle).isRunning {
+                    watched.insert(ref)
+                    return
+                }
+            }
+            await explain(ref, name: name, status: status, started: started, log: running.log)
+        }
+    }
+
+    /// Explains the end of games that this session of the app didn't start itself.
+    private func noticeEndings() {
+        for entry in games {
+            let state = state(of: entry)
+            if watched.contains(entry.id), state == .stopped {
+                watched.remove(entry.id)
+                guard let log = workspace.runner.logs(entry.bottle.id).first(where: { $0.belongs(to: entry.game.programName) }) else { continue }
+                Task { await explain(entry.id, name: entry.name, status: nil, started: log.created, log: log) }
+            }
+        }
+    }
+
+    /// Call once at launch: games that are running already get their end explained too.
+    public func adoptRunningGames() {
+        for entry in games where state(of: entry) == .running { watched.insert(entry.id) }
+    }
+
+    private func explain(_ ref: GameRef, name: String, status: ExitStatus?, started: Date, log: LogFile) async {
+        let report = await Self.report(name: name, status: status, started: started, log: log, wasStopped: wasStopped.contains(ref.bottle), context: await context(of: ref))
+        reports[ref] = report.isProblem ? report : nil
+        await refresh()
+    }
+
+    /// What a game runs with, to suggest something else.
+    private func context(of ref: GameRef) async -> RunReport.Context {
+        guard let entry = entry(ref) else { return .init() }
+        let program = try? await Self.program(of: entry), engine = engine(for: entry.bottle)
+        let method: GraphicsMethod.ID? = if case .method(let id) = entry.game.graphicsMethod { id } else { MethodAdvice(program: program ?? nil, engine: engine).recommended?.id }
+        return .init(program: program ?? nil, engine: engine, method: method, engines: engines)
+    }
+
+    @concurrent
+    private nonisolated static func report(name: String, status: ExitStatus?, started: Date, log: LogFile, wasStopped: Bool,
+                                           context: RunReport.Context = .init()) async -> RunReport {
+        let duration = Date.now.timeIntervalSince(started)
+        // The last lines may still be on their way through a pipe.
+        try? await Task.sleep(for: .milliseconds(200))
+        return RunReport(name: name, status: status, duration: duration, log: log.text(), wasStopped: wasStopped, context: context)
+    }
+
+    @concurrent
+    private nonisolated static func program(of entry: GameEntry) async throws -> WindowsProgram? { try entry.programURL.map(WindowsProgram.init(url:)) }
+
+    // MARK: Engines
+
+    /// What a change of engine is doing right now, by bottle.
+    public private(set) var engineChanges: [Bottle.ID: BottleProgress] = [:]
+
+    @discardableResult
+    public func changeEngine(_ id: Bottle.ID, to engine: String) async -> Bool {
+        guard engineChanges[id] == nil else { return false }
+        await finishSaving()
+        engineChanges[id] = .preparing
+        defer { engineChanges[id] = nil }
+        do {
+            _ = try await workspace.runner.changeEngine(id, to: engine) { step in
+                Task { @MainActor in if self.engineChanges[id] != nil { self.engineChanges[id] = step } }
+            }
+            await refresh()
+            return true
+        } catch {
+            show(error, title: "The engine couldn't be changed")
+            return false
+        }
+    }
+
+    // MARK: Adding and removing
+
+    public func startAdding(_ url: URL) {
+        newGame = NewGameModel(url: url, workspace: workspace, engines: engines, bottles: bottlesWithGames)
+        newGame?.scan()
+    }
+
+    /// Bottles that a game could join, by name.
+    public var bottlesWithGames: [Bottle] {
+        var seen: Set<Bottle.ID> = []
+        return games.map(\.bottle).filter { seen.insert($0.id).inserted }
+    }
+
+    public func add(_ new: NewGame, icon: NSImage?) {
+        let addition = Addition(new: new, icon: icon)
+        additions.append(addition)
+        selection = .addition(addition.id)
+        run(addition)
+    }
+
+    public func retry(_ addition: Addition) { run(addition) }
+
+    public func cancel(_ addition: Addition) {
+        addition.task?.cancel()
+        if addition.error != nil { forget(addition) }
+    }
+
+    private func forget(_ addition: Addition) {
+        additions.removeAll { $0.id == addition.id }
+        if selection == .addition(addition.id) { selection = .library }
+    }
+
+    private func run(_ addition: Addition) {
+        addition.error = nil
+        addition.progress = .preparing
+        let store = workspace.bottles
+        addition.task = Task {
+            do {
+                let ref = try await store.addGame(addition.new) { step in Task { @MainActor in addition.progress = step } }
+                await refresh()
+                let wasSelected = selection == .addition(addition.id)
+                forget(addition)
+                if wasSelected { selection = .game(ref) }
+            } catch is CancellationError {
+                forget(addition)
+            } catch {
+                addition.error = (error as? CoreError)?.description ?? error.localizedDescription
+            }
+        }
+    }
+
+    /// Cancels additions and waits until what they left is cleaned up, before the app quits.
+    public func cancelAdditions() async {
+        for addition in additions { addition.task?.cancel() }
+        for addition in additions { await addition.task?.value }
+    }
+
+    /// Whether removing the game would delete its bottle too.
+    public func isAlone(_ entry: GameEntry) -> Bool { entry.bottle.settings.games.count == 1 }
+
+    /// Deletes the game with its bottle, or only takes it off the list if other games
+    /// share the bottle. Ask the person first.
+    public func remove(_ ref: GameRef) async {
+        guard let entry = entry(ref) else { return }
+        await finishSaving()
+        do {
+            if isAlone(entry) {
+                try await workspace.bottles.delete(ref.bottle)
+            } else {
+                try await workspace.bottles.forgetGame(ref.game, in: ref.bottle)
+            }
+            reports[ref] = nil
+        } catch {
+            show(error, title: "\(entry.name) couldn't be removed")
+        }
+        await refresh()
+    }
+
+    public func show(_ error: any Error, title: String) {
+        notice = Notice(title: title, message: (error as? CoreError)?.description ?? error.localizedDescription)
+    }
+}
+
+/// A game that is being copied into a bottle.
+@MainActor @Observable
+public final class Addition: Identifiable {
+    public nonisolated let id = UUID()
+    public nonisolated let new: NewGame
+    public let icon: NSImage?
+    public internal(set) var progress = BottleProgress.preparing
+    public internal(set) var error: String?
+    @ObservationIgnored var task: Task<Void, Never>?
+
+    init(new: NewGame, icon: NSImage?) {
+        self.new = new
+        self.icon = icon
+    }
+}
+
+/// What can be told from a game's files.
+public struct GameDetails: Hashable, Sendable {
+    public let program: WindowsProgram?
+    /// Why the program can't be read.
+    public let problem: String?
+    /// Other programs in the game's folder that someone may want to run.
+    public let others: [URL]
+    /// The rest of the programs in the folder that could be the game, for changing which one Play starts.
+    public let choices: [String]
+
+    @concurrent
+    static func load(_ entry: GameEntry) async -> GameDetails {
+        guard let url = entry.programURL else { return GameDetails(program: nil, problem: nil, others: [], choices: []) }
+        do {
+            let program = try WindowsProgram(url: url)
+            let found = entry.folderURL == nil ? [] : ((try? await GameScan.scan(entry.folderURL!))?.candidates ?? [])
+            let useful = found.filter { $0.role != .support && $0.program.url.path != url.path }
+            return GameDetails(program: program, problem: nil, others: useful.prefix(10).map(\.program.url),
+                               choices: useful.filter { $0.role != .installer }.map { entry.folderPath + "\\" + $0.relativePath.replacing("/", with: "\\") })
+        } catch {
+            return GameDetails(program: nil, problem: (error as? CoreError)?.description ?? error.localizedDescription, others: [], choices: [])
+        }
+    }
+}
+
+extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
+}

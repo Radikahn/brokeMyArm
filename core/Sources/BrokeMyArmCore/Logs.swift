@@ -6,6 +6,20 @@ public struct LogFile: Identifiable, Hashable, Sendable {
     public let created: Date
     public var id: URL { url }
 
+    /// The program that wrote it, with only plain letters left in its name. Nil for
+    /// the log of setting up Windows.
+    public var programName: String? {
+        // "2026-12-21 23.55.03.641 game.exe.log", or with a number before the program.
+        let parts = url.deletingPathExtension().lastPathComponent.split(separator: " ").dropFirst(2)
+        return parts.last.map(String.init)
+    }
+
+    public func belongs(to program: String) -> Bool { programName == Self.safe(program) }
+
+    static func safe(_ program: String) -> String {
+        String(program.map { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) ? $0 : "_" }.prefix(60))
+    }
+
     /// Follows the file as it grows, until `isFinished` returns true and everything
     /// has been read. Skips the first `offset` bytes.
     public func follow(from offset: Int = 0, until isFinished: @escaping @Sendable () async -> Bool) -> AsyncStream<Data> {
@@ -53,7 +67,7 @@ struct LogStore: Sendable {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd HH.mm.ss.SSS"
         let now = Date.now
-        let safe = String(program.map { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) ? $0 : "_" }.prefix(60))
+        let safe = LogFile.safe(program)
         // Two programs can start in the same millisecond.
         var number = 1
         while true {

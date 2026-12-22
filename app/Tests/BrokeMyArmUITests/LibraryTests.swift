@@ -1,0 +1,168 @@
+import BrokeMyArmCore
+import BrokeMyArmTestSupport
+@testable import BrokeMyArmUI
+import Foundation
+import Testing
+
+@MainActor
+struct LibraryTests {
+    // MARK: Adding
+
+    @Test func addThroughTheSheet() async throws {
+        let app = try await TestApp(), model = app.model
+        #expect(model.hasLoaded && model.games.isEmpty)
+        model.startAdding(try app.install("Tiny Orbit", PEBuilder(imports: ["d3d11.dll"], productName: "Tiny Orbit Deluxe")))
+        let sheet = try #require(model.newGame)
+        #expect(sheet.phase == .scanning && !sheet.canAdd)
+        await sheet.finishScanning()
+        #expect(sheet.phase == .ready && sheet.canAdd && sheet.name == "Tiny Orbit Deluxe")
+        #expect(sheet.engine?.id == "engine-1" && sheet.advice?.recommended?.id == .dxmt && sheet.desktop == .standard)
+        sheet.name = "  Orbit "
+        sheet.method = .method(.wine)
+        model.add(try #require(sheet.result), icon: nil)
+        let addition = try #require(model.additions.first)
+        #expect(model.selection == .addition(addition.id))
+        await addition.task?.value
+        let entry = try #require(model.games.first)
+        #expect(model.additions.isEmpty && model.selection == .game(entry.id))
+        #expect(entry.name == "Orbit" && entry.game.graphicsMethod == .method(.wine) && entry.isSandboxed)
+        #expect(FileManager.default.fileExists(atPath: try #require(entry.programURL).path))
+        #expect(FileManager.default.fileExists(atPath: try #require(entry.folderURL).path))
+    }
+
+    @Test func whatStopsAdding() async throws {
+        let app = try await TestApp()
+        func sheet(_ url: URL, engines: [Engine]? = nil) async -> NewGameModel {
+            let sheet = NewGameModel(url: url, workspace: app.test.workspace, engines: engines ?? app.model.engines, bottles: [])
+            sheet.scan()
+            await sheet.finishScanning()
+            return sheet
+        }
+        let game = try app.install()
+        let named = await sheet(game)
+        named.name = " "
+        #expect(named.obstacle != nil && named.result == nil)
+        #expect(await sheet(game, engines: []).obstacle != nil)
+        try app.test.directory.file("download/setup.exe", PEBuilder().build())
+        #expect(await sheet(app.test.directory.path("download")).obstacle?.contains("installer") == true)
+        // Someone dropped the installer that came with a game, then picked the game itself.
+        try app.test.directory.file("installed/Tiny Orbit/setup.exe", PEBuilder().build())
+        let dropped = await sheet(app.test.directory.path("installed/Tiny Orbit/setup.exe"))
+        #expect(dropped.program?.role == .installer && dropped.obstacle?.contains("Pick the game") == true)
+        dropped.programID = try #require(dropped.likely.first { $0.relativePath == "Tiny Orbit.exe" }).id
+        #expect(dropped.canAdd)
+        try app.test.directory.file("empty/readme.txt")
+        guard case .failed = await sheet(app.test.directory.path("empty")).phase else { Issue.record("An empty folder has no game"); return }
+    }
+
+    @Test func joinABottle() async throws {
+        let app = try await TestApp(engines: ["engine-1", "engine-2"]), model = app.model
+        let first = try await app.game(engine: "engine-2")
+        model.startAdding(try app.install("Second"))
+        let sheet = try #require(model.newGame)
+        await sheet.finishScanning()
+        #expect(sheet.bottles.map(\.id) == [first.bottle])
+        sheet.bottle = first.bottle
+        #expect(sheet.engine?.id == "engine-2")
+        model.add(try #require(sheet.result), icon: nil)
+        await model.additions.first?.task?.value
+        #expect(model.games.count == 2 && Set(model.games.map(\.bottle.id)) == [first.bottle])
+
+        // Removing one of them must leave the bottle alone.
+        let entry = try #require(model.entry(first))
+        #expect(!model.isAlone(entry))
+        await model.remove(first)
+        #expect(model.games.map(\.name) == ["Second"] && model.notice == nil)
+        #expect(FileManager.default.fileExists(atPath: try #require(entry.programURL).path))
+    }
+
+    @Test func aFailedAdditionCanBeRepeated() async throws {
+        let app = try await TestApp(), model = app.model
+        app.test.wine.state.withLock { $0.setupStatus = .exited(1) }
+        model.add(try await app.newGame(), icon: nil)
+        let addition = try #require(model.additions.first)
+        await addition.task?.value
+        #expect(addition.error != nil && model.games.isEmpty)
+        app.test.wine.state.withLock { $0.setupStatus = .exited(0) }
+        model.retry(addition)
+        await addition.task?.value
+        #expect(model.games.count == 1 && model.additions.isEmpty)
+    }
+
+    @Test func cancelAnAddition() async throws {
+        let app = try await TestApp(), model = app.model
+        app.test.wine.state.withLock { $0.setupHangs = true }
+        model.add(try await app.newGame(), icon: nil)
+        try await eventually("the setup") { !app.test.wine.state.withLock { $0.specs.isEmpty } }
+        await model.cancelAdditions()
+        #expect(model.additions.isEmpty && model.selection == .library)
+        #expect(try app.test.bottles.list().bottles.isEmpty)
+    }
+
+    // MARK: The library
+
+    @Test func removeAGame() async throws {
+        let app = try await TestApp(), ref = try await app.game(), model = app.model
+        model.selection = .game(ref)
+        #expect(model.isAlone(try #require(model.entry(ref))))
+        await model.play(ref)
+        await model.remove(ref)
+        #expect(model.notice != nil && model.games.count == 1, "Not while it runs")
+        await model.stop(ref.bottle)
+        await model.remove(ref)
+        #expect(model.games.isEmpty && model.selection == .library)
+        #expect(try app.test.bottles.list().bottles.isEmpty)
+    }
+
+    @Test func changesFromOutsideAppear() async throws {
+        let app = try await TestApp(), ref = try await app.game(), model = app.model
+        try await app.test.bottles.updateGame(ref.game, in: ref.bottle) { $0.name = "Renamed by bma" }
+        await model.refresh()
+        #expect(model.entry(ref)?.name == "Renamed by bma")
+        try app.test.directory.file("bottles/\(UUID().uuidString)/bottle.json", Data("{".utf8))
+        await model.refresh()
+        #expect(model.damaged.count == 1 && model.games.count == 1)
+    }
+
+    // MARK: Settings
+
+    @Test func changesAreSavedInOrder() async throws {
+        let app = try await TestApp(), ref = try await app.game(), model = app.model
+        for number in 0..<30 {
+            model.update(ref) { $0.name = "Name \(number)" }
+            #expect(model.entry(ref)?.name == "Name \(number)")
+        }
+        model.updateBottle(ref.bottle) { $0.environment = ["A": "b"] }
+        model.setSandboxed(ref.bottle, false)
+        await model.finishSaving()
+        let entry = try #require(model.entry(ref))
+        #expect(entry.name == "Name 29" && entry.bottle.settings.environment == ["A": "b"] && !entry.isSandboxed)
+        #expect(try app.test.bottles.game(ref.game, in: ref.bottle).name == "Name 29")
+    }
+
+    @Test func aChangeThatCantBeSavedIsTakenBack() async throws {
+        let app = try await TestApp(), ref = try await app.game(), model = app.model
+        model.update(ref) { $0.name = "" }
+        await model.finishSaving()
+        #expect(model.entry(ref)?.name == "Tiny Orbit" && model.notice != nil)
+    }
+
+    @Test func details() async throws {
+        let app = try await TestApp(), ref = try await app.game(), model = app.model
+        let entry = try #require(model.entry(ref)), folder = try #require(entry.folderURL)
+        try PEBuilder(imports: ["user32.dll"]).build().write(to: folder.appending(path: "Settings.exe"))
+        await model.loadDetails(ref)
+        let details = try #require(model.details[ref])
+        #expect(details.program?.bitness == .bits32 && details.problem == nil && details.others.map(\.lastPathComponent) == ["Settings.exe"])
+        #expect(details.choices.allSatisfy { $0.hasPrefix(#"C:\"#) } && model.advice(for: entry)?.recommended?.id == .dxmt)
+        // Settings written by hand may leave out the folder.
+        try await app.test.bottles.updateGame(ref.game, in: ref.bottle) { $0.folder = nil }
+        await model.refresh()
+        await model.loadDetails(ref)
+        #expect(model.details[ref] == details && details.choices.count == 1)
+        #expect(model.entry(ref)?.folderURL?.path == folder.path)
+        try FileManager.default.removeItem(at: #require(entry.programURL))
+        await model.loadDetails(ref)
+        #expect(model.details[ref]?.problem != nil && model.advice(for: entry) == nil)
+    }
+}

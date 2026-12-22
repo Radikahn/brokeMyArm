@@ -1,0 +1,373 @@
+import BrokeMyArmCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// One game: play it, change how it runs, and find out what went wrong.
+struct GamePage: View {
+    let entry: GameEntry
+    let model: AppModel
+    @State private var asksToRemove = false
+    @State private var asksToLeaveSandbox = false
+    @State private var newEngine: Engine?
+    @State private var showsAdvanced: Bool
+    @Environment(\.openWindow) private var openWindow
+
+    init(entry: GameEntry, model: AppModel) {
+        self.entry = entry
+        self.model = model
+        _showsAdvanced = State(initialValue: !entry.bottle.settings.dllOverrides.isEmpty || !entry.bottle.settings.environment.isEmpty)
+    }
+
+    private var details: GameDetails? { model.details[entry.id] }
+    private var advice: MethodAdvice? { model.advice(for: entry) }
+    private var state: GameState { model.state(of: entry) }
+    private var engine: Engine? { model.engine(for: entry.bottle) }
+
+    var body: some View {
+        Form {
+            Section {
+                GameHeader(entry: entry, model: model, details: details)
+                if let report = model.reports[entry.id] { ReportView(report: report, entry: entry, model: model) }
+                if let problem = details?.problem { FootNote(text: problem, isWarning: true) }
+                if let step = model.engineChanges[entry.bottle.id] {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("\(step.message)…").foregroundStyle(.secondary)
+                    }
+                }
+            }
+            graphics
+            window
+            launch
+            safety
+            files
+            Section(isExpanded: $showsAdvanced) { AdvancedSettings(entry: entry, model: model) } header: { Text("Advanced") }
+        }
+        .formStyle(.grouped)
+        .navigationTitle(entry.name)
+        .navigationSubtitle(state == .running ? "Running" : "")
+        .task(id: "\(entry.game.program) \(entry.bottle.settings.engine ?? "")") { await model.loadDetails(entry.id) }
+        .toolbar { toolbar }
+        .confirmationDialog("Turn off the sandbox for \(entry.name)?", isPresented: $asksToLeaveSandbox) {
+            Button("Turn Off the Sandbox", role: .destructive) { model.setSandboxed(entry.bottle.id, false) }
+        } message: {
+            Text("Everything in this game's bottle will be able to read, change and delete your files, and use the internet. That includes anything that programs left behind there earlier. Only do this if you trust all of it.")
+        }
+        .confirmationDialog("Change the engine to \(newEngine?.displayName ?? "")?", isPresented: Binding { newEngine != nil } set: { if !$0 { newEngine = nil } }, presenting: newEngine) { engine in
+            Button("Change Engine") { Task { await model.changeEngine(entry.bottle.id, to: engine.id) } }
+        } message: { engine in
+            Text("Wine's own files in this bottle are replaced, which takes about 15 seconds. The game and its saved games stay."
+                + (details?.program.flatMap { engine.caution(for: $0.bitness) }.map { "\n\n\($0)" } ?? ""))
+        }
+        .confirmationDialog("Remove \(entry.name)?", isPresented: $asksToRemove) {
+            Button(model.isAlone(entry) ? "Delete Game and Saved Games" : "Remove from Library", role: .destructive) { Task { await model.remove(entry.id) } }
+        } message: {
+            Text(model.isAlone(entry)
+                ? "This deletes the bottle with BrokeMyArm's copy of the game, its settings and its saved games. It can't be undone. The folder you added the game from isn't touched."
+                : "Other games use the same bottle, so this only takes the game off the list. Its files stay in the bottle.")
+        }
+    }
+
+    // MARK: Sections
+
+    private var graphics: some View {
+        Section {
+            MethodRow(title: advice?.recommended.map { "Automatic: \($0.name)" } ?? "Automatic", detail: advice?.explanation ?? "Picks the method that fits the game.",
+                      isWarning: advice.map { $0.recommended == nil } ?? false, isSelected: entry.game.graphicsMethod == .automatic, isEnabled: true) { choose(.automatic) }
+            ForEach(advice?.assessments ?? []) { assessment in
+                MethodRow(title: assessment.method.name,
+                          detail: assessment.problems.isEmpty ? assessment.method.summary : assessment.problems.map(\.message).joined(separator: " "),
+                          isWarning: !assessment.problems.isEmpty && assessment.canBeForced,
+                          isSelected: entry.game.graphicsMethod == .method(assessment.id), isEnabled: assessment.canBeForced) { choose(.method(assessment.id)) }
+            }
+        } header: {
+            Text("Graphics method")
+        } footer: {
+            if state == .running { Text("Changes apply the next time you play.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
+        }
+    }
+
+    private func choose(_ method: MethodChoice) { model.update(entry.id) { $0.graphicsMethod = method } }
+
+    private var window: some View {
+        Section("Window") {
+            DesktopPicker(desktop: entry.game.desktop) { size in model.update(entry.id) { $0.desktop = size } }
+        }
+    }
+
+    private var launch: some View {
+        Section("Game") {
+            CommitField(title: "Name", prompt: "Name", value: entry.name) { text in
+                let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !name.isEmpty { model.update(entry.id) { $0.name = name } }
+            }
+            if let choices = details?.choices, !choices.isEmpty {
+                Picker("Program to play", selection: Binding { entry.game.program } set: { new in model.update(entry.id) { $0.program = new } }) {
+                    ForEach([entry.game.program] + choices.filter { $0 != entry.game.program }, id: \.self) { Text(shortName($0)).tag($0) }
+                }
+            } else {
+                LabeledContent("Program to play", value: entry.game.programName)
+            }
+            CommitField(title: "Arguments", prompt: "None", value: ArgumentText.join(entry.game.arguments)) { text in
+                model.update(entry.id) { $0.arguments = ArgumentText.split(text) }
+            }
+            Picker("Engine", selection: Binding { engine?.id ?? "" } set: { id in if id != engine?.id { newEngine = model.engines.first { $0.id == id } } }) {
+                if engine == nil { Text("\(entry.bottle.settings.engine ?? "None") (missing)").tag("") }
+                ForEach(model.engines) { Text(EngineNames.name(of: $0, among: model.engines)).tag($0.id) }
+            }
+            .disabled(state.isActive || model.engineChanges[entry.bottle.id] != nil)
+            if let caution = details?.program.flatMap({ engine?.caution(for: $0.bitness) }) { FootNote(text: caution, isWarning: true) }
+        }
+    }
+
+    /// A program's path without the game's folder in front.
+    private func shortName(_ path: String) -> String {
+        let folder = entry.folderPath
+        guard path.hasPrefix(folder + "\\") else { return path }
+        return String(path.dropFirst(folder.count + 1))
+    }
+
+    private var safety: some View {
+        Section("Safety") {
+            Toggle(isOn: Binding { entry.isSandboxed } set: { isOn in if isOn { model.setSandboxed(entry.bottle.id, true) } else { asksToLeaveSandbox = true } }) {
+                Text("Run in the sandbox")
+                Text("No internet, and no access to your files.")
+            }
+            .disabled(state.isActive)
+        }
+    }
+
+    private var files: some View {
+        Section("Files") {
+            LabeledContent("Game folder") { Button("Show in Finder") { Finder.showFiles(of: entry) } }
+            LabeledContent("Logs") { Button("Show Logs") { openWindow(value: LogTarget(entry)) } }
+            LabeledContent("Other programs") {
+                Menu("Run Another Program") { OtherPrograms(entry: entry, model: model, details: details) }.fixedSize()
+            }
+        }
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem {
+            Menu("More", systemImage: "ellipsis.circle") {
+                Button("Show in Finder") { Finder.showFiles(of: entry) }
+                Button("Show Logs") { openWindow(value: LogTarget(entry)) }
+                Menu("Run Another Program") { OtherPrograms(entry: entry, model: model, details: details) }
+                Divider()
+                Button("Remove…", role: .destructive) { asksToRemove = true }.disabled(state.isActive)
+            }
+            .help("More things to do with this game")
+        }
+    }
+}
+
+struct OtherPrograms: View {
+    let entry: GameEntry
+    let model: AppModel
+    let details: GameDetails?
+
+    var body: some View {
+        ForEach(details?.others ?? [], id: \.self) { url in
+            Button(url.lastPathComponent) { Task { await model.run(url, with: entry.id) } }
+        }
+        if details?.others.isEmpty == false { Divider() }
+        Button("Choose…") { RunProgramPanel.show(for: entry, model: model) }
+    }
+}
+
+@MainActor
+enum RunProgramPanel {
+    static func show(for entry: GameEntry, model: AppModel) {
+        let panel = NSOpenPanel()
+        panel.message = "Choose a Windows program to run in the bottle of \(entry.name), such as a settings or mod tool."
+        panel.prompt = "Run"
+        panel.directoryURL = entry.folderURL
+        panel.allowedContentTypes = [UTType(filenameExtension: "exe") ?? .exe]
+        panel.begin { response in
+            if response == .OK, let url = panel.url { Task { await model.run(url, with: entry.id) } }
+        }
+    }
+}
+
+private struct GameHeader: View {
+    let entry: GameEntry
+    let model: AppModel
+    let details: GameDetails?
+
+    var body: some View {
+        HStack(spacing: 18) {
+            GameIcon(image: model.icons.icon(for: entry.programURL), size: 88)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(entry.name).font(.title2.weight(.semibold)).lineLimit(3).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                if let program = details?.program { ProgramFacts(program: program) }
+                Text(status).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 12)
+            PlayButton(entry: entry, model: model, size: .large)
+        }
+        .padding(.vertical, 6)
+    }
+
+    private var status: String {
+        switch model.state(of: entry) {
+        case .running: "Running"
+        case .bottleBusy: "Another program is running in this bottle"
+        default: LastPlayed.text(entry.game.lastPlayed)
+        }
+    }
+}
+
+private struct ReportView: View {
+    let report: RunReport
+    let entry: GameEntry
+    let model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        NoteBox(symbol: "exclamationmark.triangle.fill", tint: .orange, title: report.title, message: report.message) {
+            ForEach(report.suggestions, id: \.self) { suggestion in
+                Button(title(suggestion)) {
+                    if suggestion == .readLog { openWindow(value: LogTarget(entry)) } else { Task { await model.follow(suggestion, for: entry.id) } }
+                }
+                .help(help(suggestion))
+            }
+            Button("Dismiss") { model.dismissReport(entry.id) }
+        }
+    }
+
+    private func help(_ suggestion: RunReport.Suggestion) -> String {
+        guard case .useEngine(let id) = suggestion, let engine = model.engines.first(where: { $0.id == id }) else { return "" }
+        return "Changes to \(EngineNames.name(of: engine, among: model.engines)) and plays again"
+    }
+
+    private func title(_ suggestion: RunReport.Suggestion) -> String {
+        switch suggestion {
+        case .playAgain: "Play Again"
+        case .useMethod(let id): "Try \(GraphicsMethod.with(id: id).name)"
+        case .useEngine: "Change Engine"
+        case .readLog: "Show Log"
+        }
+    }
+}
+
+/// A radio button with an explanation, because a menu has no room for reasons.
+private struct MethodRow: View {
+    let title: String
+    let detail: String
+    let isWarning: Bool
+    let isSelected: Bool
+    let isEnabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        if isEnabled {
+            Button(action: action) { row }.buttonStyle(.plain).accessibilityAddTraits(isSelected ? .isSelected : [])
+        } else {
+            // Not a disabled button: that would be too pale to read the reason.
+            row.accessibilityElement(children: .combine).accessibilityHint("Can't be used for this game")
+        }
+    }
+
+    private var row: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: isSelected ? "largecircle.fill.circle" : isEnabled ? "circle" : "circle.slash")
+                .foregroundStyle(isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(isEnabled ? .secondary : .tertiary)).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).foregroundStyle(isEnabled ? .primary : .secondary)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    if isWarning { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityLabel("Warning") }
+                    Text(detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.callout)
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+private struct DesktopPicker: View {
+    let desktop: DesktopSize?
+    let change: (DesktopSize?) -> Void
+    @State private var isCustom = false
+
+    private static let sizes = [DesktopSize(width: 1024, height: 768), .standard, DesktopSize(width: 1600, height: 900), DesktopSize(width: 1920, height: 1080), DesktopSize(width: 2560, height: 1440)]
+    private enum Choice: Hashable { case size(DesktopSize), game, custom }
+
+    var body: some View {
+        Picker("Size", selection: Binding(get: { choice }, set: choose)) {
+            ForEach(Self.sizes, id: \.self) { Text("\(String($0.width)) × \(String($0.height))").tag(Choice.size($0)) }
+            Text("Custom…").tag(Choice.custom)
+            Divider()
+            Text("Let the game decide").tag(Choice.game)
+        }
+        if choice == .custom, let desktop {
+            CommitField(title: "Width", prompt: "1280", value: String(desktop.width)) { resize(width: Int($0)) }
+            CommitField(title: "Height", prompt: "720", value: String(desktop.height)) { resize(height: Int($0)) }
+        }
+        FootNote(text: desktop == nil ? "The game makes its own windows and may switch to full screen. This hasn't been tested much, so go back to a fixed size if the picture goes wrong."
+            : "The game runs in one Mac window of this size. Set the same resolution in the game's own settings.")
+    }
+
+    private var choice: Choice {
+        guard let desktop else { return .game }
+        return isCustom || !Self.sizes.contains(desktop) ? .custom : .size(desktop)
+    }
+
+    private func choose(_ new: Choice) {
+        isCustom = new == .custom
+        switch new {
+        case .size(let size): change(size)
+        case .game: change(nil)
+        case .custom: change(desktop ?? .standard)
+        }
+    }
+
+    private func resize(width: Int? = nil, height: Int? = nil) {
+        guard let desktop else { return }
+        let size = DesktopSize(width: width ?? desktop.width, height: height ?? desktop.height)
+        if size.isValid { change(size) }
+    }
+}
+
+/// A text field that reports its text when someone is done typing.
+struct CommitField: View {
+    let title: String
+    let prompt: String
+    let value: String
+    let commit: (String) -> Void
+    @State private var text = ""
+    @FocusState private var isFocused: Bool
+
+    init(title: String, prompt: String, value: String, commit: @escaping (String) -> Void) {
+        self.title = title
+        self.prompt = prompt
+        self.value = value
+        self.commit = commit
+        _text = State(initialValue: value)
+    }
+
+    var body: some View {
+        TextField(title, text: $text, prompt: Text(prompt))
+            .focused($isFocused)
+            .onSubmit(finish)
+            .onChange(of: isFocused) { if !isFocused { finish() } }
+            .onChange(of: value) { text = value }
+            .onDisappear(perform: finish)
+    }
+
+    private func finish() {
+        guard text != value else { return }
+        commit(text)
+        // If it wasn't accepted, `value` stays the same and the field shows it again.
+        Task { @MainActor in text = value }
+    }
+}
+
+enum EngineNames {
+    /// Adds the build time when two engines have the same name.
+    static func name(of engine: Engine, among engines: [Engine]) -> String {
+        guard engines.contains(where: { $0.id != engine.id && $0.displayName == engine.displayName }) else { return engine.displayName }
+        return "\(engine.displayName), built \(engine.built.formatted(date: .abbreviated, time: .shortened))"
+    }
+}

@@ -13,6 +13,8 @@ public struct EngineManifest: Codable, Hashable, Sendable {
     public var hostArchitecture: String?
     public var windowsArchitectures: [String]?
     public var graphicsMethods: [String]?
+    /// Problems that this build fixes and that can't be told from its files.
+    public var fixes: [String]?
 }
 
 /// A directory with `bin/wine` in it: the software that runs Windows programs.
@@ -35,6 +37,31 @@ public struct Engine: Identifiable, Hashable, Sendable {
         public let method: GraphicsMethod.ID
         public let bitness: Set<Bitness>
         public let reason: String
+    }
+
+    /// The fix for the fault described in docs/feasibility.md, "32-bit programs can crash at random".
+    static let modeSwitchFix = "wow64-mode-switch"
+    /// The ready-made engine that Most Wanted has been played on for hours.
+    static let provenID = "prebuilt-wine-8.16-3shain-dxmt-0.81"
+
+    /// Something that works but not reliably, so another engine is better if there is one.
+    public func caution(for bitness: Bitness) -> String? {
+        guard bitness == .bits32, manifest?.fixes?.contains(Self.modeSwitchFix) != true else { return nil }
+        return "On this engine, 32-bit programs can crash or hang at random. Starting them again often works."
+    }
+
+    /// What to call the engine, such as "Wine 8.16 with DXMT 0.81".
+    public var displayName: String {
+        guard let wine = version(of: "wine") else { return id }
+        return "Wine \(wine)" + (version(of: "dxmt").map { " with DXMT \($0)" } ?? "")
+    }
+
+    /// From the manifest, or from a name such as `prebuilt-wine-8.16-3shain-dxmt-0.81`.
+    private func version(of component: String) -> String? {
+        if let listed = manifest?.components?[component] { return listed }
+        let parts = id.split(separator: "-")
+        guard let index = parts.firstIndex(of: Substring(component)), index + 1 < parts.count, parts[index + 1].first?.isNumber == true else { return nil }
+        return String(parts[index + 1])
     }
 
     /// - Parameter bitness: Nil to ask whether the method is limited for every program.
@@ -130,7 +157,7 @@ public struct Engine: Identifiable, Hashable, Sendable {
             }
             if has("x86_64-windows/wined3d.dll") || has("i386-windows/wined3d.dll") { found.insert(.wine) }
             methods = found
-            if directory.lastPathComponent == "prebuilt-wine-8.16-3shain-dxmt-0.81" {
+            if directory.lastPathComponent == Self.provenID {
                 // Nothing in its files shows this. See docs/feasibility.md.
                 limits.append(Limitation(method: .wine, bitness: [.bits32], reason:
                     "On this engine, 32-bit programs that use DirectX 9 or older crash when they start. Another engine is needed."))
@@ -172,6 +199,18 @@ public struct EngineStore: Sendable {
                 default: $0.id.localizedStandardCompare($1.id) == .orderedDescending
                 }
             }
+    }
+
+    /// The best engine for a program. Among the ones with a method that suits it:
+    /// first one without a caution, then the one that has been played on most, then
+    /// the first in `all()`. Nil when no engine can run the program at all.
+    public func recommended(for program: WindowsProgram) -> Engine? { Self.recommended(for: program, among: all()) }
+
+    /// - Parameter engines: In the order of `all()`, when they have been read already.
+    public static func recommended(for program: WindowsProgram, among engines: [Engine]) -> Engine? {
+        let capable = engines.filter { $0.bitness.contains(program.bitness) }
+        let suitable = capable.filter { MethodAdvice(program: program, engine: $0).recommended != nil }
+        return suitable.first { $0.caution(for: program.bitness) == nil } ?? suitable.first { $0.id == Engine.provenID } ?? suitable.first ?? capable.first
     }
 
     /// - Parameter id: Nil for the default engine.

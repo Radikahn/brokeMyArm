@@ -20,7 +20,7 @@ export WINEPREFIX=$work/prefix
 trap '"$engine/bin/wineserver" -k 2>/dev/null || true; "$engine/bin/wineserver" -w || true; rm -rf "$work"' EXIT
 mkdir "$work/home"
 
-clang -arch x86_64 -fobjc-arc -Wno-deprecated-declarations -dynamiclib -framework Cocoa \
+clang -arch x86_64 -fobjc-arc -Wno-deprecated-declarations -dynamiclib -framework Cocoa -framework ImageIO \
   -o "$work/viewspy.dylib" "$here/viewspy.m"
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/window-32.exe" "$here/window.c" -ld3d11 -ldxgi -lgdi32 -luser32 -luuid
 "$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/window-64.exe" "$here/window.c" -ld3d11 -ldxgi -lgdi32 -luser32 -luuid

@@ -27,7 +27,7 @@ People can pick a method for each game. The app chooses a default and offers onl
 
 | Method | 32-bit | 64-bit | DirectX | Status |
 |---|---|---|---|---|
-| DXMT | Yes | Yes | 10–11 | Proven with test programs. Default for DirectX 10 and 11 |
+| DXMT | Yes | Yes | 10–11 | Proven off screen. Needs a patched Wine to draw in a window. Default for DirectX 10 and 11 |
 | Wine built-in, OpenGL | Yes | Yes | 1–9 | Proven for DirectX 8. Default for DirectX 9 and older |
 | DXVK with MoltenVK | Yes | Yes | 8–11 | Not tested |
 | Apple D3DMetal | No | Yes | 10–12 | Not tested. People import their own copy from Apple's Game Porting Toolkit |
@@ -49,6 +49,7 @@ Directories appear when they have something in them.
 ## Decisions
 
 - **Upstream Wine 12, not CodeWeavers' tree.** It's the cleanest base and already has ARM64 macOS support. CodeWeavers' LGPL source has macOS performance work (msync) and launcher fixes that upstream lacks. If a game needs one, port that patch in its own commit and say which game it fixes.
+- **Our Wine needs a patch for DXMT.** Upstream Wine doesn't give DXMT a view to draw in, so without a patch DirectX 10 and 11 games can't show a picture through it. The fix DXMT's author prefers isn't merged in either project. See [feasibility.md](feasibility.md).
 - **Third-party source is vendored in the repo.** Each import is one commit that matches the upstream release exactly, and our changes follow in separate commits. That keeps our changes reviewable and works with Git worktrees, which submodules don't do well.
 - **Swift and SwiftUI for the app and core.** The app is Mac-only and needs native windows, game controllers and process control.
 - **D3DMetal stays out of the repo.** It's closed source, and its licence limits use to developing, testing or evaluating games. Apple's open source `game-porting-toolkit` repo has Metal debugging skills that are useful for our own work.
@@ -60,8 +61,8 @@ Directories appear when they have something in them.
 
 Stages 1 to 3 can run side by side.
 
-1. **Most Wanted from the terminal.** Done when the game installs, reaches a race and is playable, using the ready-made engine.
-2. **Engine from source.** Done when Wine and DXMT build from `third_party/` with one command, and the result passes `tests/run-probes.sh`.
+1. **Most Wanted from the terminal.** Done when the game installs, reaches a race and is playable, on any engine that can draw it.
+2. **Engine from source.** Done when Wine and DXMT build from `third_party/` with one command, and the result passes `tests/run-probes.sh` and draws DirectX 11 in a window.
 3. **Core and tests.** Done when `bma` can create a bottle and run a program with a chosen method, and game tests report a picture and frame rate without anyone watching.
 4. **App.** Done when someone can create a bottle, install a game, pick a method and play it without the terminal.
 5. **Breadth.** DXVK, D3DMetal import, Silent Hill 2, a 64-bit game, packaged builds.

@@ -1,6 +1,8 @@
 # Feasibility results
 
-Tested on 2026-12-21 on a Mac mini (Apple M6, 32 GB) running macOS 27.3, using Wine 11.23 (Gcenx's x86_64 build under Rosetta 2) and DXMT 0.81.
+Tested on 2026-12-21 on a Mac mini (Apple M6, 32 GB) running macOS 27.3. Unless a row names another engine, tests used Wine 11.23 (Gcenx's x86_64 build under Rosetta 2) and DXMT 0.81, which is what `tools/fetch-prebuilt-engine.sh` installs.
+
+## Drawing off screen
 
 | Test program | Graphics method | Result |
 |---|---|---|
@@ -16,9 +18,22 @@ DXMT also reports support for the BC1, BC3, BC5 and BC7 texture formats, D24S8 d
 
 The passing tests give the same result inside `tools/sandbox/sandboxed-wine`. The sandbox blocks reading, listing and writing the user's files, and connecting to the network.
 
+## Drawing in a window
+
+| Test program | Engine, with DXMT 0.81 | Result |
+|---|---|---|
+| 32-bit and 64-bit DirectX 11 | Wine 11.23 (Gcenx) | Fails: `Failed to create metal view` |
+| 32-bit and 64-bit DirectX 11 | Wine 8.16 (3Shain, DXMT's author) | Pass: presented about 350 frames in 3 seconds |
+
+**DirectX 10 and 11 games can't show a picture through DXMT on the Wine 11.23 engine.** DXMT needs Wine's Mac driver to give it a view to draw in, and upstream Wine doesn't offer one. Engines we build from source need a Wine patch for this.
+
+To check whether an engine supports it, look for the text `macdrv_functions` in `lib/wine/x86_64-unix/winemac.so`.
+
 ## What this does not show
 
-Each graphics test draws one triangle off screen and checks two pixels. Nothing here covers performance, windows and full screen, sound, input, video playback, or any real game.
+- Each off-screen test draws one triangle and checks two pixels.
+- The window tests only show that frames were presented. Nobody has checked the picture on the screen itself, because our tools aren't allowed to record it.
+- Nothing here covers game performance, full screen, sound, input, video playback, or any real game.
 
 ## Reproduce
 
@@ -27,4 +42,4 @@ engine=$(tools/fetch-prebuilt-engine.sh)
 tests/run-probes.sh "$engine"
 ```
 
-This covers the passing rows. For the failing rows, use an engine without the DXMT files and set `WINE_D3D_CONFIG` to `renderer=gl` or `renderer=vulkan`.
+This covers the passing off-screen rows. For the failing ones, use an engine without the DXMT files and set `WINE_D3D_CONFIG` to `renderer=gl` or `renderer=vulkan`. The window tests aren't in the script yet.

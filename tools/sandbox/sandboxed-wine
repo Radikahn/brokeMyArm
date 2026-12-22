@@ -140,6 +140,12 @@ EOF
     done
   done
   [ -z "$internet" ] || internet_profile
+  # Wine's programs find their server by two names, made from the prefix's device and
+  # inode. Through the second one they get memory with everything that threads wait
+  # for (server/msync.c in our Wine). So only this prefix's, also for offering them:
+  # a program could pretend to be the server of a prefix that isn't running.
+  echo '(deny mach-lookup mach-register (global-name-regex #"^/tmp/[.]wine-") (global-name-regex #"^wine-.*-msync$"))'
+  echo "(allow mach-lookup mach-register (global-name $(quote "${server_dir#/private}")) (global-name $(quote "wine-${server_dir##*/server-}-msync")))"
 }
 
 # What --internet adds. These rules come last, so they win over the ones above.
@@ -208,8 +214,6 @@ internet_profile() {
   ; Game controllers.
   (global-name "com.apple.GameController.gamecontrollerd.app"))
 EOF
-  # Wine's programs find their server by its folder's name. Only this prefix's.
-  echo "(allow mach-lookup (global-name $(quote "${server_dir#/private}")))"
   # What listens on this Mac now, such as file sharing or a developer's database.
   # Higher ports are left out, because the bottle's programs get theirs from there.
   # An IPv4 address written as one of IPv6 (::ffff:0.0.0.0) doesn't count as

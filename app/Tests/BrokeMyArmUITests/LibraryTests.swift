@@ -145,6 +145,11 @@ struct LibraryTests {
         #expect(model.installed[id] == [])
         await model.repeatInstaller(id)
         #expect(model.isInstalling(id) && model.installerReports[id] == nil && model.installed[id] == nil)
+        #expect(model.installation(id)?.settings.sandbox == true)
+        app.endServers()
+        app.program?.end(.exited(1))
+        await model.repeatInstaller(id, withoutSandbox: true)
+        #expect(model.isInstalling(id) && model.installation(id)?.settings.sandbox == false && model.notice == nil)
         await model.cancelInstallation(id)
         #expect(model.installations.isEmpty && model.notice == nil)
         #expect(try app.test.bottles.list().bottles.isEmpty && FileManager.default.fileExists(atPath: setup.path))
@@ -156,6 +161,27 @@ struct LibraryTests {
         let sheet = try #require(app.model.newGame)
         await sheet.finishScanning()
         #expect(sheet.phase == .ready && sheet.name == "Orbit" && sheet.installation?.engine == "engine-1" && sheet.result == nil)
+    }
+
+    @Test func theSandboxIsAChoice() async throws {
+        let app = try await TestApp(), model = app.model
+        func open(_ url: URL) async throws -> NewGameModel {
+            model.startAdding(url)
+            let sheet = try #require(model.newGame)
+            await sheet.finishScanning()
+            return sheet
+        }
+        let game = try await open(app.install())
+        #expect(game.isSandboxed && game.result?.isSandboxed == true)
+        game.isSandboxed = false
+        model.add(try #require(game.result), icon: nil)
+        await model.additions.first?.task?.value
+        #expect(model.games.count == 1 && model.games.first?.isSandboxed == false)
+
+        let setup = try await open(app.test.directory.file("disc/setup.exe", PEBuilder().build()))
+        #expect(setup.isSandboxed && setup.installation?.isSandboxed == true)
+        setup.isSandboxed = false
+        #expect(setup.installation?.isSandboxed == false)
     }
 
     // MARK: The library

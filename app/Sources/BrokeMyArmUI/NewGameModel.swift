@@ -21,6 +21,8 @@ public final class NewGameModel: Identifiable {
     public var desktop: DesktopSize? = .standard
     /// Nil for a new bottle.
     public var bottle: Bottle.ID? { didSet { updateEngine() } }
+    /// For a new bottle.
+    public var isSandboxed = true
     public private(set) var engine: Engine?
     public private(set) var icon: NSImage?
     public private(set) var estimate: CopyEstimate?
@@ -88,7 +90,7 @@ public final class NewGameModel: Identifiable {
 
     public var installation: NewInstallation? {
         guard canAdd, let installer else { return nil }
-        return NewInstallation(name: name.trimmingCharacters(in: .whitespacesAndNewlines), installer: installer, engine: engine?.id)
+        return NewInstallation(name: name.trimmingCharacters(in: .whitespacesAndNewlines), installer: installer, engine: engine?.id, isSandboxed: isSandboxed)
     }
 
     public var result: NewGame? {
@@ -99,6 +101,7 @@ public final class NewGameModel: Identifiable {
         new.desktop = desktop
         new.engine = engine?.id
         new.bottle = bottle
+        new.isSandboxed = isSandboxed
         return new
     }
 

@@ -59,6 +59,24 @@ struct InstallationTests {
         #expect(FileManager.default.fileExists(atPath: setup.path))
     }
 
+    @Test func withoutTheSandbox() async throws {
+        let setup = try installer("home/Downloads/steam_setup.exe")
+        let running = try await runner.install(NewInstallation(name: "Launcher", installer: setup, isSandboxed: false))
+        let bottle = try store.bottle(running.bottle), process = running.plan.process
+        #expect(!running.plan.isSandboxed && !bottle.settings.sandbox)
+        // It can read Downloads anyway, so it isn't copied.
+        #expect(process.arguments == [setup.path] && process.executable.lastPathComponent != "sandboxed-wine")
+        #expect(!FileManager.default.fileExists(atPath: bottle.paths.driveC.appending(path: ProgramRunner.installerFolder).path))
+        // Wine links Documents and so on to folders in here.
+        #expect(process.environment["HOME"] == bottle.paths.home.path)
+        try await runner.stop(bottle.id)
+
+        try put("Program Files/Launcher/launcher.exe", in: bottle.id)
+        let ref = try await store.finishInstallation(bottle.id, with: try #require(try await store.installedPrograms(in: bottle.id).first))
+        #expect(try await !runner.launch(game: ref.game, in: bottle.id).plan.isSandboxed)
+        try await runner.stop(bottle.id)
+    }
+
     @Test func aPackage() async throws {
         let package = try test.directory.file("disc/Orbit.msi", Data("not a program".utf8))
         // Fake Wine doesn't bring this one.

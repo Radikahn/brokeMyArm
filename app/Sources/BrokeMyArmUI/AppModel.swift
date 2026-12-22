@@ -463,8 +463,11 @@ public final class AppModel {
         }
     }
 
-    public func repeatInstaller(_ id: Bottle.ID) async {
+    /// Runs a bottle's installer once more. Turning the sandbox off lasts, for
+    /// everything in the bottle, so ask the person first.
+    public func repeatInstaller(_ id: Bottle.ID, withoutSandbox: Bool = false) async {
         do {
+            if withoutSandbox { _ = try await workspace.bottles.setSandboxed(id, false) }
             followInstaller(try await workspace.runner.launchInstaller(in: id))
         } catch {
             show(error, title: "The installer couldn't be started")

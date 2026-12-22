@@ -13,7 +13,8 @@ open app/build/BrokeMyArm.app
 ## What it does
 
 - **Add a game** that is already installed: press + or ⌘O, or drop its folder or `.exe` on the window or the Dock icon. The app finds the program to play, copies the folder into a new bottle and leaves the original alone. On the same disk the copy is a clone, which takes no space.
-- **Run an installer** (`.exe` or `.msi`), chosen or dropped in the same way. It runs in a new sandboxed bottle, in its own windows. When it's done, the app offers the most likely of the programs that it installed. It has no internet, so installers that download the game don't work.
+- **Run an installer** (`.exe` or `.msi`), chosen or dropped in the same way. It runs in a new bottle, in its own windows. When it's done, the app offers the most likely of the programs that it installed.
+- **Choose whether a new bottle uses the sandbox,** when you add a game or run an installer. It's on unless you turn it off. In the sandbox a program has no internet, so launchers such as Steam and installers that download something need it off. They can then also read, change and delete every file you can. If an installer leaves nothing behind in the sandbox, the app offers to run it again without.
 - **Play and stop.** Stop force quits everything in the bottle. Quitting the app doesn't end a game, and the next start of the app shows what still runs.
 - **Settings per game**: graphics method, window size, program, arguments, engine, sandbox, DLL overrides and environment variables. They apply from the next start.
 - **In-game settings** that matter on a Mac, such as reverberation in Most Wanted, for games with a [recipe](../core/README.md#recipes).

@@ -91,12 +91,21 @@ func drawAll() async throws {
     await installing.model.newGame?.finishScanning()
     if let sheet = installing.model.newGame, let new = sheet.installation {
         try await draw("8-installer", size: nil, NewGameSheet(sheet: sheet, model: installing.model))
+        sheet.isSandboxed = false
+        try await draw("8-installer-no-sandbox", size: nil, NewGameSheet(sheet: sheet, model: installing.model))
         installing.model.install(new, icon: nil)
         while installing.model.installations.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
         try await draw("8-installer-running", size: window, MainView(model: installing.model))
         try await installing.endInstaller()
         try await draw("8-installer-done", size: window, MainView(model: installing.model))
     }
+
+    let failing = try Samples()
+    await failing.model.reloadEngines()
+    failing.model.install(NewInstallation(name: "Marble Keep", installer: try failing.installer()), icon: nil)
+    while failing.model.installations.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+    try await failing.endInstaller(leavesGame: false)
+    try await draw("8-installer-nothing", size: window, MainView(model: failing.model))
 
     let samples = try Samples()
     let games = try await samples.addAll()

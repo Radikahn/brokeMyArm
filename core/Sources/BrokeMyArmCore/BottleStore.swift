@@ -96,12 +96,17 @@ public struct BottleStore: Sendable {
 
     /// Creates a bottle and sets up Windows in it. Takes 10 seconds or more.
     /// Cancelling the task stops the work and removes what was created.
+    ///
+    /// Without the sandbox, programs can reach the person's files and the internet,
+    /// so let them decide.
     @concurrent
-    public func create(name: String, engine engineID: String? = nil, method: MethodChoice = .automatic,
+    public func create(name: String, engine engineID: String? = nil, method: MethodChoice = .automatic, isSandboxed: Bool = true,
                        progress: @Sendable (BottleProgress) -> Void = { _ in }) async throws -> Bottle {
         try BottleSettings.validateName(name)
         let engine = try engines.engine(engineID)
-        return try await create(BottleSettings(name: name, engine: engine.id, graphicsMethod: method), engine: engine, progress: progress)
+        var settings = BottleSettings(name: name, engine: engine.id, graphicsMethod: method)
+        settings.sandbox = isSandboxed
+        return try await create(settings, engine: engine, progress: progress)
     }
 
     /// - Parameter fill: Adds more to the bottle before anyone can see it.

@@ -34,6 +34,7 @@ cleanup() {
   for one in "$disk" "$gone"; do [ ! -d "$one" ] || hdiutil detach "$one" -force -quiet || true; done
 }
 trap cleanup EXIT
+export BMA_SANDBOX_TOOL=$root/tools/sandbox/sandboxed-wine
 export BMA_CACHE=$work/cache BMA_RECIPES=$work/recipes BMA_BOTTLES=$work/library
 unset BMA_APP
 

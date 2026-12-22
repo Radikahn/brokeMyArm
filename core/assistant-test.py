@@ -27,7 +27,7 @@ TASKS = {
 }
 # These open windows.
 WINDOWS = {
-    "full-screen": ("Add the game in {files}/Pocket Pinball, call it TEST do not play, make its window 1920x1080 and start it in full screen.", True),
+    "full-screen": ("Add the game in {files}/Pocket Pinball, call it \"TEST do not play\", make its window 1920x1080 and start it in full screen.", True),
     "launcher": ("Install the Moonbase launcher from {files}/MoonbaseSetup.exe, put its games on my other disk in {disk} and start the first one.", True),
     "launcher-play": ("Start the first game in my Moonbase launcher. When it runs, quit the game but leave the launcher open.", True),
 }
@@ -102,7 +102,7 @@ def run(bma, work, disk, model, name, library=None):
             subprocess.run(["cp", "-Rc", work / "library", bottles], check=True)
     folder.mkdir(parents=True, exist_ok=True)
     (disk / name).mkdir(exist_ok=True)
-    variables = {key: os.environ[key] for key in ("BMA_CACHE", "BMA_RECIPES")} | {"BMA_BOTTLES": str(bottles)}
+    variables = {key: os.environ[key] for key in ("BMA_CACHE", "BMA_RECIPES", "BMA_SANDBOX_TOOL")} | {"BMA_BOTTLES": str(bottles)}
     config = folder / "mcp.json"
     config.write_text(json.dumps({"mcpServers": {"brokemyarm": {"command": bma, "args": ["mcp"], "env": variables}}}))
     person = Person(bottles, says_yes)

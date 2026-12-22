@@ -39,6 +39,8 @@ int main(int argc, char **argv)
     HANDLE data = CreateFileA("data\\level.bin", GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
     snprintf(picture, sizeof picture, "orbit: may play, %d-bit, its data is %lu bytes\n", (int)sizeof(void *) * 8, data == INVALID_HANDLE_VALUE ? 0 : GetFileSize(data, NULL));
     say(picture);
+    snprintf(picture, sizeof picture, "orbit: the screen is %dx%d\n", GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+    say(picture);
     /* The window ends the program itself. */
     atexit(end);
     return window_main(argc, argv);

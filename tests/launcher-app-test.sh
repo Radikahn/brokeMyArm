@@ -110,8 +110,8 @@ check "the launcher still runs" wait_games "Moonbase: running" 5
 # A window of its own: Wine then draws the game on a screen of that size.
 limit 30 "$bma" launcher window "$bottle" "Tiny Orbit" 1024x768 || true
 limit 30 "$bma" launcher play "$bottle" "Tiny Orbit" >/dev/null 2>&1 || true
-own_desktop() { for _ in $(seq 100); do pgrep -qf 'desktop=Tiny-Orbit' && return; sleep 0.2; done; return 1; }
-check "with a window of its own, the game gets a desktop" own_desktop
+check "and runs in it" wait_games "Tiny Orbit  *running"
+check "with a window of its own, the game sees a screen of that size" logged "orbit: the screen is 1024x768"
 limit 30 "$bma" launcher quit "$bottle" --game "Tiny Orbit" || true
 check "and that game ends too" wait_games "Tiny Orbit  *ready"
 limit 30 "$bma" launcher quit "$bottle" || true

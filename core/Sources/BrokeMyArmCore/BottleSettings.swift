@@ -121,7 +121,7 @@ public struct BottleSettings: Codable, Hashable, Sendable {
             object = try JSONSerialization.jsonObject(with: data)
         } catch {
             let detail = (error as NSError).userInfo[NSDebugDescriptionErrorKey] as? String
-            throw damaged("it isn't valid JSON" + (detail.map { ". \($0.trimmingCharacters(in: CharacterSet(charactersIn: ". ")))" } ?? ""))
+            throw damaged("it isn't valid JSON" + (detail.map { ". \($0.trimmingCharacters(in: CharacterSet(charactersIn: ". ")).replacing(". around ", with: " around "))" } ?? ""))
         }
         guard let fields = object as? [String: Any] else { throw damaged("it should be a JSON object, in curly braces") }
         guard let version = fields["version"] as? Int, version >= 1 else { throw damaged("\"version\" is missing or isn't a number") }

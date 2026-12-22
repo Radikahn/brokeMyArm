@@ -5,15 +5,15 @@ import BrokeMyArmUI
 
 /// Invented games in a temporary library, run by a stand-in for Wine.
 @MainActor
-struct Samples {
-    let test: TestWorkspace
-    let model: AppModel
+public struct Samples {
+    public let test: TestWorkspace
+    public let model: AppModel
 
-    static let oldEngine = "prebuilt-wine-8.16-3shain-dxmt-0.81"
-    static let newEngine = "local-wine-12.0-rc3-dxmt-0.81"
+    public static let oldEngine = "prebuilt-wine-8.16-3shain-dxmt-0.81"
+    public static let newEngine = "local-wine-12.0-rc3-dxmt-0.81"
 
     /// One setting as it should be, one that isn't, and one with several values.
-    static let recipe = #"""
+    public static let recipe = #"""
         {"version": 1, "programs": ["HarbourRacer.exe", "NightSignal.exe"], "settingsFile": "Documents/Sample/settings.ini", "settings": [
           {"section": "Sound", "key": "Reverb", "label": "Reverberation", "explanation": "Sounds repeat when it's on.", "recommended": "0",
            "values": [{"value": "0", "label": "Off"}, {"value": "1", "label": "On"}]},
@@ -23,13 +23,13 @@ struct Samples {
            "values": [{"value": "0", "label": "Low"}, {"value": "1", "label": "Medium"}, {"value": "2", "label": "High"}]}]}
         """#
 
-    init(hasEngines: Bool = true) throws {
+    public init(hasEngines: Bool = true) throws {
         test = try TestWorkspace(engines: hasEngines ? [Self.oldEngine, Self.newEngine] : [], recipe: Self.recipe)
         model = AppModel(workspace: test.workspace)
     }
 
     /// Makes a game's folder as if someone had installed it, with a few other programs.
-    func folder(_ name: String, program: String, symbol: String, colors: [NSColor], is64: Bool, imports: [String]) throws -> URL {
+    public func folder(_ name: String, program: String, symbol: String, colors: [NSColor], is64: Bool, imports: [String]) throws -> URL {
         let builder = PEBuilder(is64: is64, imports: imports, icon: Self.icon(symbol, colors), productName: name)
         try test.directory.file("Installed/\(name)/\(program)", builder.build() + Data(count: 6_000_000))
         try test.directory.file("Installed/\(name)/Settings.exe", PEBuilder(is64: is64).build())
@@ -38,20 +38,25 @@ struct Samples {
         return test.directory.path("Installed/\(name)")
     }
 
-    func racer() throws -> URL {
+    public func racer() throws -> URL {
         try folder("Harbour Racer", program: "HarbourRacer.exe", symbol: "car.side.fill", colors: [.systemOrange, .systemRed], is64: false, imports: ["d3d11.dll"])
     }
 
     /// An engine that doesn't have the fault with 32-bit games.
-    func addFixedEngine() async throws {
-        try TestWorkspace.addEngine("local-wine-12.1-fixed", manifest: #"{"manifestVersion": 1, "name": "Wine 12.1 with fixes", "windowsArchitectures": ["i386", "x86_64"], "graphicsMethods": ["dxmt", "wine"], "fixes": ["wow64-mode-switch"]}"#, in: test.directory)
+    public func addFixedEngine() async throws {
+        try addEngineFiles()
         await model.reloadEngines()
     }
 
-    func installer() throws -> URL { try test.directory.file("Disc/setup_marble_keep_1.4.exe", PEBuilder().build()) }
+    /// The same, for an app that hasn't noticed it yet.
+    public func addEngineFiles() throws {
+        try TestWorkspace.addEngine("local-wine-12.1-fixed", manifest: #"{"manifestVersion": 1, "name": "Wine 12.1 with fixes", "windowsArchitectures": ["i386", "x86_64"], "graphicsMethods": ["dxmt", "wine"], "fixes": ["wow64-mode-switch"]}"#, in: test.directory)
+    }
+
+    public func installer() throws -> URL { try test.directory.file("Disc/setup_marble_keep_1.4.exe", PEBuilder().build()) }
 
     /// Ends the installer, with a game left behind as a real one would.
-    func endInstaller(leavesGame: Bool = true) async throws {
+    public func endInstaller(leavesGame: Bool = true) async throws {
         if leavesGame { try leaveGame() }
         test.wine.state.withLock { $0.servers.removeAll() }
         test.wine.state.withLock { $0.programs.last }?.end(.exited(0))
@@ -65,7 +70,7 @@ struct Samples {
         try FileManager.default.copyItem(at: game, to: programs.appending(path: "Marble Keep"))
     }
 
-    func addAll() async throws -> [GameRef] {
+    public func addAll() async throws -> [GameRef] {
         let folders = try [
             racer(),
             folder("Night Signal", program: "NightSignal.exe", symbol: "antenna.radiowaves.left.and.right", colors: [.systemIndigo, .black], is64: true, imports: ["d3d11.dll"]),
@@ -86,7 +91,7 @@ struct Samples {
     }
 
     /// Plays a game that crashes with this line in its log.
-    func crash(_ ref: GameRef, _ line: String) async throws {
+    public func crash(_ ref: GameRef, _ line: String) async throws {
         await model.play(ref)
         let (process, log) = test.wine.state.withLock { ($0.programs.last!, $0.specs.last!.log!) }
         let file = try FileHandle(forWritingTo: log)
@@ -98,12 +103,12 @@ struct Samples {
     }
 
     /// A bottle whose settings someone broke.
-    func damage() throws {
+    public func damage() throws {
         let id = Bottle.ID().description
         try test.directory.file("\(test.bottles.directory.lastPathComponent)/\(id)/bottle.json", Data("{".utf8))
     }
 
-    static func icon(_ symbol: String, _ colors: [NSColor]) -> Data {
+    public static func icon(_ symbol: String, _ colors: [NSColor]) -> Data {
         let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 256, pixelsHigh: 256, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
                                    isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         NSGraphicsContext.saveGraphicsState()

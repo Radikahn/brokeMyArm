@@ -1,15 +1,16 @@
 #!/bin/bash
-# Runs a Windows program we don't trust. It gets no network, can't read your
-# files, can't touch your other programs, and can only write inside its own run
-# directory and the folders you name with --write.
+# Runs a Windows program we don't trust. It gets no network unless you allow it,
+# can't read your files, can't touch your other programs, and can only write inside
+# its own run directory and the folders you name with --write.
 #
-#   sandboxed-wine --engine DIR --run-dir DIR [--read DIR]... [--write DIR]... -- PROGRAM [ARGS...]
+#   sandboxed-wine --engine DIR --run-dir DIR [--read DIR]... [--write DIR]... [--internet] -- PROGRAM [ARGS...]
 #
 # --engine   Wine install to use (the directory that contains bin/wine)
 # --run-dir  Holds everything the program may write: Wine prefix, home, temp files
 # --read     Extra directory the program may read, such as an installer. Repeatable.
 # --write    Extra directory the program may read and change, such as one for games.
 #            Give its real path, without links. Repeatable.
+# --internet Lets the program use the network, for launchers and online games
 #
 # A folder that several sandboxed programs may write to is a way for them to reach
 # each other, and whatever else runs the programs in it. Never run a file from such
@@ -20,11 +21,22 @@
 # the sandbox would hand the program files the sandbox is meant to block.
 #
 # What the program can still do: see which other programs are running, with their
-# arguments and environment variables, and use the clipboard. If the app you start
+# arguments and environment variables (not with --internet), and use the clipboard. If the app you start
 # this from may record the screen or control the Mac, the program may do that too.
+#
+# With --internet it can also send away what it learns that way, and what is in its
+# bottle and its folders. macOS has no rule for these, so they stay possible:
+# - It reaches the whole home network, such as a router's or a printer's page.
+# - Other computers in the home network reach a program that waits for connections.
+#   macOS's own firewall, in System Settings, can stop that.
+# - It reaches programs on this Mac that begin to wait for connections after it
+#   started, and those on ports from 49152. The others are closed to it.
+# In return it may use only the few system services that it needs. The list is below.
+# Every program in a prefix has to be started the same way, with or without this: the
+# connections are made by Wine's server, which keeps the rules of the first one.
 set -euo pipefail
 
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 realdir() { (cd "$1" && pwd -P); }
 quote() { printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')"; }
 
@@ -32,13 +44,14 @@ quote() { printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')"; }
 within() { case "$1/" in "${2%/}"/*) return 0 ;; *) return 1 ;; esac; }
 refuse() { echo "$1. Nothing was started." >&2; exit 1; }
 
-engine='' run='' reads=() writes=()
+engine='' run='' internet='' reads=() writes=()
 while [ $# -gt 0 ]; do
   case $1 in
     --engine)  [ $# -ge 2 ] || usage; engine=$2; shift 2 ;;
     --run-dir) [ $# -ge 2 ] || usage; run=$2; shift 2 ;;
     --read)    [ $# -ge 2 ] || usage; reads+=("$2"); shift 2 ;;
     --write)   [ $# -ge 2 ] || usage; writes+=("$2"); shift 2 ;;
+    --internet) internet=1; shift ;;
     --) shift; break ;;
     *) usage ;;
   esac
@@ -88,6 +101,10 @@ profile() {
 (allow default)
 
 (deny network*)
+; Wine waits here for the kernel's news, such as a new network address. When it's
+; refused it asks again at once, which keeps a processor core busy. It's safe: only the
+; kernel sends here (protocol 1 is SYSPROTO_EVENT), and nothing can be sent back.
+(allow network-inbound (require-all (socket-domain AF_SYSTEM) (socket-protocol 1)))
 (deny lsopen)
 (deny appleevent-send)
 (deny process-exec*)
@@ -100,6 +117,12 @@ profile() {
 (deny file-read* (subpath "/Users") (subpath "/Volumes") (subpath "/private/tmp") (subpath "/private/var/folders"))
 (deny file-write*)
 (allow file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/dtracehelper") (literal "/dev/tty"))
+EOF
+  # What every user of this Mac may read, but a program with the internet needn't.
+  # Before the folders that are allowed, because those may be in here.
+  [ -z "$internet" ] || cat <<'EOF'
+(deny file-read* (subpath "/opt") (subpath "/usr/local") (subpath "/private/var/log")
+  (subpath "/Library/Application Support") (subpath "/Library/Preferences") (subpath "/Library/Logs") (subpath "/Library/Keychains"))
 EOF
   echo "(allow process-exec* (subpath $(quote "$engine")))"
   for dir in "$run" "$server_dir" ${writable[@]+"${writable[@]}"}; do echo "(allow file-write* (subpath $(quote "$dir")))"; done
@@ -116,6 +139,108 @@ EOF
       parent=$(dirname "$parent")
     done
   done
+  [ -z "$internet" ] || internet_profile
+}
+
+# What --internet adds. These rules come last, so they win over the ones above.
+internet_profile() {
+  cat <<'EOF'
+; Any address, both ways. A rule can only name "*" or "localhost", and that also
+; means this Mac's own address in the home network, so there is no way to allow
+; incoming connections from this Mac alone, or to leave out the home network.
+; "ip4" and "ip6", because a rule for "ip" wins over a later one that denies a port.
+(allow network-outbound (remote ip4) (remote ip6))
+(allow network-bind network-inbound (local ip))
+; Names of computers are looked up by a system service with a socket.
+(allow network-outbound (literal "/private/var/run/mDNSResponder"))
+
+; What a program finds out it can now send away, so unlike without the internet,
+; it may use only the system services in this list. Not in it, for example: the
+; keychain, Spotlight (names and contents of files), accounts, contacts, downloads in
+; the background, what mounts and ejects disks, and news from other apps (distributed
+; notifications, so a program doesn't notice when the keyboard layout changes).
+; To see what was refused:
+;   log show --last 5m --predicate 'process == "launchd" AND eventMessage CONTAINS "denied lookup"'
+(deny mach-lookup)
+; Which other programs run, and their arguments and variables, which can hold passwords.
+; It takes both rules.
+(deny process-info*)
+(allow process-info* (target same-sandbox))
+(deny sysctl-read (sysctl-name-prefix "kern.procargs2"))
+; The service for sound records too, so voice chat doesn't work.
+(deny device-microphone device-camera)
+(allow mach-lookup
+  ; Certificates: what the Mac trusts. Wine's list of root certificates comes from it.
+  (global-name "com.apple.trustd")
+  (global-name "com.apple.trustd.agent")
+  ; Network addresses, DNS servers and proxies.
+  (global-name "com.apple.SystemConfiguration.configd")
+  (global-name "com.apple.SystemConfiguration.DNSConfiguration")
+  ; The user's name and groups, and small notices such as a new time zone.
+  (global-name "com.apple.system.opendirectoryd.libinfo")
+  (global-name "com.apple.system.opendirectoryd.membership")
+  (global-name "com.apple.system.notification_center")
+  ; Windows, their menu bar and Dock icon, full screen, and being an app at all.
+  ; Opening other apps, files and links stays closed: that is lsopen above.
+  (global-name "com.apple.windowserver.active")
+  (global-name "com.apple.windowmanager.server")
+  (global-name "com.apple.CARenderServer")
+  (global-name "com.apple.CoreServices.coreservicesd")
+  (global-name "com.apple.coreservices.launchservicesd")
+  (global-name "com.apple.dock.server")
+  (global-name "com.apple.dock.fullscreen")
+  (global-name "com.apple.MenuBarAgent.systemservices")
+  ; Text: fonts, keyboard layouts, and copy and paste.
+  (global-name "com.apple.fonts")
+  (global-name "com.apple.FontObjectsServer")
+  (global-name "com.apple.tsm.uiserver")
+  (global-name "com.apple.pasteboard.1")
+  ; Compiling shaders.
+  (global-name "com.apple.cvmsServ")
+  (xpc-service-name "com.apple.MTLCompilerService")
+  ; Playing sound.
+  (global-name "com.apple.audio.audiohald")
+  (global-name "com.apple.audio.coreaudiod")
+  (global-name "com.apple.audio.AudioComponentRegistrar")
+  ; Game controllers.
+  (global-name "com.apple.GameController.gamecontrollerd.app"))
+EOF
+  # Wine's programs find their server by its folder's name. Only this prefix's.
+  echo "(allow mach-lookup (global-name $(quote "${server_dir#/private}")))"
+  # What listens on this Mac now, such as file sharing or a developer's database.
+  # Higher ports are left out, because the bottle's programs get theirs from there.
+  # An IPv4 address written as one of IPv6 (::ffff:0.0.0.0) doesn't count as
+  # "localhost", so close the port for all of IPv6. Not for the web's two ports: if
+  # this Mac has a web server, a program can reach it that way.
+  netstat -anp tcp | awk '$6 == "LISTEN" { sub(/.*[.]/, "", $4); if ($4 < 49152) print $4 }' | sort -un |
+    while read -r port; do
+      echo "(deny network-outbound (remote ip4 \"localhost:$port\"))"
+      case $port in 80|443) host=localhost ;; *) host='*' ;; esac
+      echo "(deny network-outbound (remote ip6 \"$host:$port\"))"
+    done
+}
+
+# Wine asks the keychain's service for the root certificates that macOS trusts. That
+# service stays closed, so put the same ones in the prefix. Certificates that someone
+# added to this Mac are left out. "HostImportedCertificates" lists what Wine got from
+# the keychain, and it would delete those now. 32-bit programs have a list of their
+# own. Older Wines, such as 8.16, have no list and delete all that aren't in the
+# keychain, so there this can't work.
+roots=/System/Library/Keychains/SystemRootCertificates.keychain
+trusted=/System/Library/Keychains/SystemTrustSettings.plist
+root_certificates() {
+  security find-certificate -a -p "$roots" |
+    trusted=$(plutil -convert xml1 -o - "$trusted") perl -MMIME::Base64 -MDigest::SHA=sha1_hex -0777 -ne '
+      print "REGEDIT4\n\n";
+      print "[-$_]\n\n[$_]\n\n" for map "HKEY_LOCAL_MACHINE\\Software\\${_}Wine\\HostImportedCertificates", "", "Wow6432Node\\";
+      while (/-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----/gs) {
+        my $certificate = decode_base64($1);
+        my $name = uc sha1_hex($certificate);
+        next unless $ENV{trusted} =~ /<key>$name</;
+        printf "[HKEY_LOCAL_MACHINE\\Software\\Microsoft\\SystemCertificates\\Root\\Certificates\\%s]\n\"Blob\"=hex:%s\n\n", $name,
+          join ",", unpack "(H2)*", pack("VVV", 32, 1, length $certificate) . $certificate;
+      }'
+  printf '[HKEY_LOCAL_MACHINE\\Software\\BrokeMyArm]\n"RootCertificates"="%s"\n' "$1"
 }
 
 # Start from an empty environment so tokens in ours never reach the program.
@@ -128,7 +253,19 @@ done < <(compgen -e)
 
 # The profile isn't put in a file, because a program that is already running in the
 # same directory could change it there.
-exec env -i ${keep[@]+"${keep[@]}"} \
-  PATH=/usr/bin:/bin USER="$(id -un)" HOME="$run/home" TMPDIR="$run/tmp" \
-  WINEPREFIX="$run/prefix" DXMT_SHADER_CACHE_PATH="$run/tmp" \
-  /usr/bin/sandbox-exec -p "$(profile)" "$engine/bin/wine" "$@"
+start=(env -i ${keep[@]+"${keep[@]}"}
+  PATH=/usr/bin:/bin USER="$(id -un)" HOME="$run/home" TMPDIR="$run/tmp"
+  WINEPREFIX="$run/prefix" DXMT_SHADER_CACHE_PATH="$run/tmp"
+  /usr/bin/sandbox-exec -p "$(profile)" "$engine/bin/wine")
+
+if [ -n "$internet" ]; then
+  mark=$(cat "$roots" "$trusted" | shasum | cut -d' ' -f1)
+  registry=$run/prefix/system.reg
+  if ! LC_ALL=C grep -aq H.o.s.t.I.m.p.o.r.t.e.d "$engine/lib/wine/x86_64-windows/crypt32.dll" 2>/dev/null; then
+    echo "This engine's Wine is too old to check certificates in the sandbox, so secure connections will fail." >&2
+  elif [ ! -f "$registry" ] || ! grep -qF "\"RootCertificates\"=\"$mark\"" "$registry"; then
+    root_certificates "$mark" | "${start[@]}" regedit /S - > /dev/null ||
+      echo "The Mac's root certificates couldn't be added, so secure connections may fail." >&2
+  fi
+fi
+exec "${start[@]}" "$@"

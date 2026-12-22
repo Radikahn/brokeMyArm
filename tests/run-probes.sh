@@ -117,4 +117,8 @@ report sandbox "$status" "$out"
 status=0
 out=$("$root/tests/sandbox-breakout-test.sh" 2>&1) || status=$?
 report sandbox-breakout "$status" "$out"
+
+status=0
+out=$("$root/tests/sandbox-breakout-test.sh" --internet 2>&1) || status=$?
+report sandbox-breakout-internet "$status" "$out"
 exit $failed

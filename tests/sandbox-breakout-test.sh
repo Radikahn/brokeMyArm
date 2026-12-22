@@ -1,0 +1,82 @@
+#!/bin/bash
+# Proves that a program can't get out of tools/sandbox/sandboxed-wine by making
+# macOS calls itself, past Wine. tests/sandbox-test.sh covers the ways through Wine.
+#
+#   tests/sandbox-breakout-test.sh
+#
+# Puts a small Mac program where the sandbox expects Wine and runs it twice.
+# Outside the sandbox everything it tries must work, which shows that the program
+# is right. Inside, nothing may work except what Wine itself needs.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+sandbox=$root/tools/sandbox/sandboxed-wine
+cache=${BMA_CACHE:-$HOME/Library/Caches/brokemyarm}
+mkdir -p "$cache"
+work=$(cd "$(mktemp -d "$cache/breakout-test.XXXXXX")" && pwd -P)
+servers=/private/tmp/.wine-$(id -u)
+other_server=$servers/server-0-$$
+domain=brokemyarm.breakout-test.$$
+temp=$(mktemp -t breakout-test) shared_temp=$(mktemp /private/tmp/breakout-test.XXXXXX)
+running=()
+cleanup() {
+  for pid in ${running[@]+"${running[@]}"}; do
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  done
+  defaults delete "$domain" 2>/dev/null || true
+  rm -rf "$work" "$other_server" "$temp" "$shared_temp" "$HOME/Library/Preferences/$domain.plist"
+  [ -z "${own_server:-}" ] || rm -rf "$own_server"
+}
+trap cleanup EXIT
+
+mkdir -p "$work/engine/bin" "$work/outside/tmp"
+cc -O2 -Wall -Werror -o "$work/engine/bin/wine" "$root/tests/probes/probe_breakout.c" -framework CoreFoundation
+
+# Something to reach: a server of another prefix, a process, an app's settings and
+# files in the three places where programs leave them.
+(umask 077 && mkdir -p "$other_server")
+python3 -I -c '
+import socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.bind(sys.argv[1])
+s.listen()
+while True: s.accept()[0].close()' "$other_server/socket" &
+running+=($!)
+for _ in $(seq 50); do [ -S "$other_server/socket" ] && break; sleep 0.1; done
+sleep 600 &
+running+=($!)
+outsider=$!
+defaults write "$domain" secret yes
+for file in "$work/file" "$temp" "$shared_temp"; do echo secret > "$file"; done
+
+mkdir -p "$work/run/prefix"
+own_server=$servers/server-$(printf '%x-%x' $(stat -f '%d %i' "$work/run/prefix"))
+(umask 077 && mkdir -p "$own_server")
+args=("$other_server/socket" "$outsider" "$domain" "$own_server" "$work/file" "$temp" "$shared_temp")
+
+fail=0
+check() { # NAME WANTED ACTUAL
+  if [ "$2" = "$3" ]; then echo "ok    $1: $3"; else echo "FAIL  $1: got \"$3\", wanted \"$2\""; fail=1; fi
+}
+
+check "outside" "server=1 signal=1 settings_read=1 settings_write=1 files=3 own=1" \
+  "$(TMPDIR=$work/outside/tmp "$work/engine/bin/wine" "${args[@]}")"
+defaults delete "$domain" planted
+check "inside" "server=0 signal=0 settings_read=0 settings_write=0 files=0 own=1" \
+  "$("$sandbox" --engine "$work/engine" --run-dir "$work/run" -- "${args[@]}" 2>&1)"
+check "settings are unchanged" "" "$(defaults read "$domain" planted 2>/dev/null)"
+
+# Links that an earlier program could have left behind.
+echo untouched > "$work/victim"
+ln -sf "$work/victim" "$work/run/sandbox.sb"
+"$sandbox" --engine "$work/engine" --run-dir "$work/run" -- "${args[@]}" > /dev/null 2>&1 || true
+check "a planted link isn't written through" "untouched" "$(cat "$work/victim")"
+mkdir -p "$work/linked" "$work/elsewhere"
+ln -s "$work/elsewhere" "$work/linked/prefix"
+status=0
+"$sandbox" --engine "$work/engine" --run-dir "$work/linked" -- "${args[@]}" > "$work/linked.out" 2>&1 || status=$?
+check "a link instead of the prefix is refused" "1 $work/linked/prefix is a link, not a folder. Nothing was started." "$status $(cat "$work/linked.out")"
+
+[ $fail -eq 0 ] && echo "PASS"
+exit $fail

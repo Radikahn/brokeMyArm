@@ -28,7 +28,7 @@ People can pick a method for each game. The app chooses a default and offers onl
 | Method | 32-bit | 64-bit | DirectX | Status |
 |---|---|---|---|---|
 | DXMT | Yes | Yes | 10–11 | Proven off screen. Needs a patched Wine to draw in a window. Default for DirectX 10 and 11 |
-| Wine built-in, OpenGL | Yes | Yes | 1–9 | Proven for DirectX 8. Default for DirectX 9 and older |
+| Wine built-in, OpenGL | Yes | Yes | 1–9 | Draws DirectX 8 correctly, but 32-bit programs can crash at random. Default for DirectX 9 and older |
 | DXVK with MoltenVK | Yes | Yes | 8–11 | Not tested |
 | Apple D3DMetal | No | Yes | 10–12 | Not tested. People import their own copy from Apple's Game Porting Toolkit |
 
@@ -70,6 +70,7 @@ Stages 1 to 3 can run side by side.
 
 ## Known risks
 
+- **32-bit crashes.** 32-bit programs can crash at random on the engines we have, and both current test games are 32-bit. See [feasibility.md](feasibility.md). A fix comes before anything in stage 5.
 - **Speed.** One public report has Most Wanted at a locked 60 FPS in CrossOver on an M4, with DXMT 20–30% slower than the other renderer tried. That setup also used msync, which upstream Wine doesn't have.
 - **Sound.** The same report says the game repeats sounds unless "Reverberation" is turned off in its audio settings.
 - **Rosetta.** The Rosetta engine may stop working on macOS 28.

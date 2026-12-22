@@ -360,6 +360,22 @@ def request_case(launcher=()):
     return run
 
 
+def desktop_start(suite):
+    """A launcher that waits for its child must still answer it, or the child is late."""
+    out = Path(tempfile.mkdtemp(prefix="desktop-", dir=suite.work))
+    command = suite.command(out, "d3d9-32", ["--seconds", "2"], [])
+    at = command.index("--") + 1
+    command[at:] = ["explorer", "/desktop=TEST-do-not-play,640x480", "Z:" + command[at].replace("/", "\\"), *command[at + 1:]]
+    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, timeout=400)
+    suite.finish("d3d9-32", out, result.returncode, result.stdout, 0)
+    # Other events can hold text from the program, which needn't be valid UTF-8.
+    started = []
+    for line in (out / "events.log").read_bytes().split(b"\n"):
+        if line.startswith(b'{"event":"process"') and b"d3d9-32.exe" in line:
+            started.append(json.loads(line.decode("utf-8", "replace"))["at_ms"])
+    check(started and started[0] < 8000, f"the program started late: {started}")
+
+
 def window_only(suite):
     report = suite.run("gdi-32", ["--seconds", "4"], ["--shot-at", "2"])
     picture, _ = picture_of(report, "t2000ms", source="window")
@@ -444,6 +460,7 @@ CASES = [
     ("picture on request", request_case()),
     ("picture on request, started by explorer",
      request_case(["explorer", "/desktop=TEST-do-not-play,640x480"])),
+    ("a program in a Wine desktop starts at once", desktop_start),
     ("window picture and dialog text", window_only),
     ("child process, 32 to 64-bit", child_case(32, 64)),
     ("child process, 64 to 32-bit", child_case(64, 32)),

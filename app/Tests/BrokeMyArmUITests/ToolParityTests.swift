@@ -48,6 +48,7 @@ struct ToolParityTests {
     /// What views and models call in `core/` themselves, without `AppModel`.
     static let core: [String: Reach] = [
         "files": .tool("remove_game"), "folderNotes": .tool("add_folder"), "removeGame": .tool("remove_game"),
+        "bottle": .tool("get_bottle"),
         "activity": .tool("list_library"), "addGame": .tool("add_game"), "all": .tool("list_library"), "changeEngine": .tool("change_engine"),
         "create": .tool("create_bottle"), "delete": .tool("delete_bottle"), "duplicate": .tool("duplicate_bottle"), "estimate": .tool("add_game"),
         "finishInstallation": .tool("finish_installation"), "forgetGame": .tool("remove_game"), "gameSettings": .tool("get_game"),

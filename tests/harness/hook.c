@@ -187,15 +187,22 @@ static HANDLE attached_event(DWORD pid)
 
 /* Lets the child run, and returns once it has loaded the DLL (or died). On
  * Wine 8.16, a 32-bit child crashes while starting if its 64-bit parent exits
- * before then. */
+ * before then.
+ *
+ * Messages sent to us are answered meanwhile: on Wine 11.23 a child in a Wine
+ * desktop sends one to explorer, its parent, before it can go on. */
 static void resume_and_wait(const PROCESS_INFORMATION *pi)
 {
     HANDLE wait[2] = {attached_event(pi->dwProcessId), pi->hProcess};
     ResumeThread(pi->hThread);
-    if (wait[0]) {
-        WaitForMultipleObjects(2, wait, FALSE, 10000);
-        CloseHandle(wait[0]);
+    if (!wait[0]) return;
+    ULONGLONG end = GetTickCount64() + 10000, now;
+    while ((now = GetTickCount64()) < end &&
+           MsgWaitForMultipleObjects(2, wait, FALSE, (DWORD)(end - now), QS_SENDMESSAGE) == WAIT_OBJECT_0 + 2) {
+        MSG msg;
+        PeekMessageW(&msg, NULL, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
     }
+    CloseHandle(wait[0]);
 }
 
 /* kernel32's version may call kernelbase's, so only the outer call injects. */

@@ -59,6 +59,7 @@ New bottles use the latest engine built from source, if there is one (`built` in
 $bma engine list                      # installed, with size and the bottles that use each, and what can be installed
 $bma engine install                   # the recommended ready-made one; or a name from the list
 $bma engine remove prebuilt-wine-11.23-dxmt-0.81   # refused while a bottle uses it
+$bma bottle engine "My game" prebuilt-wine-8.16-3shain-dxmt-0.81   # changes a bottle's engine; games, settings and saved games stay
 ```
 
 `install` runs [`tools/fetch-prebuilt-engine.sh`](../tools/fetch-prebuilt-engine.sh), the only place that knows where engines come from. It leaves nothing half done, also when it's cancelled or the program that runs it ends. Assistants have `list_engines`, `install_engine` and `remove_engine`, and the last two ask the person first.

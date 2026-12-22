@@ -213,7 +213,8 @@ def run_most_wanted(side, scene_name, cold, out):
              "width": int(width), "height": int(height), "refreshRate": found["refreshRate"],
              "processorShares": found["shares"], "isQuiet": "disturbed" not in found}
     answer = report_of(out / "output.log", facts)
-    return {"report": answer.get("report"), "missingFrames": answer["missingFrames"], "otherCores": round(found["other"], 2),
+    events = [json.loads(line) for line in (out / "events.log").read_text(errors="replace").splitlines() if '"first_present"' in line]
+    return {"firstPictureMS": events[0].get("at_ms") if events else None, "report": answer.get("report"), "missingFrames": answer["missingFrames"], "otherCores": round(found["other"], 2),
             "disturbed": found.get("disturbed"), "problem": "; ".join(problems) or None,
             "pictures": [picture["path"] for picture in details["pictures"]]}
 
@@ -314,6 +315,7 @@ NUMBERS = [
     ("frames over 50 ms", lambda r: r["report"]["over50MS"], 0, False),
     ("graphics chip, ms", lambda r: r["report"]["gpuMS"], 2, False),
     ("the game, cores", lambda r: r["report"]["processorShares"].get(r["report"]["program"], 0), 2, False),
+    ("start to picture, ms", lambda r: r["firstPictureMS"] or 0, 0, False),
     ("wineserver, cores", lambda r: r["report"]["processorShares"].get("wineserver", 0), 2, False),
 ]
 

@@ -8,7 +8,7 @@ Tested on 2026-12-21 on a Mac mini (Apple M6, 32 GB) running macOS 27.3. Unless 
 |---|---|---|
 | 32-bit DirectX 11 | DXMT | Pass, feature level 11_1 |
 | 64-bit DirectX 11 | DXMT | Pass, feature level 11_1 |
-| 32-bit DirectX 8 | Wine built-in, OpenGL | Pass |
+| 32-bit DirectX 8 | Wine built-in, OpenGL | Draws correctly, but crashes at random (see below) |
 | 32-bit DirectX 8 | Wine built-in, Vulkan | Fails: exits with code 3 before drawing |
 | 32-bit DirectX 11 | Wine built-in, OpenGL | Fails: `D3D11CreateDevice` returns 0x80004005 |
 | 32-bit DirectX 11 | Wine built-in, Vulkan | Fails: `D3D11CreateDevice` returns 0x80004005 |
@@ -16,7 +16,7 @@ Tested on 2026-12-21 on a Mac mini (Apple M6, 32 GB) running macOS 27.3. Unless 
 
 DXMT also reports support for the BC1, BC3, BC5 and BC7 texture formats, D24S8 depth and R11G11B10 render targets, in both 32-bit and 64-bit programs.
 
-The passing tests give the same result inside `tools/sandbox/sandboxed-wine`. The sandbox blocks reading, listing and writing the user's files, and connecting to the network.
+The passing tests give the same result inside `tools/sandbox/sandboxed-wine`. The sandbox blocks reading, listing and writing the user's files, and connecting to the network. It also holds against a program that makes macOS calls itself, past Wine: that can't reach the server of another Wine prefix, other programs, or their settings and temporary files (`tests/sandbox-breakout-test.sh`). It can still see which programs are running, with their arguments and environment variables.
 
 ## Drawing in a window
 
@@ -30,6 +30,14 @@ The passing tests give the same result inside `tools/sandbox/sandboxed-wine`. Th
 The Wine 8.16 engine is only a stopgap for DirectX 10 and 11: **32-bit DirectX 8 and 9 programs crash at startup on it.** 64-bit DirectX 9 runs.
 
 To check whether an engine supports it, look for the text `macdrv_functions` in `lib/wine/x86_64-unix/winemac.so`.
+
+## 32-bit programs can crash at random
+
+On the Wine 11.23 engine, the 32-bit DirectX 8 test crashed in 9 of 25 runs while the Mac was busy with other work. The Most Wanted installer crashes every time. The DirectX 11 tests passed 25 of 25 in both 32-bit and 64-bit.
+
+Wine switches a 32-bit program into 64-bit mode for each system call, in `wow64cpu.dll`. In these crashes the processor runs the 64-bit code while still in 32-bit mode, so it reads a bad address: 0x2EC5 at `wow64cpu.dll`+0x1135, or 0x2DC1 at +0x1239. All six logged installer crashes show this, and so do 5 of the 9 DirectX 8 crashes. The other four may have a different cause.
+
+We don't know yet why the switch fails, or whether the fault is in Wine or in Rosetta.
 
 ## What this does not show
 

@@ -31,8 +31,14 @@ done
 cache=${BMA_CACHE:-$HOME/Library/Caches/brokemyarm}
 cc=$cache/toolchains/llvm-mingw-20261215-ucrt-macos-universal/bin
 work=$(cd "$(mktemp -d "$cache/sync-test.XXXXXX")" && pwd -P)
-name=$(basename "$work")
 prefixes=("$work/prefix" "$work/one/prefix" "$work/two/prefix")
+# Every Windows program of this test, also Wine's own, such as services.exe. Their names
+# don't say which prefix they are from, but the files they have open do.
+programs() {
+  local pids
+  pids=$(pgrep -f '[.]exe' | paste -sd, - || true)
+  [ -z "$pids" ] || lsof -a -p "$pids" -Fpn 2> /dev/null | awk -v work="$work/" '/^p/ { pid = substr($0, 2) } /^n/ && index($0, work) && !seen[pid]++ { print pid }' || true
+}
 stop() {
   local prefix
   for prefix in "${prefixes[@]}"; do
@@ -40,7 +46,7 @@ stop() {
     WINEPREFIX=$prefix "$engine/bin/wineserver" -k 2> /dev/null || true
     WINEPREFIX=$prefix "$engine/bin/wineserver" -w 2> /dev/null || true
   done
-  pkill -KILL -f "$name.*[.]exe" || true
+  programs | xargs kill -KILL 2> /dev/null || true
 }
 trap 'stop; rm -rf "$work"' EXIT
 mkdir -p "$work/home" "$work/bin"
@@ -56,7 +62,7 @@ report() { echo "$1  $2"; [ "$1" = ok ] || failed=1; }
 limited() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 show() { tr -d '\r' < "$1" | sed "s/^/$2  /"; }
 server_dir() { printf '/private/tmp/.wine-%d/server-%x-%x' "$(id -u)" $(stat -f '%d %i' "$WINEPREFIX"); }
-programs() { pgrep -f "$name.*[.]exe" | wc -l | tr -d ' '; }
+count() { programs | wc -l | tr -d ' '; }
 
 for mode in "${modes[@]}"; do
   if [ "$mode" = on ]; then unset WINEMSYNC; else export WINEMSYNC=0; fi
@@ -67,7 +73,7 @@ for mode in "${modes[@]}"; do
   "$engine/bin/wineserver" -p60 2> "$work/server"
   if [ -s "$work/server" ]; then report FAIL "the server said: $(cat "$work/server")"; fi
   service=$(server_dir); service=wine-${service##*/server-}-msync
-  if launchctl print "gui/$(id -u)" 2> /dev/null | grep -q "$service"; then now=on; else now=off; fi
+  case $(launchctl print "gui/$(id -u)" 2> /dev/null) in *"$service"*) now=on ;; *) now=off ;; esac
   if [ $now = "$mode" ]; then report ok "fast sync is $mode"; else report FAIL "fast sync is $now, not $mode"; fi
 
   for bits in 32 64; do
@@ -86,11 +92,11 @@ for mode in "${modes[@]}"; do
     for bits in 32 64; do "$engine/bin/wine" "$work/bin/sync-$bits.exe" soak 60 > "$work/soak-$bits" 2> /dev/null & done
     for _ in $(seq 100); do [ "$(cat "$work"/soak-?? | grep -c RUNNING)" = 2 ] && break; sleep 0.2; done
     sleep 2
-    before=$(programs)
+    before=$(count)
     if [ $signal = -k ]; then "$engine/bin/wineserver" -k; else kill -KILL $(lsof -t "$(server_dir)/lock"); fi
-    for _ in $(seq 50); do [ "$(programs)" = 0 ] && break; sleep 0.1; done
-    if [ "$before" -ge 4 ] && [ "$(programs)" = 0 ]; then report ok "$mode: $before programs end when the server is stopped with $signal"
-    else report FAIL "$mode: $(programs) of $before programs are left after the server was stopped with $signal"; fi
+    for _ in $(seq 50); do [ "$(count)" = 0 ] && break; sleep 0.1; done
+    if [ "$before" -ge 4 ] && [ "$(count)" = 0 ]; then report ok "$mode: $before programs end when the server is stopped with $signal"
+    else report FAIL "$mode: $(count) of $before programs are left after the server was stopped with $signal"; fi
     stop
     wait
   done

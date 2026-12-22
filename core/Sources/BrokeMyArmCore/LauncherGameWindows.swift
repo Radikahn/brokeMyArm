@@ -44,12 +44,19 @@ extension ProgramRunner {
         defer { lock.release() }
         let bottle = try store.bottle(id)
         let launchers = Set((recipe.programs.map { String($0.split(separator: "\\").last ?? "") } + recipe.browserArguments.keys).map { $0.lowercased() })
-        var programs: [String: (game: LauncherGame, window: GameWindow)] = [:]
+        // Wine tells programs apart by file name only. A name that games with
+        // different wishes share, such as a crash reporter's, is left alone.
+        var owners: [String: [(program: String, game: LauncherGame)]] = [:]
         for game in library.games {
-            guard let window = windows[game.id], let folder = bottle.macURL(windowsPath: game.folder) else { continue }
+            guard let folder = bottle.macURL(windowsPath: game.folder) else { continue }
             for program in Self.programs(in: folder) where !launchers.contains(program.lowercased()) {
-                programs[program] = (game, window)
+                owners[program.lowercased(), default: []].append((program, game))
             }
+        }
+        var programs: [String: (game: LauncherGame, window: GameWindow)] = [:]
+        for named in owners.values {
+            guard let first = named.first, let window = windows[first.game.id], named.allSatisfy({ windows[$0.game.id] == window }) else { continue }
+            programs[first.program] = (first.game, window)
         }
 
         let removed = Set(settings.windowPrograms ?? []).subtracting(programs.keys)

@@ -352,6 +352,18 @@ static void setup_options(void)
 
     if (!get_config_key(hkey, appkey, "PresentedFullScreen", buffer, sizeof(buffer)))
         presented_full_screen = IS_OPTION_TRUE(buffer[0]);
+    /* Names the file where a presented window is remembered, for a program that
+       BrokeMyArm didn't start itself. */
+    if (!get_config_key(hkey, appkey, "PresentedName", buffer, sizeof(buffer)))
+    {
+        char name[ARRAY_SIZE(buffer)];
+        unsigned int i;
+
+        for (i = 0; i < ARRAY_SIZE(buffer) - 1 && buffer[i] && buffer[i] < 128; i++) name[i] = buffer[i];
+        name[i] = 0;
+        setenv("WINE_PRESENTED_NAME", name, 1);
+    }
+
     /* BrokeMyArm decides this for each game it starts, as one prefix can hold several. */
     {
         const char *wanted = getenv("WINE_PRESENTED_FULLSCREEN");

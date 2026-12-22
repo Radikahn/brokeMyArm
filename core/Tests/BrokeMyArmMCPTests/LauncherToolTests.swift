@@ -60,6 +60,30 @@ struct LauncherToolTests {
         await #expect(try test.error("play_game", ["game": "Nothing"]).contains("Nothing"))
     }
 
+    @Test func aGameCanHaveAWindowOfItsOwn() async throws {
+        let test = try await server()
+        let id = try await install(test)
+        let common = test.store.paths(id).driveC.appending(path: "Program Files/Moonbase/steamapps/common")
+        // Both games have a game.exe, and one has a program of its own too.
+        try PEBuilder().build().write(to: common.appending(path: "Lunar Drift/lunar.exe"))
+        runs(test, id, [TestLauncher.process(1)])
+        func files() -> [String] { test.test.wine.state.withLock { $0.registryFiles.filter { $0.contains("Desktops") || $0.contains(#""Desktop"=-"#) } } }
+
+        let answer = try await test.call("set_launcher_game_window", ["game": "Lunar Drift", "window": "1024x768", "full_screen": true])
+        #expect(answer["window"] == "1024x768" && answer["full_screen"] == true)
+        let written = try #require(files().last)
+        #expect(written.contains(#"AppDefaults\lunar.exe\Explorer]"#) && written.contains(#""Desktop"="Lunar-Drift""#))
+        #expect(written.contains(#""PresentedFullScreen"="y""#) && written.contains(#""Lunar-Drift"="1024x768""#))
+        // The other game didn't ask, so the name they share is left alone, as is the launcher.
+        #expect(!written.contains("game.exe") && !written.contains("moonbase.exe"))
+        let games = try await test.call("get_bottle", ["bottle": "Moonbase"])["launcher"]?["games"]?.items
+        #expect(games?.compactMap { $0["window"]?.text } == ["1024x768, full screen"])
+
+        _ = try await test.call("set_launcher_game_window", ["game": "Lunar Drift", "window": "launcher"])
+        #expect(try #require(files().last).contains(#""Desktop"=-"#))
+        #expect(try test.store.bottle(named: "Moonbase").settings.launcher?.gameWindows == nil)
+    }
+
     @Test func aBlackWindowCanBeTriedTheOtherWay() async throws {
         let test = try await server()
         _ = try await install(test)

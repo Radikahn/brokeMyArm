@@ -65,6 +65,17 @@ extension AppModel {
         return condition(self)
     }
 
+    /// Gives a launcher's game a window of its own, or takes it away with nil.
+    public func setGameWindow(_ window: GameWindow?, for game: LauncherGame.ID, in id: Bottle.ID) async {
+        await finishSaving()
+        do {
+            try await workspace.runner.setGameWindow(window, for: game, in: id)
+        } catch {
+            show(error, title: "The window couldn't be changed")
+        }
+        await refresh()
+    }
+
     /// Changes how a launcher's built-in browser draws, and opens the launcher that way.
     /// One that runs has to end first, along with everything in its bottle. Ask the
     /// person before that.

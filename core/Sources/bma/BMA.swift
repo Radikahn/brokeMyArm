@@ -12,8 +12,13 @@ struct BMA: AsyncParsableCommand {
 
               bma bottle create "My game"
               bma run "My game" ~/Games/MyGame/setup.exe
+
+            Or add a game that's already installed. It gets a bottle of its own:
+
+              bma game add ~/Games/MyGame
+              bma game play "My game"
             """,
-        subcommands: [Engines.self, Methods.self, Inspect.self, BottleCommand.self, Run.self, Stop.self, Logs.self])
+        subcommands: [Engines.self, Methods.self, Inspect.self, GameCommand.self, BottleCommand.self, Run.self, Stop.self, Logs.self])
 }
 
 let workspace = Workspace.standard()
@@ -219,7 +224,228 @@ struct BottleCommand: AsyncParsableCommand {
     }
 }
 
+// MARK: - Games
+
+struct GameCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "game", abstract: "Add games to the library that the app shows, and play them.",
+        subcommands: [Add.self, Install.self, List.self, Play.self, Settings.self])
+
+    struct Add: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Copy an installed game into a bottle and list it.",
+            discussion: "The original isn't changed. A new bottle runs in the sandbox.")
+        @Argument(help: "The game's folder, or its .exe file.") var path: String
+        @Option(help: "What to call the game. Defaults to the name in its program.") var name: String?
+        @Option(help: ArgumentHelp("The program to play, relative to the folder. Defaults to the most likely one.", valueName: "file.exe")) var program: String?
+        @Option(help: "Add it to this bottle instead of a new one.") var bottle: String?
+        @Option(help: "The engine for a new bottle. Defaults to the best one for the program. See `bma engines`.") var engine: String?
+        @Option(help: "The graphics method.") var method: MethodChoice = .automatic
+        @Option(help: "The window's size, such as 1280x720, or \"game\" to let the game decide.") var window = DesktopSize.standard.description
+        @Argument(parsing: .postTerminator, help: "Arguments for the game, after --.") var arguments: [String] = []
+
+        func validate() throws {
+            if window != "game" && DesktopSize(window)?.isValid != true { throw ValidationError("\"\(window)\" isn't a size such as 1280x720, or \"game\".") }
+            if bottle != nil && engine != nil { throw ValidationError("An existing bottle keeps its engine, so --engine and --bottle can't be used together.") }
+        }
+
+        func run() async throws {
+            let scan = try await GameScan.scan(fileURL(path))
+            let wanted = program?.replacing("\\", with: "/")
+            let chosen = wanted.map { name in scan.candidates.first { $0.relativePath.caseInsensitiveCompare(name) == .orderedSame } } ?? scan.best
+            guard let chosen else {
+                throw ValidationError("There is no program \(program!) in \(scan.folder.path). Found: \(scan.candidates.map(\.relativePath).joined(separator: ", "))")
+            }
+            if program == nil && scan.isInstaller { throw ValidationError("\(chosen.relativePath) looks like an installer, not an installed game. If it is the game, name it with --program.") }
+            var new = NewGame(scan, program: chosen)
+            if let name { new.name = name }
+            new.method = method
+            new.desktop = DesktopSize(window)
+            new.arguments = arguments
+            new.bottle = try bottle.map { try workspace.bottles.bottle(named: $0).id }
+            new.engine = engine ?? workspace.engines.recommended(for: chosen.program)?.id
+            if bottle == nil, let id = new.engine { printError("Engine: \(id)") }
+
+            let work = Task { [new] in
+                try await workspace.bottles.addGame(new) { step in
+                    // Copying reports often. Once is enough here.
+                    if case .copying(let copy?) = step, copy.copied > 0 { return }
+                    printError("\(step.message)...")
+                }
+            }
+            let signals = onInterrupt { work.cancel() }
+            defer { signals.forEach { $0.cancel() } }
+            do {
+                let ref = try await work.value
+                let bottle = try workspace.bottles.bottle(ref.bottle)
+                print("Added \"\(new.name)\" to the bottle \"\(bottle.name)\" in \(bottle.paths.directory.path)")
+            } catch is CancellationError {
+                printError("Cancelled. Nothing was added.")
+                throw ExitCode(130)
+            }
+        }
+    }
+
+    struct Install: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Run an installer in a new bottle and list the game it installs.",
+            discussion: "The bottle uses the sandbox, so an installer that downloads the game can't work.")
+        @Argument(help: "The installer, a .exe or .msi file.") var installer: String
+        @Option(help: "What to call the game. Defaults to a name from the installer.") var name: String?
+        @Option(help: ArgumentHelp("The installed program to play. Defaults to the most likely one.", valueName: "file.exe")) var program: String?
+        @Option(help: "The engine. Defaults to the best one for the installer. See `bma engines`.") var engine: String?
+
+        func run() async throws {
+            let file = fileURL(installer)
+            let new = NewInstallation(name: name ?? NewInstallation.suggestedName(for: file), installer: file, engine: engine)
+            let work = Task { try await workspace.runner.install(new) { step in if case .copying(let copy?) = step, copy.copied > 0 { return } else { printError("\(step.message)...") } } }
+            let signals = onInterrupt { work.cancel() }
+            let running: RunningProgram
+            do {
+                running = try await work.value
+            } catch is CancellationError {
+                printError("Cancelled. Nothing was installed.")
+                throw ExitCode(130)
+            }
+            signals.forEach { $0.cancel() }
+            printError("The installer is running. Follow its steps in its window.")
+            _ = await follow(running)
+            // It may have handed over to another program.
+            while workspace.bottles.activity(running.bottle).isRunning { try await Task.sleep(for: .milliseconds(500)) }
+
+            let bottle = try workspace.bottles.bottle(running.bottle), found = try await workspace.bottles.installedPrograms(in: bottle.id)
+            let chosen = program.map { name in found.first { $0.path.caseInsensitiveCompare(name) == .orderedSame || $0.program.name.caseInsensitiveCompare(name) == .orderedSame } } ?? found.first
+            guard let chosen else {
+                printError("\(program.map { "It didn't install \($0)." } ?? "It installed no programs.") Found: \(found.isEmpty ? "nothing" : found.map(\.path).joined(separator: ", "))")
+                printError("The bottle \"\(bottle.name)\" is still there. Delete it with: bma bottle delete \"\(bottle.name)\"")
+                throw ExitCode(1)
+            }
+            _ = try await workspace.bottles.finishInstallation(bottle.id, with: chosen, name: name)
+            print("Installed \"\(name ?? chosen.name)\" in the bottle \"\(bottle.name)\": \(chosen.path)")
+            for other in found where other != chosen && other.role != .support { print("Also installed: \(other.path)") }
+        }
+    }
+
+    struct List: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "List games.")
+
+        func run() async throws {
+            let games = try GameCommand.allGames()
+            guard !games.isEmpty else {
+                print("There are no games yet. Add one with: bma game add FOLDER")
+                return
+            }
+            printTable([["NAME", "STATE", "BOTTLE", "PROGRAM"]] + games.map { bottle, game in
+                let isRunning = workspace.runner.isRunning(game, in: bottle.id, activity: workspace.bottles.activity(bottle.id))
+                return [game.name, isRunning ? "running" : "stopped", bottle.name, game.program]
+            })
+        }
+    }
+
+    struct Play: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Play a game with its settings.",
+            discussion: "Waits until it ends and says what happened if it didn't go well. `bma stop BOTTLE` ends it.")
+        @Argument(help: "The game's name.") var game: String
+        @Option(help: "The bottle it's in, when several games have this name.") var bottle: String?
+
+        func run() async throws {
+            let match = try GameCommand.find(game, bottle: bottle)
+            let started = Date.now
+            let running = try await start { try await workspace.runner.launch(game: match.game.id, in: match.bottle.id) }
+            let status = await follow(running)
+            let plan = running.plan
+            let report = RunReport(name: match.game.name, status: status, duration: Date.now.timeIntervalSince(started), log: running.log.text(), wasStopped: false,
+                                   context: .init(program: plan.program, engine: plan.engine, method: plan.method.id, engines: workspace.engines.all()))
+            if report.isProblem { printError("\n\(report.title). \(report.message)") }
+            throw codeToPassOn(status, failed: report.isProblem)
+        }
+    }
+
+    struct Settings: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Show or change a game's own settings.",
+            discussion: "Only for games with a recipe that lists some. The game has to be stopped to change them.")
+        @Argument(help: "The game's name.") var game: String
+        @Argument(help: "The setting to change.") var setting: String?
+        @Argument(help: "Its new value.") var value: String?
+        @Option(help: "The bottle it's in, when several games have this name.") var bottle: String?
+
+        func validate() throws {
+            if setting != nil && value == nil { throw ValidationError("Say what to set \"\(setting!)\" to.") }
+        }
+
+        func run() async throws {
+            let match = try GameCommand.find(game, bottle: bottle)
+            guard let recipe = workspace.recipes.recipe(for: match.game), !recipe.settings.isEmpty else {
+                throw ValidationError("There is no recipe with settings for \"\(match.game.name)\".")
+            }
+            if let setting, let value {
+                guard let wanted = recipe.setting(named: setting) else {
+                    throw ValidationError("There is no setting \"\(setting)\". Known: \(recipe.settings.map(\.key).joined(separator: ", "))")
+                }
+                guard let new = wanted.values.first(where: { $0.value == value || $0.label.caseInsensitiveCompare(value) == .orderedSame }) else {
+                    throw ValidationError("\(wanted.key) can be: \(wanted.values.map(\.label).joined(separator: ", "))")
+                }
+                try await workspace.bottles.setGameSetting(wanted, of: recipe, to: new.value, in: match.bottle.id)
+                print("\(wanted.label): \(new.label)")
+                return
+            }
+            let current = try workspace.bottles.gameSettings(recipe, in: match.bottle.id)
+            printTable([["SETTING", "VALUE", "RECOMMENDED", "WHAT IT DOES"]] + recipe.settings.map { setting in
+                [setting.key, current.value(of: setting).map(setting.label(of:)) ?? "not set", setting.recommended.map(setting.label(of:)) ?? "", setting.explanation]
+            })
+        }
+    }
+
+    fileprivate static func find(_ name: String, bottle: String?) throws -> (bottle: Bottle, game: Game) {
+        let matches = try allGames().filter { found in
+            found.game.name.caseInsensitiveCompare(name) == .orderedSame && bottle.map { $0.caseInsensitiveCompare(found.bottle.name) == .orderedSame } ?? true
+        }
+        guard let match = matches.first else { throw ValidationError("There is no game called \"\(name)\". See: bma game list") }
+        guard matches.count == 1 else {
+            throw ValidationError("Several games are called \"\(name)\". Name the bottle with --bottle: \(matches.map(\.bottle.name).joined(separator: ", "))")
+        }
+        return match
+    }
+
+    fileprivate static func allGames() throws -> [(bottle: Bottle, game: Game)] {
+        try workspace.bottles.list().bottles.flatMap { bottle in bottle.settings.games.map { (bottle, $0) } }
+    }
+}
+
 // MARK: - Running
+
+private func start(_ launch: () async throws -> RunningProgram) async throws -> RunningProgram {
+    do {
+        return try await launch()
+    } catch {
+        printError("Error: \(error)")
+        throw ExitCode(125)
+    }
+}
+
+/// Shows what a program prints until it ends. Control-C ends it.
+private func follow(_ running: RunningProgram) async -> ExitStatus {
+    let plan = running.plan
+    printError("Running \(plan.program.name) with \(plan.method.name)\(plan.isSandboxed ? " in the sandbox" : ""). \(plan.methodReason)")
+    for note in plan.notes { printError(note) }
+    if plan.isSandboxed { printError("To turn the sandbox off, see: bma help bottle sandbox") }
+    printError("Log: \(running.log.url.path)\n")
+
+    let signals = onInterrupt { Task { await running.terminate() } }
+    defer { signals.forEach { $0.cancel() } }
+    for await chunk in running.output() { echo(chunk) }
+    return await running.waitUntilEnded()
+}
+
+/// - Parameter failed: A program in a Windows desktop reports success even if it crashed.
+private func codeToPassOn(_ status: ExitStatus, failed: Bool = false) -> ExitCode {
+    switch status {
+    case .exited(let code): ExitCode(code == 0 && failed ? 1 : code)
+    case .killed(let signal): ExitCode(128 + signal)
+    }
+}
 
 struct Run: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
@@ -237,28 +463,12 @@ struct Run: AsyncParsableCommand {
     @Argument(parsing: .postTerminator, help: "Arguments for the program, after --.") var arguments: [String] = []
 
     func run() async throws {
-        let running: RunningProgram
-        do {
+        let running = try await start {
             let bottle = try workspace.bottles.bottle(named: bottle)
-            running = try await workspace.runner.launch(
+            return try await workspace.runner.launch(
                 LaunchRequest(program: program, arguments: arguments, method: method, forceMethod: force, isSandboxed: sandbox), in: bottle.id)
-        } catch {
-            printError("Error: \(error)")
-            throw ExitCode(125)
         }
-        let plan = running.plan
-        printError("Running \(plan.program.name) with \(plan.method.name)\(plan.isSandboxed ? " in the sandbox" : ""). \(plan.methodReason)")
-        for note in plan.notes { printError(note) }
-        if plan.isSandboxed { printError("To turn the sandbox off, see: bma help bottle sandbox") }
-        printError("Log: \(running.log.url.path)\n")
-
-        let signals = onInterrupt { Task { await running.terminate() } }
-        defer { signals.forEach { $0.cancel() } }
-        for await chunk in running.output() { echo(chunk) }
-        switch await running.waitUntilEnded() {
-        case .exited(let code): throw ExitCode(code)
-        case .killed(let signal): throw ExitCode(128 + signal)
-        }
+        throw codeToPassOn(await follow(running))
     }
 }
 

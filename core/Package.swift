@@ -7,6 +7,8 @@ let package = Package(
     products: [
         .library(name: "BrokeMyArmCore", targets: ["BrokeMyArmCore"]),
         .executable(name: "bma", targets: ["bma"]),
+        // Stand-ins for Wine and Windows programs, for this package's tests and the app's.
+        .library(name: "BrokeMyArmTestSupport", targets: ["BrokeMyArmTestSupport"]),
     ],
     dependencies: [
         // Package.resolved, which is checked in, also pins the commit.
@@ -21,7 +23,8 @@ let package = Package(
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ]
         ),
-        .testTarget(name: "BrokeMyArmCoreTests", dependencies: ["BrokeMyArmCore"]),
+        .target(name: "BrokeMyArmTestSupport", dependencies: ["BrokeMyArmCore"]),
+        .testTarget(name: "BrokeMyArmCoreTests", dependencies: ["BrokeMyArmCore", "BrokeMyArmTestSupport"]),
     ],
     swiftLanguageModes: [.v6]
 )

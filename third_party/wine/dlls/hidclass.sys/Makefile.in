@@ -1,0 +1,11 @@
+MODULE    = hidclass.sys
+IMPORTLIB = hidclass
+IMPORTS   = hal ntoskrnl hidparse win32u
+
+EXTRADLLFLAGS = -Wl,--subsystem,native
+
+SOURCES = \
+	device.c \
+	hidclass.rc \
+	hidclass.sys.spec \
+	pnp.c

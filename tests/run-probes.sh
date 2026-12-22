@@ -20,7 +20,11 @@ engine=$(cd "$1" && pwd -P)
 cache=${BMA_CACHE:-$HOME/Library/Caches/brokemyarm}
 cc=$cache/toolchains/llvm-mingw-20261215-ucrt-macos-universal/bin
 work=$(mktemp -d "$cache/probes.XXXXXX")
-trap 'WINEPREFIX=$work/run/prefix "$engine/bin/wineserver" -k 2>/dev/null || true; rm -rf "$work"' EXIT
+stop_wine() { # ends everything in the probes' prefix and waits until it's gone
+  WINEPREFIX=$work/run/prefix "$engine/bin/wineserver" -k 2>/dev/null || true
+  WINEPREFIX=$work/run/prefix "$engine/bin/wineserver" -w 2>/dev/null || true
+}
+trap 'stop_wine; rm -rf "$work"' EXIT
 mkdir "$work/bin"
 
 src=$root/tests/probes
@@ -29,8 +33,10 @@ src=$root/tests/probes
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/d3d11-window-32.exe" "$src/probe_d3d11_window.c" -ld3d11 -luuid -luser32
 "$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/d3d11-window-64.exe" "$src/probe_d3d11_window.c" -ld3d11 -luuid -luser32
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/d3d8-32.exe" "$src/probe_d3d8.c" -ld3d8 -lgdi32 -luser32
+"$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/wow64-switch-32.exe" "$src/probe_wow64_switch.c" -lntdll
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/sandbox-32.exe" "$src/probe_sandbox.c" -lws2_32
 
+# Without winedbg, a probe that crashes just ends, instead of opening a dialog.
 # The seh trace is only there to recognise the known crash in a failed probe.
 export WINEDEBUG=-all,+pid,+seh WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d;winedbg.exe=d" DXMT_LOG_LEVEL=none
 failed=0
@@ -49,10 +55,20 @@ report() { # name status output
   fi
 }
 
-run_probe() { # name
-  # macOS has no timeout command, so let perl's alarm stop a hung probe.
-  perl -e 'alarm shift; exec @ARGV' 180 "$root/tools/sandbox/sandboxed-wine" --engine "$engine" \
-    --run-dir "$work/run" --read "$work/bin" -- "Z:$work/bin/$1.exe"
+run_probe() { # name [seconds]
+  local status=0
+  # macOS has no timeout command, so let perl's alarm stop a hung probe. The
+  # alarm only stops Wine's loader. The program itself keeps running, and would
+  # keep a pipe open, so its output goes to files and the server is told to end it.
+  perl -e 'alarm shift; exec @ARGV' "${2:-180}" "$root/tools/sandbox/sandboxed-wine" --engine "$engine" \
+    --run-dir "$work/run" --read "$work/bin" -- "Z:$work/bin/$1.exe" > "$work/out" 2> "$work/err" || status=$?
+  if [ "$status" -eq 142 ]; then
+    stop_wine
+    echo "timed out after ${2:-180} seconds" >> "$work/out"
+  fi
+  cat "$work/out"
+  cat "$work/err" >&2
+  return "$status"
 }
 
 for probe in d3d11-32 d3d11-64 d3d8-32; do
@@ -67,6 +83,16 @@ for probe in d3d11-32 d3d11-64 d3d8-32; do
     report "$probe" "$status" "$out"
   fi
 done
+
+# Without our change to wow64cpu.dll this crashes or hangs, usually without
+# printing anything. When it passes, it takes a few seconds.
+status=0
+out=$(run_probe wow64-switch-32 60 2>/dev/null) || status=$?
+if [ "$status" -ne 0 ] && [[ $(basename "$engine") == prebuilt-* ]]; then
+  echo "KNOWN wow64-switch-32: 32-bit programs can crash at random with this Wine (docs/feasibility.md says why)"
+else
+  report wow64-switch-32 "$status" "$out"
+fi
 
 # DXMT says why it can't open a window on stderr, so keep that and let it speak.
 for probe in d3d11-window-32 d3d11-window-64; do

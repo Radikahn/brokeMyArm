@@ -4,6 +4,7 @@ test-subjects/
 # Patterns are anchored so they can't hide files inside third_party/.
 /build/
 /core/.build/
+/app/.build/
 /app/build/
 DerivedData/
 xcuserdata/

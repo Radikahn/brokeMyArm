@@ -44,8 +44,11 @@ for arch in 32:i686 64:x86_64; do
   bits=${arch%%:*} clang=$cc/${arch#*:}-w64-mingw32-clang
   "$clang" -O2 -o "$work/bin/d3d11-$bits.exe" "$src/probe_d3d11.c" -ld3d11 -ldxgi -ld3dcompiler -luuid
   "$clang" -O2 -o "$work/bin/d3d11-window-$bits.exe" "$src/probe_d3d11_window.c" -ld3d11 -luuid -luser32
+  mkdir -p "$work/disc-$bits"
+  "$clang" -O2 -o "$work/disc-$bits/setup.exe" "$src/probe_installer.c" -lole32 -lshell32 -luuid
   "$clang" -O2 -o "$work/bin/sandbox-$bits.exe" "$src/probe_sandbox.c" -lws2_32
   printf '#include <windows.h>\nint main(void) { Sleep(INFINITE); }\n' | "$clang" -x c -o "$work/bin/sleep-$bits.exe" -
+  printf 'int main(void) { *(volatile int *)16 = 1; }\n' | "$clang" -x c -o "$work/bin/crash-$bits.exe" -
 done
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/d3d8-32.exe" "$src/probe_d3d8.c" -ld3d8 -lgdi32 -luser32
 
@@ -83,6 +86,12 @@ no_outside_links() { # every link in the Windows user folders has to stay in the
 }
 wait_for_state() { # BOTTLE STATE
   for _ in $(seq 100); do "$bma" bottle list | grep -q "^$1 .* $2  " && return 0; sleep 0.1; done
+  return 1
+}
+
+wait_for_game() { # GAME STATE
+  for _ in $(seq 300); do "$bma" game list | grep -q "^$1 *$2 " && return 0; sleep 0.1; done
+  "$bma" game list
   return 1
 }
 
@@ -197,6 +206,54 @@ check "copy has no links to the original" no_outside_links "$copy"
 expect "program runs in the copy" 0 "PASS shaders ran" "$bma" run "Copy" "$work/bin/d3d11-32.exe" ${dxmt[@]+"${dxmt[@]}"}
 expect "rename" 0 'to "Second"' "$bma" bottle rename "Copy" "Second"
 expect "stop the copy" 0 "topped" "$bma" stop "Second"
+
+# Games: the same calls as in the app, in a Windows desktop and in the sandbox.
+for bits in 32 64; do
+  game="TEST do not play $bits"
+  mkdir -p "$work/installed/$game/Redist"
+  cp "$work/bin/sleep-$bits.exe" "$work/installed/$game/play me.exe"
+  cp "$work/bin/crash-$bits.exe" "$work/installed/$game/crash.exe"
+  cp "$work/bin/sleep-32.exe" "$work/installed/$game/Redist/vcredist_x86.exe"
+  expect "$bits-bit game is added" 0 "Added \"$game\"" "$bma" game add "$work/installed/$game" --name "$game" --program "play me.exe" --engine "$(basename "$engine")"
+  check "$bits-bit game is copied" test -f "$(bottle_dir "$game")/data/prefix/drive_c/Games/$game/play me.exe"
+  "$bma" game play "$game" > "$work/play" 2>&1 &
+  player=$!
+  check "$bits-bit game shows as running" wait_for_game "$game" running
+  sleep 3
+  check "$bits-bit game runs in a desktop" pgrep -qf "explorer(\.exe)? /desktop=TEST-do-not-play-$bits,1280x720 C:"
+  check "$bits-bit game is still running" wait_for_game "$game" running
+  expect "$bits-bit game is stopped" 0 "Stopped" "$bma" stop "$game"
+  wait "$player" 2>/dev/null || true
+  check "$bits-bit game shows as stopped" wait_for_game "$game" stopped
+  "$bma" game play "$game" > "$work/play" 2>&1 &
+  player=$!
+  check "$bits-bit game plays again" wait_for_game "$game" running
+  sleep 2
+  kill -KILL "$player"
+  wait "$player" 2>/dev/null || true
+  sleep 1
+  check "$bits-bit game carries on after bma is gone" wait_for_game "$game" running
+  expect "$bits-bit game can still be stopped" 0 "Stopped" "$bma" stop "$game"
+  expect "a crash of a $bits-bit game is added" 0 'Added "TEST crash' "$bma" game add "$work/installed/$game" --name "TEST crash $bits" --program crash.exe --bottle "$game"
+  expect "a crash of a $bits-bit game is explained" 1 "TEST crash $bits crashed" "$bma" game play "TEST crash $bits"
+  expect "$bits-bit bottle stops" 0 "topped" "$bma" stop "$game"
+done
+
+# Installers: the installer's folder can be read, and its shortcut says what the game is.
+for bits in 32 64; do
+  game="TEST installed $bits"
+  cp "$work/bin/sleep-$bits.exe" "$work/disc-$bits/payload.bin"
+  expect "$bits-bit installer installs a game" 0 'bin\play.exe' "$bma" game install "$work/disc-$bits/setup.exe" --name "$game" --engine "$(basename "$engine")"
+  expect "$bits-bit installed game is listed" 0 "$game" "$bma" game list
+  check "$bits-bit game got its shortcut's arguments" grep -q 'the shortcut' "$(bottle_dir "$game")/bottle.json"
+  "$bma" game play "$game" > "$work/play" 2>&1 &
+  player=$!
+  check "$bits-bit installed game runs" wait_for_game "$game" running
+  expect "$bits-bit installed game is stopped" 0 "Stopped" "$bma" stop "$game"
+  wait "$player" 2>/dev/null || true
+done
+rm "$work/disc-64/payload.bin"
+expect "a failed installer is reported" 1 "It installed no programs" "$bma" game install "$work/disc-64/setup.exe" --name "TEST failed" --engine "$(basename "$engine")"
 
 ln -s "$work/canary" "$first/data/prefix/drive_c/outside"
 expect "delete" 0 'Deleted "First one"' "$bma" bottle delete "First one" --yes

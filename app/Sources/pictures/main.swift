@@ -1,0 +1,137 @@
+// Draws the app's windows, with invented games, into PNG files.
+//
+//   swift run --package-path app pictures FOLDER
+//
+// The windows are never shown, so this needs no permission and disturbs nobody.
+import AppKit
+import BrokeMyArmCore
+import BrokeMyArmUI
+import SwiftUI
+
+guard CommandLine.arguments.count == 2 else {
+    FileHandle.standardError.write(Data("usage: pictures FOLDER\n".utf8))
+    exit(64)
+}
+let output = URL(filePath: CommandLine.arguments[1], directoryHint: .isDirectory)
+
+/// Draws its controls as if it were the active window.
+final class ActiveWindow: NSWindow {
+    override var isKeyWindow: Bool { true }
+    override var isMainWindow: Bool { true }
+}
+
+@MainActor
+func draw(_ name: String, size: NSSize?, _ view: some View) async throws {
+    for (suffix, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+        let window = ActiveWindow(contentRect: NSRect(origin: .zero, size: size ?? NSSize(width: 540, height: 400)),
+                                  styleMask: size == nil ? [.borderless] : [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: appearance)
+        let host = NSHostingView(rootView: view.environment(\.controlActiveState, .key))
+        host.safeAreaRegions = size == nil ? [] : .all
+        if size == nil {
+            window.backgroundColor = .windowBackgroundColor
+        } else {
+            host.sceneBridgingOptions = [.toolbars, .title]
+        }
+        window.contentView = host
+        // Time for tasks, layout and images.
+        for _ in 0..<20 {
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(60))
+        }
+        window.setContentSize(size ?? host.fittingSize)
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(200))
+        let frame = host.superview ?? host
+        frame.displayIfNeeded()
+        let scale = 2.0, bounds = frame.bounds
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(bounds.width * scale), pixelsHigh: Int(bounds.height * scale), bitsPerSample: 8,
+                                   samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        rep.size = bounds.size
+        frame.cacheDisplay(in: bounds, to: rep)
+        let file = output.appending(path: "\(name)-\(suffix).png")
+        try rep.representation(using: .png, properties: [:])!.write(to: file)
+        print(file.path)
+        window.contentView = nil
+        window.close()
+    }
+}
+
+@MainActor
+func drawAll() async throws {
+    try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+    let window = NSSize(width: 980, height: 680), tall = NSSize(width: 980, height: 1500)
+
+    let empty = try Samples()
+    await empty.model.reloadEngines()
+    await empty.model.refresh()
+    try await draw("1-library-empty", size: window, MainView(model: empty.model))
+
+    let bare = try Samples(hasEngines: false)
+    await bare.model.refresh()
+    try await draw("1-library-no-engine", size: window, MainView(model: bare.model))
+
+    empty.model.startAdding(try empty.racer())
+    await empty.model.newGame?.finishScanning()
+    if let sheet = empty.model.newGame { try await draw("3-add-game", size: nil, NewGameSheet(sheet: sheet, model: empty.model)) }
+
+    if let new = empty.model.newGame?.result {
+        empty.test.wine.state.withLock { $0.setupHangs = true }
+        empty.model.add(new, icon: empty.model.newGame?.icon)
+        try await Task.sleep(for: .milliseconds(500))
+        try await draw("3-add-game-progress", size: window, MainView(model: empty.model))
+        await empty.model.cancelAdditions()
+    }
+
+    // An installer: choosing it, while it runs, and after it.
+    let installing = try Samples()
+    await installing.model.reloadEngines()
+    installing.model.startAdding(try installing.installer())
+    await installing.model.newGame?.finishScanning()
+    if let sheet = installing.model.newGame, let new = sheet.installation {
+        try await draw("8-installer", size: nil, NewGameSheet(sheet: sheet, model: installing.model))
+        installing.model.install(new, icon: nil)
+        while installing.model.installations.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        try await draw("8-installer-running", size: window, MainView(model: installing.model))
+        try await installing.endInstaller()
+        try await draw("8-installer-done", size: window, MainView(model: installing.model))
+    }
+
+    let samples = try Samples()
+    let games = try await samples.addAll()
+    try await samples.addFixedEngine()
+    try await samples.crash(games[2], "wine: Unhandled page fault on read access to 00002EC5 at address 7BC01135 (thread 0024), starting debugger...")
+    await samples.model.play(games[0])
+    try await draw("2-library", size: window, MainView(model: samples.model))
+
+    samples.model.selection = .game(games[1])
+    await samples.model.loadDetails(games[1])
+    for (setting, value) in zip(samples.test.runner.recipes.recipes[0].settings, ["0", "1", "2"]) { samples.model.setGameSetting(setting, to: value, for: games[1]) }
+    samples.model.updateBottle(games[1].bottle) {
+        $0.dllOverrides = ["dinput8": .nativeThenBuiltin]
+        $0.environment = ["DXMT_LOG_LEVEL": "info"]
+    }
+    await samples.model.finishSaving()
+    try await draw("4-game", size: tall, MainView(model: samples.model))
+    samples.model.selection = .game(games[0])
+    await samples.model.loadDetails(games[0])
+    try await draw("5-game-running", size: window, MainView(model: samples.model))
+    samples.model.selection = .game(games[2])
+    await samples.model.loadDetails(games[2])
+    try await draw("7-game-small-window", size: NSSize(width: 720, height: 460), MainView(model: samples.model))
+    try await draw("6-game-crashed", size: tall, MainView(model: samples.model))
+}
+
+let app = NSApplication.shared
+app.setActivationPolicy(.prohibited)
+Task { @MainActor in
+    do {
+        try await drawAll()
+        exit(0)
+    } catch {
+        print("failed: \(error)")
+        exit(1)
+    }
+}
+app.run()

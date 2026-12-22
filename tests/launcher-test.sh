@@ -137,8 +137,23 @@ wine "$launcher" -shutdown
 check "a second start hands over its arguments, and the launcher ends" wait_for "moonbase: ends"
 sleep 2
 check "its browser ends with it" test "$(processes moonweb)" = 0
+
+# --- Switches for its browser ------------------------------------------------------
+if grep -q '"browser-arguments"' "$engine/engine.json" 2>/dev/null; then
+  browser_arguments() { wine reg add "HKCU\\Software\\Wine\\AppDefaults\\$1" /v BrowserArguments /d "$2" /f; }
+  said() { "$engine/bin/wine" cmd /c "cmd.exe /c echo $1" 2>> "$work/wine.log" | tr -d '\r' | sed 's/ *$//'; }
+  browser_arguments cmd.exe --added
+  check "a program gets the switches from the registry" test "$(said one)" = "one --added"
+  check "a browser's helper process doesn't get them" test "$(said --type=gpu)" = "--type=gpu"
+  wine reg delete 'HKCU\Software\Wine\AppDefaults\cmd.exe' /f
+  browser_arguments moonweb.exe --in-process-gpu
+fi
+
 "$engine/bin/wine" "$launcher" -library 'G:\Moonbase Library' >> "$work/wine.log" 2>&1 &
 check "it updates itself and starts again" wait_for "moonbase: version 2 runs"
+if grep -q '"browser-arguments"' "$engine/engine.json" 2>/dev/null; then
+  check "with a switch from the registry, its browser draws" wait_for "page drawn from its own process: ok"
+else echo "KNOWN this engine can't give its browser switches"; fi
 check "it keeps its arguments, and uses a library on another drive" wait_for 'library 1 is G:\Moonbase Library, with free space'
 
 "$engine/bin/wine" "$launcher" -install 12 1 >> "$work/wine.log" 2>&1 &

@@ -153,6 +153,9 @@ internet_profile() {
 (allow network-bind network-inbound (local ip))
 ; Names of computers are looked up by a system service with a socket.
 (allow network-outbound (literal "/private/var/run/mDNSResponder"))
+; Which of a computer's addresses to try first. Without this, the ones of IPv6 come
+; first even where they lead nowhere, and each connection waits a minute for them.
+(allow network-outbound (control-name "com.apple.netsrc"))
 
 ; What a program finds out it can now send away, so unlike without the internet,
 ; it may use only the system services in this list. Not in it, for example: the

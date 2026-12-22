@@ -7,6 +7,7 @@
 | `tests/engine-install-test.sh` | That installing a ready-made engine leaves nothing half done: cancelled, offline, a full disk, a wrong checksum, killed, two at once. Needs no engine, opens no window and downloads nothing |
 | `tests/launcher-test.sh ENGINE_DIR [32\|64] [--sandbox]` | An engine with a pretend game launcher: updates, services, HTTPS, downloads, starting a game. Also inside the sandbox with internet |
 | `tests/launcher-app-test.sh ENGINE_DIR` | The same pretend launcher through `bma`: installed with its games on a disk image, a game played and quit, the launcher quit |
+| `engine/window-test/*.sh ENGINE_DIR` | What macOS shows of a window: scaling, pictures from another process, flashing. See [engine/README.md](../engine/README.md) |
 | `tests/capture-test.py ENGINE_DIR [NAME...]` | `tools/game-test` itself |
 | `tools/game-test run -- PROGRAM` | A program: did it start, what does it look like, did it exit cleanly |
 

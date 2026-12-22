@@ -18,6 +18,8 @@ The window test loads a small library into Wine that reads back the picture macO
 
 `engine/window-test/remote-test.sh "$engine"` does the same for windows that another process draws into. With the display off it still runs, and checks where the other processes' layers are instead of the picture.
 
+`engine/window-test/flash-test.sh "$engine"` checks that a picture stays visible while the program also paints the window with GDI. It works with the display off.
+
 You need Xcode, but not its Metal toolchain: the script gets the version it wants through `xcodebuild` and runs it from the cache.
 
 ### What it changes outside `$BMA_CACHE`

@@ -43,7 +43,7 @@ engine=$(tools/fetch-prebuilt-engine.sh wine-8.16-3shain)
 - Mute a game you test: `wine reg add 'HKCU\Software\Wine\Drivers' /v Audio /d '' /f` in its prefix. It lasts until you delete the value, so never do it in the owner's prefix. Turning off `winecoreaudio.drv` only mutes Wine 8.16.
 - While the owner plays (`tools/test-turn --status` tells you), run builds with `taskpolicy -b` and hold stress tests.
 - Never open a window that waits for a click. A new Wine prefix asks to install Mono or Gecko unless the engine has the exact version, so set `WINEDLLOVERRIDES='appwiz.cpl='` while you create one.
-- Before you delete a prefix, stop its Wine server and wait for it: `wineserver -k`, then `wineserver -w`. A process that outlived its prefix once kept a processor core busy for 12 minutes.
+- Before you delete a prefix, stop its Wine server and wait for it: `wineserver -k`, then `wineserver -w`. Then check with `pgrep -fl '[.]exe'` that your program is gone, and `kill` it if it isn't. On an engine without the `wow64-mode-switch` fix, a 32-bit program that hangs survives both commands and keeps a processor core busy.
 - There is no `timeout` command. Use `perl -e 'alarm shift; exec @ARGV' SECONDS COMMAND`.
 - Homebrew packages are fine to install as build tools. Don't install a second, Intel Homebrew; build x86_64 libraries with `-arch x86_64`.
 - macOS has not given our tools permission to record the screen or control other apps. Check with `CGPreflightScreenCaptureAccess()` before relying on `screencapture`.

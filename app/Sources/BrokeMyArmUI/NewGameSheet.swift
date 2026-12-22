@@ -154,7 +154,7 @@ private struct SheetFooter: View {
 }
 
 /// The switch for a new bottle. Nothing has run in it yet, so a warning is enough here.
-private struct SandboxChoice: View {
+struct SandboxChoice: View {
     @Binding var isOn: Bool
     /// The start of the sentence that says what happens without it.
     let offNote: String

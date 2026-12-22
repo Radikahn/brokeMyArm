@@ -43,6 +43,7 @@ public struct MainView: View {
             if let addition = model.additions.first(where: { $0.id == id }) { AdditionPage(addition: addition, model: model) } else { library }
         case .installation(let id):
             if let bottle = model.installation(id) { InstallationPage(bottle: bottle, model: model).id(id) } else { library }
+        case .bottles: BottlesPage(model: model)
         case .library, nil: library
         }
     }
@@ -57,6 +58,7 @@ private struct Sidebar: View {
         List(selection: $model.selection) {
             Section {
                 Label { Text("All Games") } icon: { Image(systemName: "square.grid.2x2").foregroundStyle(.secondary) }.tag(SidebarItem.library)
+                Label { Text("Bottles") } icon: { Image(systemName: "waterbottle").foregroundStyle(.secondary) }.tag(SidebarItem.bottles)
             }
             if !model.additions.isEmpty || !model.installations.isEmpty {
                 Section("Adding") {

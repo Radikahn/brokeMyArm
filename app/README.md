@@ -19,8 +19,7 @@ open app/build/BrokeMyArm.app
 - **Settings per game**: graphics method, window size, program, arguments, engine, sandbox, DLL overrides and environment variables. They apply from the next start.
 - **In-game settings** that matter on a Mac, such as reverberation in Most Wanted, for games with a [recipe](../core/README.md#recipes).
 - **Say what went wrong** and what to try. `RunReport` in `core/` works that out from the log.
-
-It can't manage bottles on their own yet. `bma` can.
+- **Manage bottles** on the Bottles page (⌘1): each bottle's games, engine, sandbox, size on disk and whether it runs. Make an empty one, rename, duplicate or delete. A bottle whose settings can't be read shows there too, with the reason.
 
 ## How it's put together
 

@@ -43,8 +43,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard model.additions.contains(where: { $0.error == nil }) else { return .terminateNow }
         let alert = NSAlert()
-        alert.messageText = "A game is still being added"
-        alert.informativeText = "If you quit now, you have to add it again."
+        alert.messageText = "A game or bottle is still being made"
+        alert.informativeText = "If you quit now, you have to start it again."
         alert.addButton(withTitle: "Keep Adding")
         alert.addButton(withTitle: "Quit Anyway")
         guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }

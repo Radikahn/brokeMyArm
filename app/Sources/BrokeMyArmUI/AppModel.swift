@@ -26,6 +26,7 @@ public enum GameState: Hashable, Sendable {
 
 public enum SidebarItem: Hashable, Sendable {
     case library
+    case bottles
     case game(GameRef)
     case addition(UUID)
     case installation(Bottle.ID)
@@ -49,6 +50,8 @@ public final class AppModel {
     /// What the installers left there, once they have ended.
     public private(set) var installed: [Bottle.ID: [InstalledProgram]] = [:]
     public private(set) var installerReports: [Bottle.ID: RunReport] = [:]
+    /// Every bottle that works, including empty ones.
+    public private(set) var bottles: [Bottle] = []
     public private(set) var damaged: [DamagedBottle] = []
     public private(set) var engines: [Engine] = []
     public private(set) var additions: [Addition] = []
@@ -118,6 +121,7 @@ public final class AppModel {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         // Assigning an equal value would still redraw every view.
         if found != games { games = found }
+        if listing.bottles != bottles { bottles = listing.bottles }
         let installing = listing.bottles.filter { $0.settings.installation != nil }
         if installing != installations { installations = installing }
         if listing.damaged.map(\.id) != damaged.map(\.id) { damaged = listing.damaged }
@@ -374,20 +378,17 @@ public final class AppModel {
     // MARK: Adding and removing
 
     public func startAdding(_ url: URL) {
-        newGame = NewGameModel(url: url, workspace: workspace, engines: engines, bottles: bottlesWithGames)
+        newGame = NewGameModel(url: url, workspace: workspace, engines: engines, bottles: joinableBottles)
         newGame?.scan()
     }
 
     /// Bottles that a game could join, by name.
-    public var bottlesWithGames: [Bottle] {
-        var seen: Set<Bottle.ID> = []
-        return games.map(\.bottle).filter { seen.insert($0.id).inserted }
-    }
+    public var joinableBottles: [Bottle] { bottles.filter { $0.settings.installation == nil } }
 
     public func add(_ new: NewGame, icon: NSImage?) { add(Addition(work: .copy(new), icon: icon)) }
     public func install(_ new: NewInstallation, icon: NSImage?) { add(Addition(work: .install(new), icon: icon)) }
 
-    private func add(_ addition: Addition) {
+    func add(_ addition: Addition) {
         additions.append(addition)
         selection = .addition(addition.id)
         run(addition)
@@ -419,6 +420,12 @@ public final class AppModel {
                     let running = try await runner.install(new) { step in Task { @MainActor in addition.progress = step } }
                     followInstaller(running)
                     result = .installation(running.bottle)
+                case .bottle(let new):
+                    _ = try await store.create(name: new.name, engine: new.engine, isSandboxed: new.isSandboxed) { step in Task { @MainActor in addition.progress = step } }
+                    result = .bottles
+                case .duplicate(let id, let name):
+                    _ = try await store.duplicate(id, as: name) { step in Task { @MainActor in addition.progress = step } }
+                    result = .bottles
                 }
                 await refresh()
                 let wasSelected = selection == .addition(addition.id)
@@ -435,7 +442,8 @@ public final class AppModel {
     // MARK: Installing
 
     public func installation(_ id: Bottle.ID) -> Bottle? { installations.first { $0.id == id } }
-    public func isInstalling(_ id: Bottle.ID) -> Bool { monitor.activity(id).isRunning }
+    public func isInstalling(_ id: Bottle.ID) -> Bool { isBottleRunning(id) }
+    public func isBottleRunning(_ id: Bottle.ID) -> Bool { monitor.activity(id).isRunning }
 
     private func followInstaller(_ running: RunningProgram) {
         let started = Date.now, id = running.bottle
@@ -539,6 +547,8 @@ public final class Addition: Identifiable {
     public enum Work: Sendable {
         case copy(NewGame)
         case install(NewInstallation)
+        case bottle(NewBottle)
+        case duplicate(Bottle.ID, name: String)
     }
 
     public nonisolated let id = UUID()
@@ -552,6 +562,8 @@ public final class Addition: Identifiable {
         switch work {
         case .copy(let new): new.name
         case .install(let new): new.name
+        case .bottle(let new): new.name
+        case .duplicate(_, let name): name
         }
     }
 

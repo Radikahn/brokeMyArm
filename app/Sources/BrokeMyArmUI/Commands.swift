@@ -23,6 +23,7 @@ public struct AppCommands: Commands {
             Button("Run Another Program…") { if let entry { RunProgramPanel.show(for: entry, model: model) } }.disabled(entry == nil)
             Divider()
             Button("All Games") { model.selection = .library }.keyboardShortcut("0")
+            Button("Bottles") { model.selection = .bottles }.keyboardShortcut("1")
         }
     }
 }

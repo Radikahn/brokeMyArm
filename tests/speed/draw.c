@@ -1,10 +1,13 @@
 /* Many small draw calls, each with constants of its own, as in a game's street full of
- * things. Each paints one square of a grid in a colour of its own, and the picture is
- * checked at the end. */
+ * things. Each paints one square of a grid in a colour of its own, which is checked.
+ *
+ * A frame lasts until the graphics chip is done with it. It isn't shown, because a
+ * window takes no more than about 240 pictures a second. */
 #include "picture.h"
 
-#define COLUMNS 80
-#define ROWS 45
+#define COLUMNS 160
+#define ROWS 90
+#define SQUARE (WIDTH / COLUMNS)
 #define DRAWS (COLUMNS * ROWS)
 #define SECONDS 3.0
 
@@ -34,11 +37,10 @@ int main(void)
 
     static double frame_time[100000], draw_time[100000];
     int frames = 0;
-    double begin = now(), last = begin;
+    double begin = now();
     /* The first half second doesn't count. */
     for (int frame = 0; now() < begin + 0.5 + SECONDS && frames < 100000; frame++) {
         double start = now();
-        ID3D11DeviceContext_OMSetRenderTargets(context, 1, &target, NULL);
         for (int i = 0; i < DRAWS; i++) {
             D3D11_MAPPED_SUBRESOURCE m;
             unsigned c = colour_of(i, frame);
@@ -53,26 +55,20 @@ int main(void)
             ID3D11DeviceContext_Draw(context, 6, 0);
         }
         double drawn = now();
-        int wrong = 0, ending = drawn > begin + 0.4 + SECONDS && frames && !draw_time[99999];
-        if (ending) { /* once, near the end */
-            D3D11_MAPPED_SUBRESOURCE m = read_back();
-            for (int i = 0; i < DRAWS; i++)
-                wrong += pixel(&m, (i % COLUMNS) * 16 + 8, (i / COLUMNS) * 16 + 8) != colour_of(i, frame);
-            done_reading();
-            check(!wrong, "some of the squares have the wrong colour");
-            draw_time[99999] = 1;
-        }
-        must(IDXGISwapChain_Present(chain, 0, 0), "Present");
-        events();
+        D3D11_MAPPED_SUBRESOURCE picture = read_back();
         double end = now();
-        if (start > begin + 0.5 && !ending) {
-            frame_time[frames] = end - last;
+        if (frame % 20 == 0)
+            for (int i = 0; i < DRAWS; i++)
+                check(pixel(&picture, (i % COLUMNS) * SQUARE + SQUARE / 2, (i / COLUMNS) * SQUARE + SQUARE / 2) == colour_of(i, frame),
+                      "a square has the wrong colour");
+        done_reading();
+        events();
+        if (start > begin + 0.5) {
+            frame_time[frames] = end - start;
             draw_time[frames++] = drawn - start;
         }
-        last = end;
     }
     check(frames > 10, "too few frames");
-    check(draw_time[99999] == 1, "the picture was never checked");
     double drawing = 0;
     for (int i = 0; i < frames; i++) drawing += draw_time[i];
     result("draw-call", drawing / frames / DRAWS * 1e9, "ns");

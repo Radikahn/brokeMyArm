@@ -50,8 +50,7 @@ int main(void)
             unsigned wanted = i % 256 | (i / 256 * 100) << 8;
             if ((c & 0xffff) != wanted) printf("shader %d painted %06x, not %04x\n", i, c, wanted);
             check((c & 0xffff) == wanted, "a shader painted the wrong colour");
-            must(IDXGISwapChain_Present(chain, 0, 0), "Present");
-            events();
+            events(); /* not shown, because waiting for the display would count too */
         }
     }
     results("new-shader", first, COUNT, "ms", 1000);

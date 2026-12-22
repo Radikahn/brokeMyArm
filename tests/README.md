@@ -169,7 +169,7 @@ tools/speed-test compare RESULT RESULT                            # two results 
 | `mw-title` | Most Wanted's title screen, for 30 seconds. Always the same pictures |
 | `mw-drive` | Most Wanted, driving, for a good minute, from the same place in the same saved game |
 | `sync-32`, `sync-64` | Threads that wait for and wake each other: events, semaphores, one of several, a mutex |
-| `draw-32`, `draw-64` | 3600 small draw calls in each frame |
+| `draw-32`, `draw-64` | 14,400 small draw calls in each frame, until the graphics chip is done |
 | `shaders-32`, `shaders-64` | 300 shaders that no cache can know, and how long until the picture of each is there. Then the same ones again |
 | `x87-32`, `x87-64` | A reverberation with the old floating point unit, and the same one with SSE2 |
 | `calls-32`, `calls-64` | A system call that Wine answers by itself, and one for Wine's server |

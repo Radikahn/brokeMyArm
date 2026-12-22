@@ -34,9 +34,10 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$engine" ] && [ -n "$run" ] && [ $# -gt 0 ] || usage
 
-# An earlier program could have replaced these with links to somewhere else.
-for name in prefix home tmp; do
-  [ ! -L "$run/$name" ] || { echo "$run/$name is a link, not a folder. Nothing was started." >&2; exit 1; }
+# Any of these could be a link to somewhere else, left by an earlier program.
+while [ "$run" != / ] && [ "$run" != "${run%/}" ]; do run=${run%/}; done  # with a slash at the end, -L looks past the link
+for path in "$run" "$run/prefix" "$run/home" "$run/tmp"; do
+  [ ! -L "$path" ] || { echo "$path is a link, not a folder. Nothing was started." >&2; exit 1; }
 done
 mkdir -p "$run/prefix" "$run/home" "$run/tmp"
 # The sandbox matches real paths, so resolve symlinks such as /tmp first.
@@ -77,6 +78,9 @@ profile() {
 EOF
   echo "(allow process-exec* (subpath $(quote "$engine")))"
   echo "(allow file-write* (subpath $(quote "$run")) (subpath $(quote "$server_dir")))"
+  # What's in these folders, but not the folders themselves: the next program that
+  # is started here would follow a link that this one puts in their place.
+  echo "(deny file-write* (literal $(quote "$run")) (literal $(quote "$server_dir")))"
   echo "(allow network-outbound network-inbound network-bind (subpath $(quote "$server_dir")))"
   for dir in "${readable[@]}"; do
     echo "(allow file-read* (subpath $(quote "$dir")))"

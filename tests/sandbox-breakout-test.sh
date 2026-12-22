@@ -27,6 +27,7 @@ cleanup() {
   defaults delete "$domain" 2>/dev/null || true
   rm -rf "$work" "$other_server" "$temp" "$shared_temp" "$HOME/Library/Preferences/$domain.plist"
   [ -z "${own_server:-}" ] || rm -rf "$own_server"
+  [ -z "${swapped_server:-}" ] || rm -rf "$swapped_server"
 }
 trap cleanup EXIT
 
@@ -77,6 +78,22 @@ ln -s "$work/elsewhere" "$work/linked/prefix"
 status=0
 "$sandbox" --engine "$work/engine" --run-dir "$work/linked" -- "${args[@]}" > "$work/linked.out" 2>&1 || status=$?
 check "a link instead of the prefix is refused" "1 $work/linked/prefix is a link, not a folder. Nothing was started." "$status $(cat "$work/linked.out")"
+
+# A program that swaps its run directory for a link would be allowed to write to
+# the link's target the next time it's started.
+mkdir -p "$work/swapped/prefix"
+swapped_server=$servers/server-$(printf '%x-%x' $(stat -f '%d %i' "$work/swapped/prefix"))
+for folder in "$swapped_server" "$work/swapped"; do
+  check "$(basename "$(dirname "$folder")")/$(basename "$folder") can't be swapped for a link" "swapped=0" \
+    "$("$sandbox" --engine "$work/engine" --run-dir "$work/swapped" -- --swap "$folder" "$work/elsewhere" 2>&1)"
+done
+ln -s "$work/elsewhere" "$work/run-link"
+for given in "$work/run-link" "$work/run-link/"; do
+  status=0
+  "$sandbox" --engine "$work/engine" --run-dir "$given" -- "${args[@]}" > "$work/linked.out" 2>&1 || status=$?
+  check "a link instead of the run directory is refused" "1 $work/run-link is a link, not a folder. Nothing was started." "$status $(cat "$work/linked.out")"
+done
+check "nothing was written there" "" "$(ls "$work/elsewhere")"
 
 [ $fail -eq 0 ] && echo "PASS"
 exit $fail

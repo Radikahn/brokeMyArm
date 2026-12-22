@@ -12,7 +12,8 @@
 #                         so it can't take over the screen or change its mode.
 #                         "off" lets the game make its own window (not tested).
 #   BMA_AUDIO=off         no sound at all: Wine's CoreAudio driver isn't loaded
-#   BMA_SECONDS=60        stop the game after this many seconds (for tests)
+#   BMA_SECONDS=60        stop the game after this many seconds (for tests: the
+#                         window is then called TEST-do-not-play)
 #   BMA_HUD=1             show Metal's frame rate overlay
 #   WINEDEBUG=...         Wine debug channels (default: errors only)
 #   BMA_DLLOVERRIDES=...  extra WINEDLLOVERRIDES entries
@@ -36,7 +37,7 @@ desktop=${BMA_DESKTOP:-1280x720}
 if [ "$desktop" = off ]; then
   cmd=("$game_dir_win\\NFS13.exe")
 else
-  cmd=(explorer "/desktop=NFSMW,$desktop" "$game_dir_win\\NFS13.exe")
+  cmd=(explorer "/desktop=$desktop_name,$desktop" "$game_dir_win\\NFS13.exe")
 fi
 # Wine's server opens files for every program in the prefix, and it runs in this
 # sandbox. Without read access to the tools here, keys.sh couldn't start its helper.

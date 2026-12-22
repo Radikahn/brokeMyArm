@@ -53,14 +53,21 @@ extension Tool {
         "stop_bottle", title: "Stop everything in a bottle", .destroys,
         """
         Force quits every program in a bottle, including a running game. Unsaved progress in the game is lost, so ask the person first if they may be playing. \
-        Don't ask when you started the game yourself to test it.
+        If something runs that you didn't start, the person is also asked in the app.
         """,
         parameters: [.bottle]
     ) { call in
         let bottle = try call.bottle()
-        await call.server.runs.willStop(bottle.id)
-        let wasRunning = try await call.workspace.runner.stop(bottle.id)
-        return ["bottle": .name(bottle.name), "state": "stopped", "was_running": .bool(wasRunning)]
+        @Sendable func stop() async throws -> JSON {
+            await call.server.runs.willStop(bottle.id)
+            let wasRunning = try await call.workspace.runner.stop(bottle.id)
+            return ["bottle": .name(bottle.name), "state": "stopped", "was_running": .bool(wasRunning)]
+        }
+        guard try await call.mayEndSomeonesGame(bottle) else { return try await stop() }
+        return try await call.job("Stop \(bottle.name)") { job in
+            try await call.ask(job, about: bottle, "Stop everything in \"\(bottle.name)\"?", message: "Programs aren't asked to save first, so progress that isn't saved is lost.")
+            return try await stop()
+        }
     }
 
     private static let changeEngine = Tool(
@@ -90,10 +97,10 @@ extension Tool {
         if bottle.settings.sandbox == isOn { return ["bottle": .name(bottle.name), "sandbox": .bool(isOn), "note": "It was already so."] }
         return try await call.job("Turn \(isOn ? "on" : "off") the sandbox of \(bottle.name)") { job in
             if !isOn {
-                try await job.ask("Turn off the sandbox for \"\(bottle.name)\"?", message: """
+                try await call.ask(job, about: bottle, "Turn off the sandbox for \"\(bottle.name)\"?", message: """
                     Everything in this bottle will be able to read, change and delete your files, and use the internet. \
                     That includes anything that programs left behind there earlier. Only do this if you trust all of it.
-                    """)
+                    """ + ToolCall.startsWith(bottle))
             }
             _ = try await call.workspace.bottles.setSandboxed(bottle.id, isOn)
             return ["bottle": .name(bottle.name), "sandbox": .bool(isOn)]

@@ -46,8 +46,9 @@ struct LauncherToolTests {
         let listed = try await test.call("list_library")
         #expect(listed["launchers_available"]?.items?.first?["id"] == "moonbase")
 
-        let quit = try await test.call("quit_launcher", ["bottle": "Moonbase", "game": "Lunar Drift"])
-        #expect(quit["was_running"] == true)
+        async let quit = test.call("quit_launcher", ["bottle": "Moonbase", "game": "Lunar Drift"])
+        _ = try await test.person(says: true)
+        #expect(try await quit["result"]?["was_running"] == true)
         #expect(test.test.wine.state.withLock { $0.signals.map(\.pid) } == [2])
     }
 

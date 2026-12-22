@@ -5,6 +5,9 @@ import SwiftUI
 public struct ApprovalSheet: View {
     let question: Approval
     let model: AppModel
+    /// The question that "Allow" works for. Each one gets a moment first, so that the
+    /// second click of a double click can't answer the next question.
+    @State private var allows: Approval.ID?
 
     public init(question: Approval, model: AppModel) {
         self.question = question
@@ -23,7 +26,7 @@ public struct ApprovalSheet: View {
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                Button("Allow") { model.answer(question, isAllowed: true) }
+                Button("Allow") { model.answer(question, isAllowed: true) }.disabled(allows != question.id)
                 Button("Don't Allow") { model.answer(question, isAllowed: false) }.keyboardShortcut(.defaultAction)
             }
         }
@@ -31,6 +34,10 @@ public struct ApprovalSheet: View {
         .frame(width: 440)
         .onExitCommand { model.answer(question, isAllowed: false) }
         .interactiveDismissDisabled()
+        .task(id: question.id) {
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { allows = question.id }
+        }
     }
 }
 

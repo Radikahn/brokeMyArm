@@ -66,22 +66,16 @@ struct QuestionTests {
         #expect(try settings(test).games.count == 2)
     }
 
-    @Test func removingAGameKeepsTheLauncherInItsBottle() async throws {
+    @Test func aLaunchersBottleSaysSoAndTakesNoGames() async throws {
         let test = try await TestServer(patience: .seconds(10), launcher: TestLauncher.recipe)
         let setup = try test.test.directory.file("downloads/MoonbaseSetup.exe", PEBuilder().build())
         let recipe = try #require(test.test.runner.recipes.launcher("moonbase"))
         let id = try await test.test.runner.install(NewInstallation(name: "Moonbase", installer: setup, isSandboxed: false, launcher: recipe)).bottle
         try TestLauncher.fill(test.store.paths(id))
         _ = try await test.test.runner.stop(id)
-        try test.test.directory.file("installed/Racer/racer.exe", PEBuilder(imports: ["d3d9.dll"]).build())
-        var new = NewGame(try await GameScan.scan(test.test.directory.path("installed/Racer")))
-        new.name = "Racer"
-        new.bottle = id
-        _ = try await test.store.addGame(new)
-        async let answer = test.call("remove_game", ["game": "Racer"])
-        let asked = try await test.person(says: true)
-        _ = try await answer
-        #expect(FileManager.default.fileExists(atPath: test.store.paths(id).driveC.path + "/Program Files/Moonbase/moonbase.exe"), "\(asked.message)")
+        async let refused = test.error("add_game", ["path": .string(test.test.directory.path("installed/Tiny Orbit").path), "bottle": "Moonbase"])
+        #expect(try await refused.contains("launcher"))
+        #expect(test.assistants.pending().isEmpty)
         #expect(try await question(test, "delete_bottle", ["bottle": "Moonbase"]).message.contains("Lunar Drift"))
     }
 
@@ -106,16 +100,14 @@ struct QuestionTests {
 
     @Test func aProgramThatChangedIsNotRun() async throws {
         let test = try await TestServer(patience: .seconds(10))
-        let real = try test.test.program("tools/real.exe"), other = try test.test.program("tools/other.exe")
-        let link = test.test.directory.path("tools/link.exe").path
+        let real = try test.test.program("tools/real.exe"), link = test.test.directory.path("tools/link.exe").path
         try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: real)
         async let answer = test.error("run_program", ["bottle": "Tiny Orbit", "program": .string(link)])
         while test.assistants.pending().isEmpty { try await Task.sleep(for: .milliseconds(20)) }
-        unlink(link)
-        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: other)
+        try test.test.directory.file("tools/real.exe", PEBuilder(imports: ["d3d9.dll", "ws2_32.dll"]).build())
         let asked = try await test.person(says: true)
         #expect(asked.message.contains(real), "\(asked.message)")
-        _ = try? await answer
+        #expect(try await answer.contains("changed"))
         #expect(test.test.wine.state.withLock { $0.programs.isEmpty })
     }
 
@@ -131,6 +123,22 @@ struct QuestionTests {
         let test = try await TestServer(patience: .seconds(10))
         _ = try await test.test.runner.launch(game: test.ref.game, in: test.ref.bottle)
         _ = try await question(test, "stop_bottle", ["bottle": "Tiny Orbit"])
+        #expect(test.store.activity(test.ref.bottle).isRunning)
+    }
+
+    /// Only what this server started itself.
+    @Test func ownProgramsStopWithoutAsking() async throws {
+        let test = try await TestServer(patience: .milliseconds(200))
+        try await test.call("play_game", ["game": "Tiny Orbit"])
+        #expect(try await test.call("stop_bottle", ["bottle": "Tiny Orbit"])["was_running"] == true)
+        test.test.wine.state.withLock { $0.programs[0] }.end(.exited(1))
+        try await Task.sleep(for: .seconds(1))
+
+        // Now the person starts something in the same bottle, while ours still runs.
+        try await test.call("play_game", ["game": "Tiny Orbit"])
+        _ = try await test.test.runner.launch(LaunchRequest(program: #"C:\Games\Tiny Orbit\editor.exe"#), in: test.ref.bottle)
+        #expect(try await test.call("stop_bottle", ["bottle": "Tiny Orbit"])["state"] == "working")
+        _ = try await test.person(says: false)
         #expect(test.store.activity(test.ref.bottle).isRunning)
     }
 }

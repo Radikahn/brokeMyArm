@@ -211,10 +211,15 @@ public struct BottleStore: Sendable {
     /// bottle has to be a real folder, and links inside are removed, not followed.
     @concurrent
     public func delete(_ id: Bottle.ID) async throws {
-        let root = try root()
         let (_, lock) = try await lock(id)
         defer { lock.release() }
         try requireStopped(id, name: (try? bottle(id))?.name ?? id.description, action: "delete")
+        try deleteLocked(id)
+    }
+
+    /// The caller holds the bottle's lock and has checked that nothing runs.
+    func deleteLocked(_ id: Bottle.ID) throws {
+        let root = try root()
         // Renaming first means a half-finished delete never looks like a bottle.
         let doomed = Self.deleting + id.description
         try root.rename(id.description, to: doomed)

@@ -27,7 +27,7 @@ struct ApprovalTests {
     }
 
     @Test func noAnswerMeansNo() async throws {
-        let test = try await TestServer(patience: .milliseconds(100), approvalLimit: .seconds(1))
+        let test = try await TestServer(patience: .milliseconds(100), approvalLimit: .seconds(3))
         let waiting = try await test.call("set_sandbox", ["bottle": "Tiny Orbit", "on": false])
         #expect(waiting["state"] == "working" && waiting["now"]?.text?.contains("Waiting for a person") == true)
         #expect(test.assistants.pending().count == 1)

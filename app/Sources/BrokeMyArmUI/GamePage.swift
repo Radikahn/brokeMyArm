@@ -56,7 +56,7 @@ struct GamePage: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityValue(showsAdvanced ? "Expanded" : "Collapsed")
-                if showsAdvanced { AdvancedSettings(bottle: entry.bottle, sharedWith: model.isAlone(entry) ? "" : " These settings apply to every game in this bottle.", model: model) }
+                if showsAdvanced { AdvancedSettings(bottle: entry.bottle, sharedWith: hasOwnBottle ? "" : " These settings apply to every game in this bottle.", model: model) }
             }
         }
         .formStyle(.grouped)
@@ -78,32 +78,34 @@ struct GamePage: View {
         }
         .confirmationDialog("Remove \(entry.name)?", isPresented: $asksToRemove) {
             // A bottle of its own takes the files inside it along anyway.
-            if files?.canDelete == true && (isOutsideBottle || !model.isAlone(entry)) {
-                Button(model.isAlone(entry) ? "Delete Game, Saved Games and Its Folder" : "Remove and Delete Its Folder", role: .destructive) {
-                    Task { await model.remove(entry.id, deletingFiles: true) }
+            if files?.canDelete == true && (isOutsideBottle || !hasOwnBottle) {
+                Button(hasOwnBottle ? "Delete Game, Saved Games and Its Folder" : "Remove and Delete Its Folder", role: .destructive) {
+                    Task { await model.remove(entry.id, deletingFiles: true, deletingBottle: hasOwnBottle) }
                 }
-                Button(model.isAlone(entry) ? "Delete Game and Saved Games, Keep the Folder" : "Remove from Library, Keep the Folder", role: .destructive) {
-                    Task { await model.remove(entry.id) }
+                Button(hasOwnBottle ? "Delete Game and Saved Games, Keep the Folder" : "Remove from Library, Keep the Folder", role: .destructive) {
+                    Task { await model.remove(entry.id, deletingBottle: hasOwnBottle) }
                 }
             } else {
-                Button(model.isAlone(entry) ? "Delete Game and Saved Games" : "Remove from Library", role: .destructive) { Task { await model.remove(entry.id) } }
+                Button(hasOwnBottle ? "Delete Game and Saved Games" : "Remove from Library", role: .destructive) { Task { await model.remove(entry.id, deletingBottle: hasOwnBottle) } }
             }
         } message: {
             Text(removalMessage)
         }
     }
 
+    /// Until the disk has been read, assume that the bottle has to stay.
+    private var hasOwnBottle: Bool { files?.hasOwnBottle == true }
     private var isOutsideBottle: Bool { !entry.game.program.uppercased().hasPrefix("C:") }
 
     private var removalMessage: String {
-        var text = model.isAlone(entry)
+        var text = hasOwnBottle
             ? "This deletes the bottle with its settings and saved games. It can't be undone."
-            : "Other games use the same bottle, so this only takes the game off the list."
+            : "There is more in its bottle, so this only takes the game off the list."
         if isOutsideBottle {
             text += " The game's files are in \(files?.folder?.path ?? "a folder that isn't there right now"), outside the bottle."
             text += files?.canDelete == true ? " BrokeMyArm made that folder, so you can delete it too." : " They stay there."
         } else {
-            if model.isAlone(entry) {
+            if hasOwnBottle {
                 text += " That includes BrokeMyArm's copy of the game. The folder you added it from isn't touched."
             } else {
                 text += files?.canDelete == true ? " You can delete its folder in the bottle too, or leave it there." : " Its files stay in the bottle."

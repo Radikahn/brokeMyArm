@@ -544,21 +544,13 @@ public final class AppModel {
         for addition in additions { await addition.task?.value }
     }
 
-    /// Whether removing the game would delete its bottle too.
-    public func isAlone(_ entry: GameEntry) -> Bool { entry.bottle.settings.games.count == 1 }
-
-    /// Deletes the game with its bottle, or only takes it off the list if other games
-    /// share the bottle. Ask the person first.
-    public func remove(_ ref: GameRef, deletingFiles: Bool = false) async {
+    /// Takes the game off the list. Ask the person before deleting anything along with it.
+    /// - Parameter deletingBottle: Only works for `GameFiles.hasOwnBottle`.
+    public func remove(_ ref: GameRef, deletingFiles: Bool = false, deletingBottle: Bool = false) async {
         guard let entry = entry(ref) else { return }
         await finishSaving()
         do {
-            if deletingFiles { try await workspace.bottles.removeGame(ref.game, in: ref.bottle, deletingFiles: true) }
-            if isAlone(entry) {
-                try await workspace.bottles.delete(ref.bottle)
-            } else if !deletingFiles {
-                try await workspace.bottles.forgetGame(ref.game, in: ref.bottle)
-            }
+            try await workspace.bottles.removeGame(ref.game, in: ref.bottle, deletingFiles: deletingFiles, deletingBottle: deletingBottle)
             reports[ref] = nil
         } catch {
             show(error, title: "\(entry.name) couldn't be removed")

@@ -31,7 +31,7 @@ struct DestinationTests {
         #expect(bottle.settings.folders == [BottleFolder(letter: "D", path: library.path)])
         #expect(game.program == #"D:\Tiny Orbit\Tiny Orbit.exe"# && game.folder == #"D:\Tiny Orbit"#)
         #expect(exists("disk/Library/Tiny Orbit/Tiny Orbit.exe") && exists("installed/Tiny Orbit/Tiny Orbit.exe"))
-        #expect(try store.files(of: ref.game, in: ref.bottle) == GameFiles(folder: library.appending(path: "Tiny Orbit"), canDelete: true))
+        #expect(try store.files(of: ref.game, in: ref.bottle) == GameFiles(folder: library.appending(path: "Tiny Orbit"), canDelete: true, hasOwnBottle: true))
 
         // A second one uses the same drive, in another folder.
         let other = try await store.addGame(newGame(.copy(to: library), bottle: ref.bottle))
@@ -120,5 +120,71 @@ struct DestinationTests {
         let running = try await test.runner.install(new)
         #expect(try store.bottle(running.bottle).settings.folders == [BottleFolder(letter: "D", path: library.path)])
         #expect(running.plan.process.arguments.contains(library.path))
+    }
+}
+
+struct RemovalTests {
+    private func add(_ test: TestWorkspace, _ name: String, to bottle: Bottle.ID? = nil, copyTo: URL? = nil) async throws -> GameRef {
+        try test.directory.file("installed/\(name)/\(name).exe", PEBuilder(imports: ["d3d9.dll"]).build())
+        var new = NewGame(try await GameScan.scan(test.directory.path("installed/\(name)")))
+        new.name = name
+        new.bottle = bottle
+        if let copyTo { new.destination = .copy(to: copyTo) }
+        return try await test.bottles.addGame(new)
+    }
+
+    /// The first game was only taken off the list, and its files and saves were to stay.
+    @Test func aBottleWithFilesOfAnotherGameStays() async throws {
+        let test = try TestWorkspace(), store = test.bottles
+        let first = try await add(test, "Racer"), second = try await add(test, "Orbit", to: first.bottle)
+        #expect(try !store.files(of: second.game, in: second.bottle).hasOwnBottle)
+        try await store.removeGame(first.game, in: first.bottle, deletingFiles: false)
+        #expect(try !store.files(of: second.game, in: second.bottle).hasOwnBottle)
+        await #expect(throws: CoreError.self) { try await store.removeGame(second.game, in: second.bottle, deletingFiles: true, deletingBottle: true) }
+        #expect(FileManager.default.fileExists(atPath: store.paths(first.bottle).driveC.path + "/Games/Racer/Racer.exe"))
+        #expect(FileManager.default.fileExists(atPath: store.paths(first.bottle).driveC.path + "/Games/Orbit/Orbit.exe"))
+    }
+
+    @Test func aBottleWithAnInstalledProgramStays() async throws {
+        let test = try TestWorkspace(), ref = try await add(test, "Racer"), driveC = test.bottles.paths(ref.bottle).driveC
+        try FileManager.default.createDirectory(at: driveC.appending(path: "Program Files/Common Files"), withIntermediateDirectories: true)
+        #expect(try test.bottles.files(of: ref.game, in: ref.bottle).hasOwnBottle)
+        try FileManager.default.createDirectory(at: driveC.appending(path: "Program Files/Marble"), withIntermediateDirectories: true)
+        #expect(try !test.bottles.files(of: ref.game, in: ref.bottle).hasOwnBottle)
+    }
+
+    @Test func aFolderThatIsAnotherBottlesDriveStays() async throws {
+        let test = try TestWorkspace()
+        try FileManager.default.createDirectory(at: test.directory.path("games"), withIntermediateDirectories: true)
+        let ref = try await add(test, "Racer", copyTo: test.directory.path("games")), other = try await test.bottles.create(name: "Other")
+        #expect(try test.bottles.files(of: ref.game, in: ref.bottle).canDelete)
+        _ = try await test.bottles.addFolder(test.directory.path("games/Racer"), to: other.id)
+        #expect(try !test.bottles.files(of: ref.game, in: ref.bottle).canDelete)
+    }
+
+    @Test func aLaunchersBottleTakesNoOtherGame() async throws {
+        let test = try TestWorkspace(launcher: TestLauncher.recipe)
+        let setup = try test.directory.file("downloads/MoonbaseSetup.exe", PEBuilder().build())
+        let recipe = try #require(test.runner.recipes.launcher("moonbase"))
+        let id = try await test.runner.install(NewInstallation(name: "Moonbase", installer: setup, isSandboxed: false, launcher: recipe)).bottle
+        _ = try await test.runner.stop(id)
+        await #expect(throws: CoreError.self) { try await add(test, "Racer", to: id) }
+        // One that got there before this rule.
+        let game = Game(name: "Racer", program: #"C:\Games\Racer\Racer.exe"#)
+        _ = try await test.bottles.updateSettings(id) { $0.games = [game] }
+        #expect(try !test.bottles.files(of: game.id, in: id).hasOwnBottle)
+    }
+
+    /// `sandboxed-wine` says never to do this.
+    @Test func nothingFromTheSandboxRunsOutsideIt() async throws {
+        let test = try TestWorkspace()
+        let closed = try await test.bottles.create(name: "Closed"), open = try await test.bottles.create(name: "Open", isSandboxed: false)
+        let program = try test.program("shared/planted.exe"), inside = closed.paths.driveC.path + "/planted.exe"
+        try FileManager.default.copyItem(atPath: program, toPath: inside)
+        _ = try await test.bottles.addFolder(test.directory.path("shared"), to: closed.id)
+        for path in [program, inside] {
+            await #expect(throws: CoreError.self) { try await test.runner.launch(LaunchRequest(program: path), in: open.id) }
+        }
+        _ = try await test.runner.launch(LaunchRequest(program: test.program("own/fine.exe")), in: open.id)
     }
 }

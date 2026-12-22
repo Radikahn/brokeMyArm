@@ -39,6 +39,7 @@ public struct ProgramRunner: Sendable {
         // Plan again now that no program of another mode can be changing the bottle.
         let plan = try plan(request, in: id)
         try store.checkSharing(bottle.settings.folders.map(\.path), isSandboxed: plan.isSandboxed, except: id)
+        if !plan.isSandboxed { try store.checkOrigin([plan.program.url, plan.process.workingDirectory], except: id) }
         try bottle.paths.writeDrives(bottle.settings.folders, isRunning: sessions.activity(bottle.paths).isRunning)
         if plan.isSandboxed {
             // Before the program starts, so that no crash or failure can skip it.

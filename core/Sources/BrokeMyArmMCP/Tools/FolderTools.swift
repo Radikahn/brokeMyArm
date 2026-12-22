@@ -19,7 +19,7 @@ extension Tool {
         }
         let notes = try call.workspace.bottles.folderNotes(folder, for: bottle.id)
         return try await call.job("Give \(bottle.name) a folder") { job in
-            try await job.ask("Let programs in \"\(bottle.name)\" use a folder?", message: Tool.question(bottle, folder, notes))
+            try await call.ask(job, about: bottle, "Let programs in \"\(bottle.name)\" use a folder?", message: Tool.question(bottle, folder, notes))
             try Tool.requireSame(folder)
             let drive = try await call.workspace.bottles.addFolder(folder, to: bottle.id, letter: letter)
             return ["bottle": .name(bottle.name), "drive": .string(drive.windowsPath), "folder": .name(drive.path)]
@@ -40,7 +40,7 @@ extension Tool {
         }
         let notes = try call.workspace.bottles.folderNotes(folder, for: bottle.id)
         return try await call.job("Point drive \(letter): of \(bottle.name) at another folder") { job in
-            try await job.ask("Change drive \(letter): of \"\(bottle.name)\"?", message: Tool.question(bottle, folder, notes))
+            try await call.ask(job, about: bottle, "Change drive \(letter): of \"\(bottle.name)\"?", message: Tool.question(bottle, folder, notes))
             try Tool.requireSame(folder)
             let drive = try await call.workspace.bottles.changeFolder(letter, of: bottle.id, to: folder)
             return ["bottle": .name(bottle.name), "drive": .string(drive.windowsPath), "folder": .name(drive.path)]
@@ -63,7 +63,7 @@ extension Tool {
     private static func question(_ bottle: Bottle, _ folder: URL, _ notes: [FolderNote]) -> String {
         let warnings = notes.filter { $0 != .holdsFiles }.map { " " + PlainText.clean($0.message, limit: 400) }.joined()
         return "Programs in this bottle will be able to read, change and delete everything in this folder:\n\n"
-            + PlainText.clean(folder.path, limit: 1000) + (warnings.isEmpty ? "" : "\n\n" + warnings.dropFirst())
+            + PlainText.visible(folder.path) + (warnings.isEmpty ? "" : "\n\n" + warnings.dropFirst())
     }
 
     /// The answer was about one folder, so it mustn't count for another that took its place.

@@ -58,7 +58,7 @@ let folderChecks = [
         let bottle = try app.main { app.model.games.first { $0.name == "Second Racer" }!.bottle }
         let files = bottle.macURL(windowsPath: try app.main { app.model.games.first { $0.name == "Second Racer" }!.game.folder! })!
         try app.choose("Remove…", from: "More")
-        try app.see("Other games use the same bottle")
+        try app.see("There is more in its bottle")
         try app.press("Remove and Delete Its Folder")
         try app.expect("the game and its files to be gone") { !app.model.games.contains { $0.name == "Second Racer" } && !FileManager.default.fileExists(atPath: files.path) }
         try app.expect("the bottle to stay") { app.model.bottles.contains { $0.id == bottle.id } }

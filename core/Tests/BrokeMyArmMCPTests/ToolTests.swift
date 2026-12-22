@@ -94,7 +94,9 @@ struct ToolTests {
         let test = try await TestServer()
         _ = try await test.test.runner.launch(game: test.ref.game, in: test.ref.bottle)
         #expect(try await test.error("play_game", ["game": "Tiny Orbit"]).contains("already running"))
-        #expect(try await test.call("stop_bottle", ["bottle": "Tiny Orbit"])["was_running"] == true)
+        async let stopped = test.call("stop_bottle", ["bottle": "Tiny Orbit"])
+        _ = try await test.person(says: true)
+        #expect(try await stopped["result"]?["was_running"] == true)
         #expect(try await test.call("get_game", ["game": "Tiny Orbit"])["last_run"]?["ended"] == "ended, and its log shows no crash")
     }
 

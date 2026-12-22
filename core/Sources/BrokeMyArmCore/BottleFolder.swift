@@ -300,6 +300,19 @@ extension BottleStore {
     }
 }
 
+extension BottleStore {
+    /// Nothing that a sandboxed program could have made or changed may run without the
+    /// sandbox: not from its bottle, and not from a folder that it may write to.
+    func checkOrigin(_ files: [URL], except id: Bottle.ID) throws {
+        for other in try list().bottles where other.id != id && other.settings.sandbox {
+            for folder in [other.paths.directory.path] + other.settings.folders.map(\.path) {
+                guard let file = files.first(where: { FolderRules.contains(folder, $0.path) }) else { continue }
+                throw CoreError.folderSharedAcrossSandbox(path: file.path, bottle: other.name, isSandboxed: true)
+            }
+        }
+    }
+}
+
 extension Bottle {
     func folder(_ letter: String) throws -> BottleFolder {
         let letter = letter.uppercased().replacing(":", with: "").replacing("\\", with: "")

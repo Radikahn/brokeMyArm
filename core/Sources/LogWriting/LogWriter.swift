@@ -187,6 +187,11 @@ private final class Writer: @unchecked Sendable { // Only its own thread uses it
         var text: [UInt8] = [], lost = 0
         while let chunk = queue.next() {
             text.removeAll(keepingCapacity: true)
+            if output?.waitsTooLong == true {
+                formatter.breakLine(into: &text)
+                _ = output?.write(text, startsLine: false)
+                text.removeAll(keepingCapacity: true)
+            }
             let startsLine = formatter.isAtLineStart
             lost += chunk.lost
             if lost > 0 { formatter.note("(\(lost) lines were left out here, because they came too fast)", time: chunk.time, into: &text) }

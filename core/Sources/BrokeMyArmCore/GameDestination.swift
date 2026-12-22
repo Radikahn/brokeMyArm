@@ -14,8 +14,11 @@ public enum GameDestination: Hashable, Sendable {
 public struct GameFiles: Hashable, Sendable {
     /// Its folder on the Mac. Nil if the game doesn't say, or its drive isn't there.
     public let folder: URL?
-    /// True only for a folder that BrokeMyArm made and that no other game uses.
+    /// True only for a folder that BrokeMyArm made and that nothing else uses.
     public let canDelete: Bool
+    /// Whether the bottle is only there for this game, so that it can go with it. False
+    /// if it has a launcher, another program, or the files of a game that isn't listed.
+    public let hasOwnBottle: Bool
 }
 
 extension BottleStore {
@@ -40,7 +43,25 @@ extension BottleStore {
     public func files(of id: Game.ID, in bottleID: Bottle.ID) throws -> GameFiles {
         let bottle = try bottle(bottleID), game = try game(id, in: bottleID)
         let folder = game.folder.flatMap { bottle.macURL(windowsPath: $0) }
-        return GameFiles(folder: folder, canDelete: try ownedFolder(game, bottle) != nil)
+        return GameFiles(folder: folder, canDelete: try ownedFolder(game, bottle) != nil, hasOwnBottle: isAlone(game, bottle))
+    }
+
+    private func isAlone(_ game: Game, _ bottle: Bottle) -> Bool {
+        let settings = bottle.settings
+        guard settings.games.map(\.id) == [game.id], settings.launcher == nil, settings.installation == nil else { return false }
+        func others(in folder: String, except usual: Set<String> = []) -> Bool {
+            let path = bottle.paths.driveC.path + "/" + folder
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: path) else { return access(path, F_OK) == 0 }
+            return names.contains { name in
+                !name.hasPrefix(".") && !usual.contains(name.lowercased())
+                    && bottle.macURL(windowsPath: game.program).map { FolderRules.contains(path + "/" + name, $0.path) } != true
+            }
+        }
+        if others(in: Self.gamesFolder) { return false }
+        // What an installer put next to its own game belongs to that game.
+        let isInstalled = game.program.lowercased().hasPrefix("c:\\program files")
+        let windows: Set = ["common files", "internet explorer", "windows media player", "windows nt"]
+        return isInstalled || !["Program Files", "Program Files (x86)"].contains { others(in: $0, except: windows) }
     }
 
     /// The folder we made for a game, if it's still that folder and only this game uses it.
@@ -61,6 +82,7 @@ extension BottleStore {
         guard let info = parent.info(name), info.st_mode & S_IFMT == S_IFDIR, UInt64(info.st_ino) == made else { return nil }
         let target = url.path
         for other in try list().bottles {
+            if other.settings.folders.contains(where: { FolderRules.contains(target, $0.path) }) { return nil }
             for game2 in other.settings.games where other.id != bottle.id || game2.id != game.id {
                 guard let theirs = other.macURL(windowsPath: game2.program)?.path else { continue }
                 if FolderRules.contains(target, theirs) { return nil }
@@ -71,11 +93,19 @@ extension BottleStore {
 
     /// Takes a game off the list, and deletes its folder if asked to. Only a folder
     /// that BrokeMyArm made is ever deleted.
+    /// - Parameter deletingBottle: Also delete the bottle. Throws, and deletes nothing, if
+    ///   it isn't the game's own any more. See `GameFiles.hasOwnBottle`.
     @concurrent
-    public func removeGame(_ id: Game.ID, in bottleID: Bottle.ID, deletingFiles: Bool) async throws {
+    public func removeGame(_ id: Game.ID, in bottleID: Bottle.ID, deletingFiles: Bool, deletingBottle: Bool = false) async throws {
         let (_, lock) = try await lock(bottleID)
         defer { lock.release() }
         let bottle = try bottle(bottleID), game = try game(id, in: bottleID)
+        if deletingBottle {
+            guard isAlone(game, bottle) else {
+                throw CoreError.invalidSetting(reason: "there is more than \"\(game.name)\" in the bottle \"\(bottle.name)\" now, so nothing was deleted")
+            }
+            if !deletingFiles { try requireStopped(bottleID, name: bottle.name, action: "delete") }
+        }
         if deletingFiles {
             _ = try await sessions.waitUntilStopped(bottle.paths, timeout: .seconds(6))
             try requireStopped(bottleID, name: bottle.name, action: "delete files of")
@@ -89,6 +119,7 @@ extension BottleStore {
             }
             try folder.parent.removeTree(folder.name)
         }
+        if deletingBottle { return try deleteLocked(bottleID) }
         try save(bottleID) { $0.games.removeAll { $0.id == id } }
     }
 }

@@ -41,7 +41,8 @@ extension Tool {
         "update_bottle", title: "Change a bottle's settings", .changes,
         """
         Renames a bottle, or changes the settings that all programs in it start with: graphics method, DLL overrides, environment variables. \
-        get_bottle shows them. A null value in a map removes that name. It counts from the next start.
+        get_bottle shows them. A null value in a map removes that name. It counts from the next start. \
+        In a bottle without a sandbox, the person is asked about variables and overrides, so pass all of them in one call.
         """,
         parameters: [
             .bottle,
@@ -74,12 +75,19 @@ extension Tool {
                 parsed[dll] = .some(nil)
             }
         }
-        // These load code into Wine's own process on the Mac, which no sandbox setting of ours covers.
-        let loaders = (variables ?? [:]).filter { $0.value != nil && ($0.key.hasPrefix("DYLD_") || $0.key.hasPrefix("LD_")) }.keys.sorted()
+        // Without a sandbox, any of these can make a program load code that reaches the
+        // person's files. DYLD_ and LD_ load it into Wine itself, on the Mac.
+        let isOpen = !bottle.settings.sandbox
+        let newVariables = (variables ?? [:]).filter { key, value in
+            bottle.settings.environment[key] != value && (isOpen || value != nil && (key.hasPrefix("DYLD_") || key.hasPrefix("LD_")))
+        }
+        let newOverrides = parsed.filter { isOpen && bottle.settings.dllOverrides[$0.key] != $0.value }
+        let lines = newVariables.sorted { $0.key < $1.key }.map { key, value in value.map { "\(key)=\($0)" } ?? "\(key): removed" }
+            + newOverrides.sorted { $0.key < $1.key }.map { "\($0.key).dll: \($0.value?.rawValue ?? "removed")" }
         return try await call.job("Change the bottle \(bottle.name)") { [parsed] job in
-            if !loaders.isEmpty {
-                let lines = loaders.map { "\($0)=\(variables?[$0].flatMap { $0 } ?? "")" }.joined(separator: "\n")
-                try await job.ask("Let programs in \"\(bottle.name)\" load extra code?", message: "These variables make macOS load code into everything that runs in the bottle:\n\(lines)")
+            if !lines.isEmpty {
+                try await call.ask(job, about: bottle, "Change what programs in \"\(bottle.name)\" start with?", message: (isOpen ? "The bottle has no sandbox, so a program that loads other code because of this can read, change and delete your files." : "This makes macOS load code into everything that runs in the bottle.")
+                    + "\n\n" + lines.map { PlainText.visible($0) }.joined(separator: "\n"))
             }
             var changed = bottle
             // First, because it's the one that can be refused.
@@ -119,7 +127,7 @@ extension Tool {
             throw ToolError("\"\(bottle.name)\" is running. stop_bottle ends it first.")
         }
         return try await call.job("Delete the bottle \(bottle.name)") { job in
-            try await job.ask("Delete the bottle \"\(bottle.name)\"?", message: call.deletionMessage(bottle))
+            try await call.ask(job, about: bottle, "Delete the bottle \"\(bottle.name)\"?", message: await call.deletionMessage(bottle))
             if bottle.settings.installation != nil { _ = try await call.workspace.runner.stop(bottle.id) }
             try await call.workspace.bottles.delete(bottle.id)
             return ["deleted": .name(bottle.name)]
@@ -129,12 +137,15 @@ extension Tool {
 
 extension ToolCall {
     /// What deleting a bottle takes with it.
-    func deletionMessage(_ bottle: Bottle) -> String {
-        let games = bottle.settings.games.map(\.name)
-        var message = "This deletes everything in it" + (games.isEmpty ? "" : ", including \(games.joined(separator: ", ")) and saved games") + ". It can't be undone."
+    func deletionMessage(_ bottle: Bottle) async -> String {
+        var message = "This deletes everything in it, including saved games. It can't be undone."
+        if bottle.settings.launcher != nil, let status = try? await launcherStatus(bottle) {
+            let games = status.library.games.map { PlainText.visible($0.name) }
+            message += " \(status.recipe.name) is in it" + (games.isEmpty ? "." : ", with \(games.prefix(8).joined(separator: ", "))\(games.count > 8 ? " and \(games.count - 8) more games" : "").")
+        }
         let folders = bottle.settings.folders
         if !folders.isEmpty {
-            message += " These folders on your Mac, and the files in them, stay: \(folders.map { "\($0.letter): \($0.path)" }.joined(separator: ", "))."
+            message += " These folders on your Mac, and the files in them, stay: \(folders.map { "\($0.letter): \(PlainText.visible($0.path))" }.joined(separator: ", "))."
         }
         return message
     }

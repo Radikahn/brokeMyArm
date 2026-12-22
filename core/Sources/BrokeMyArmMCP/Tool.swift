@@ -205,6 +205,7 @@ struct ServerParts: Sendable {
     let app: AppOpener
     let jobs = Jobs()
     let runs = Runs()
+    let started = Started()
     /// How long a call waits for a job. The shortest limit of a client that we know of
     /// is 60 seconds.
     var patience = Duration.seconds(20)

@@ -99,6 +99,10 @@ extension BottleStore {
     @concurrent
     public func addGame(_ new: NewGame, progress: @Sendable (BottleProgress) -> Void = { _ in }) async throws -> GameRef {
         try Game.validateName(new.name)
+        // The launcher looks after what's in its bottle, and removing one goes with the other.
+        if let id = new.bottle, case let bottle = try bottle(id), bottle.settings.launcher != nil {
+            throw CoreError.invalidSetting(reason: "\"\(bottle.name)\" belongs to a game launcher. Add the game to another bottle")
+        }
         // Reads the header, so a file that has disappeared or changed is noticed early.
         _ = try WindowsProgram(url: new.program.isEmpty ? new.source : new.source.appending(path: new.program))
         let estimate = estimate(new)

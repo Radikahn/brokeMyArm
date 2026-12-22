@@ -37,12 +37,20 @@ public struct Approval: Codable, Identifiable, Hashable, Sendable {
     init(client: String, title: String, message: String, limit: TimeInterval) {
         id = UUID()
         self.client = PlainText.clean(client, limit: 60)
-        self.title = PlainText.clean(title, limit: 300)
-        self.message = PlainText.clean(message, limit: 2000, keepsLines: true)
+        self.title = PlainText.clean(PlainText.visible(title), limit: Self.titleLimit)
+        self.message = PlainText.clean(PlainText.visible(message, keepsLines: true), limit: Self.messageLimit, keepsLines: true)
         // Whole seconds, so that writing and reading it changes nothing.
         created = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded())
         expires = created.addingTimeInterval(limit)
         asker = ProcessIdentity(pid: getpid())
+    }
+
+    static let titleLimit = 300, messageLimit = 2000
+
+    /// Whether the person would see all of it. A question that is cut off could leave out
+    /// what matters most.
+    public static func fits(title: String, message: String) -> Bool {
+        PlainText.visible(title).count <= titleLimit && PlainText.visible(message, keepsLines: true).count <= messageLimit
     }
 
     var isCurrent: Bool { expires > .now && asker?.isAlive == true }
@@ -144,6 +152,19 @@ extension Workspace {
 
 /// Makes text from Windows programs safe to show and to pass on.
 public enum PlainText {
+    /// For a question about something: shows characters that can't be seen as their code,
+    /// because `set<U+200B>up.exe` isn't `setup.exe`.
+    public static func visible(_ text: String, keepsLines: Bool = false) -> String {
+        text.unicodeScalars.map { scalar in
+            switch scalar.properties.generalCategory {
+            case .control where scalar == "\n" && keepsLines: "\n"
+            case .control, .lineSeparator, .paragraphSeparator: " "
+            case .format, .surrogate, .privateUse, .unassigned: "<U+" + String(scalar.value, radix: 16, uppercase: true) + ">"
+            default: String(scalar)
+            }
+        }.joined()
+    }
+
     /// Removes characters that can't be seen or that change the direction of the text
     /// around them, and shortens it.
     public static func clean(_ text: String, limit: Int, keepsLines: Bool = false) -> String {

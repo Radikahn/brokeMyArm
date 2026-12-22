@@ -68,7 +68,7 @@ struct LibraryTests {
 
         // Removing one of them must leave the bottle alone.
         let entry = try #require(model.entry(first))
-        #expect(!model.isAlone(entry))
+        #expect(await model.files(of: first)?.hasOwnBottle == false)
         await model.remove(first)
         #expect(model.games.map(\.name) == ["Second"] && model.notice == nil)
         #expect(FileManager.default.fileExists(atPath: try #require(entry.programURL).path))
@@ -189,12 +189,12 @@ struct LibraryTests {
     @Test func removeAGame() async throws {
         let app = try await TestApp(), ref = try await app.game(), model = app.model
         model.selection = .game(ref)
-        #expect(model.isAlone(try #require(model.entry(ref))))
+        #expect(await model.files(of: ref)?.hasOwnBottle == true)
         await model.play(ref)
-        await model.remove(ref)
+        await model.remove(ref, deletingBottle: true)
         #expect(model.notice != nil && model.games.count == 1, "Not while it runs")
         await model.stop(ref.bottle)
-        await model.remove(ref)
+        await model.remove(ref, deletingBottle: true)
         #expect(model.games.isEmpty && model.selection == .library)
         #expect(try app.test.bottles.list().bottles.isEmpty)
     }

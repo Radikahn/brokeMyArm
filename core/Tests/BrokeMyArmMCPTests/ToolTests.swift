@@ -52,6 +52,8 @@ struct ToolTests {
         let test = try await TestServer()
         let on = try await test.call("update_game", ["game": "Tiny Orbit", "frame_rate": true])
         #expect(on["frame_rate"] == true && on["note"]?.text?.hasPrefix("Saved.") == true)
+        // What the stand-in game draws with isn't in its program.
+        #expect(on["note"]?.text?.contains("overlay may not appear") == true)
         #expect(try await test.call("get_game", ["game": "Tiny Orbit"])["settings"]?["frame_rate"] == true)
         let other = try await test.call("update_game", ["game": "Tiny Orbit", "frame_rate": true, "method": "wine"])
         #expect(other["note"]?.text?.contains("only shows in games that DXMT draws") == true)

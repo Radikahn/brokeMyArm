@@ -166,9 +166,13 @@ extension Tool {
             if fullScreen == true, let engine = try? call.workspace.engines.engine(found.bottle.settings.engine), !engine.showsDesktopsAtAnySize {
                 notes.append(Engine.windowCaution)
             }
-            if frameRate == true, let program = found.bottle.macURL(windowsPath: game.program).flatMap({ try? WindowsProgram(url: $0) }),
-               let problem = MethodAdvice(program: program, engine: try? call.workspace.engines.engine(found.bottle.settings.engine)).frameRateProblem(game, in: found.bottle.settings) {
-                notes.append(PlainText.clean(problem, limit: 300))
+            if frameRate == true, let program = found.bottle.macURL(windowsPath: game.program).flatMap({ try? WindowsProgram(url: $0) }) {
+                if let problem = MethodAdvice(program: program, engine: try? call.workspace.engines.engine(found.bottle.settings.engine)).frameRateProblem(game, in: found.bottle.settings) {
+                    notes.append(PlainText.clean(problem, limit: 300))
+                } else if program.directXVersions.isEmpty {
+                    // Common: many games only decide when they start.
+                    notes.append("The program doesn't say that it uses DirectX, so the overlay may not appear. Tell the person: if there is none, the frame rate of this game can't be shown here.")
+                }
             }
             return .fields([
                 "name": .name(game.name), "program": .name(game.program), "arguments": .array(game.arguments.map(JSON.name)),

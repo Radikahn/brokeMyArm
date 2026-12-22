@@ -50,7 +50,11 @@ add() { "$bma" game add "$work/files/$1" --name "$1" --window game --engine "$(b
 if [ ! -f "$work/ready" ]; then
   rm -rf "$work"
   mkdir -p "$work/cache/engines" "$work/files" "$work/recipes"
-  ln -s "$engine" "$old" "$work/cache/engines/"
+  # Copies, which take no space on APFS: an assistant can remove engines. The third one
+  # isn't used by any game.
+  for one in "$engine" "$old" "$real/engines/prebuilt-wine-11.23-dxmt-0.81"; do
+    [ ! -d "$one" ] || cp -Rc "$one" "$work/cache/engines/"
+  done
   cp -R "$root"/recipes/* "$work/recipes/"
   echo 'int moon_audio(void) { return 1; }' | "$cc/x86_64-w64-mingw32-clang" -x c -shared -o "$work/moonaudio.dll" -Wl,--out-implib,"$work/moonaudio.a" -
   game "Tiny Orbit" orbit x86_64 -DAUDIO "$work/moonaudio.a"

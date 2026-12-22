@@ -105,7 +105,7 @@ Found by a second look at our changes to Wine and DXMT, and not fixed:
 
 Do these with the display on. Build the app with `app/build.sh` and an engine with `engine/build.sh`, which prints its folder (`$engine` below).
 
-1. **Most Wanted's speed in a race.** Run `BMA_HUD=1 recipes/nfs-most-wanted-2012/play.sh`, drive a race and note the frame rate in the overlay. Then quit and repeat with `BMA_DESKTOP=1920x1080 BMA_HUD=1 recipes/nfs-most-wanted-2012/play.sh`.
+1. **Most Wanted's speed in a race.** In the app, turn on **Show frame rate** on the game's page, play, drive a race and note the frame rate in the overlay. Then quit, choose 1920 × 1080 as the window size and in the game's own settings, and repeat. Without the app: run `BMA_HUD=1 recipes/nfs-most-wanted-2012/play.sh`, drive a race and note the frame rate in the overlay. Then quit and repeat with `BMA_DESKTOP=1920x1080 BMA_HUD=1 recipes/nfs-most-wanted-2012/play.sh`.
 2. **Pictures in windows.** `tools/test-turn engine/window-test/run.sh "$engine"` must finish without FAIL.
 3. **Resizing and full screen.** Follow [Five minutes with Most Wanted](../engine/README.md#five-minutes-with-most-wanted). What else nobody has seen is listed [above it](../engine/README.md#what-a-person-has-to-check).
 4. **VoiceOver.** Open the app, press Command-F5 and go through the library, a game's page and Settings with Control-Option and the arrow keys. Every control should say what it is.

@@ -12,7 +12,7 @@ struct ToolTests {
         let id = try #require(bottle["games"]?.items?.first?["id"])
         let game = try await test.call("get_game", ["game": id])
         #expect(game["program"]?["type"] == "32-bit" && game["engine"] == "engine-1")
-        #expect(game["settings"] == ["program": #"C:\Games\Tiny Orbit\orbit.exe"#, "arguments": [], "method": "automatic", "window": "1280x720", "full_screen": false])
+        #expect(game["settings"] == ["program": #"C:\Games\Tiny Orbit\orbit.exe"#, "arguments": [], "method": "automatic", "window": "1280x720", "full_screen": false, "frame_rate": false])
         #expect(game["other_programs"] == [#"C:\Games\Tiny Orbit\editor.exe"#])
         #expect(game["methods"]?.items?.contains { $0["fit"] == "recommended" } == true)
         #expect(try await test.call("get_bottle", ["bottle": "tiny orbit"])["dll_overrides"] == [:])
@@ -46,6 +46,16 @@ struct ToolTests {
         // Nothing else can be made to run this way.
         #expect(try await test.error("update_game", ["game": "Tiny Orbit", "program": #"C:\windows\regedit.exe"#]).contains("editor.exe"))
         #expect(try await test.error("update_game", ["game": "Tiny Orbit", "window": "big"]).contains("1280x720"))
+    }
+
+    @Test func frameRate() async throws {
+        let test = try await TestServer()
+        let on = try await test.call("update_game", ["game": "Tiny Orbit", "frame_rate": true])
+        #expect(on["frame_rate"] == true && on["note"] == nil)
+        #expect(try await test.call("get_game", ["game": "Tiny Orbit"])["settings"]?["frame_rate"] == true)
+        let other = try await test.call("update_game", ["game": "Tiny Orbit", "frame_rate": true, "method": "wine"])
+        #expect(other["note"]?.text?.contains("only shows in games that DXMT draws") == true)
+        #expect(try await test.call("update_game", ["game": "Tiny Orbit", "frame_rate": false])["frame_rate"] == false)
     }
 
     @Test func playUntilItCrashes() async throws {

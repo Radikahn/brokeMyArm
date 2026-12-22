@@ -156,6 +156,20 @@ public struct GamePage: View {
                      label: "Change to an engine with full screen")
             }
             methods
+            frameRate
+        }
+    }
+
+    /// Only where it can work, or to turn it off again.
+    @ViewBuilder private var frameRate: some View {
+        if let advice {
+            let problem = advice.frameRateProblem(entry.game, in: entry.bottle.settings)
+            if problem == nil || entry.game.showsFrameRate {
+                Toggle(isOn: Binding { entry.game.showsFrameRate } set: { new in model.update(entry.id) { $0.showsFrameRate = new } }) {
+                    Text("Show frame rate")
+                    Text(problem ?? "In Metal's overlay, on top of the game's picture.")
+                }
+            }
         }
     }
 

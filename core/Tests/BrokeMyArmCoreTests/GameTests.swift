@@ -259,6 +259,15 @@ struct GameStoreTests {
         }
     }
 
+    @Test func frameRateIsStored() throws {
+        // A file from before the setting has it off.
+        let old = Data(#"{"version": 1, "name": "A", "games": [{"id": "\#(UUID())", "name": "G", "program": "C:\\g.exe"}]}"#.utf8)
+        var settings = try BottleSettings.read(old, path: "x")
+        #expect(settings.games.first?.showsFrameRate == false)
+        settings.games[0].showsFrameRate = true
+        #expect(try BottleSettings.read(settings.encoded(), path: "x").games.first?.showsFrameRate == true)
+    }
+
     @Test func fullScreenIsStored() throws {
         var settings = BottleSettings(name: "A", games: [Game(name: "G", program: #"C:\g.exe"#)])
         #expect(try BottleSettings.read(settings.encoded(), path: "x").games.first?.startsInFullScreen == false)

@@ -10,10 +10,9 @@
 #                   fails, because winemac.so doesn't export what DXMT needs.
 # wine-8.16-3shain  The Wine that DXMT's own CI uses, by DXMT's author. DXMT
 #                   can draw in windows. It is much older, and `wine --version`
-#                   calls it wine-8.17. Give it its own prefixes, and keep
-#                   mscoree disabled or a new prefix asks to install Mono.
-#                   32-bit Direct3D 9 and older crash at startup, so only use
-#                   it for DirectX 10 and 11.
+#                   calls it wine-8.17. Give it its own prefixes. 32-bit
+#                   Direct3D 9 and older crash at startup, so only use it for
+#                   DirectX 10 and 11.
 #
 # Everything goes in $BMA_CACHE (default: ~/Library/Caches/brokemyarm).
 set -euo pipefail
@@ -74,5 +73,14 @@ if [ ! -d "$engine" ]; then
     cp "$work"/dxmt/v0.81/$arch/* "$built/lib/wine/$arch/"
   done
   mv "$built" "$engine"
+fi
+
+# This Wine ships an older Mono than the one it looks for. Without the right one, it
+# opens a window for every new prefix, and setup waits until someone clicks.
+if [ "$choice" = wine-8.16-3shain ] && [ ! -d "$engine/share/wine/mono/wine-mono-8.0.0" ]; then
+  mono=$(fetch https://dl.winehq.org/wine/wine-mono/8.0.0/wine-mono-8.0.0-x86.tar.xz \
+    14c7d76780b79dc62d8ed9d1759e7adcfa332bb2406e2e694dee7b2128cc7a77)
+  tar xf "$mono" -C "$work"
+  mv "$work/wine-mono-8.0.0" "$engine/share/wine/mono/"
 fi
 echo "$engine"

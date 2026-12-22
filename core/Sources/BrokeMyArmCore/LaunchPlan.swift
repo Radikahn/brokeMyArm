@@ -1,0 +1,159 @@
+import Foundation
+
+/// What someone asked to run.
+public struct LaunchRequest: Sendable, Hashable {
+    /// A path on the Mac, or a Windows path on the bottle's C drive.
+    public var program: String
+    public var arguments: [String]
+    /// Nil for the program's own folder, which is what most games expect.
+    public var workingDirectory: URL?
+    /// Nil for the bottle's setting.
+    public var method: MethodChoice?
+    /// Accept a method that probably won't work. See `MethodAssessment.canBeForced`.
+    public var forceMethod: Bool
+    /// Run with no network and no access to personal files. False means the bottle's
+    /// setting decides: it can't turn the sandbox off. A sandboxed run makes the
+    /// bottle stay sandboxed.
+    public var isSandboxed: Bool
+
+    public init(program: String, arguments: [String] = [], workingDirectory: URL? = nil, method: MethodChoice? = nil,
+                forceMethod: Bool = false, isSandboxed: Bool = false) {
+        self.program = program
+        self.arguments = arguments
+        self.workingDirectory = workingDirectory
+        self.method = method
+        self.forceMethod = forceMethod
+        self.isSandboxed = isSandboxed
+    }
+}
+
+/// Exactly what will be started. Making a plan starts nothing.
+public struct LaunchPlan: Sendable, Hashable {
+    public let program: WindowsProgram
+    public let engine: Engine
+    public let method: GraphicsMethod
+    public let methodReason: String
+    public let isSandboxed: Bool
+    public let process: ProcessSpec
+    /// Things worth telling the person, such as settings the sandbox ignores.
+    public let notes: [String]
+
+    init(request: LaunchRequest, bottle: Bottle, engine: Engine, sandboxTool: URL?, personalHome: URL) throws {
+        let paths = bottle.paths
+        let file = try Self.locate(request.program, paths: paths)
+        let program = try WindowsProgram(url: file)
+        guard engine.bitness.contains(program.bitness) else {
+            throw CoreError.engineCannotRun(engine: engine.id, program: program.name, bitness: program.bitness)
+        }
+        (method, methodReason) = try Self.chooseMethod(request: request, bottle: bottle, program: program, engine: engine)
+
+        var overrides = WineSupport.overrides(engine: engine).merging(method.dllOverrides) { $1 }
+        for (name, value) in bottle.settings.dllOverrides { overrides[name.lowercased()] = value }
+        let environment = WineSupport.environment(paths: paths)
+            .merging(method.environment) { $1 }
+            .merging(bottle.settings.environment) { $1 }
+            .merging(["WINEDLLOVERRIDES": WineSupport.overrideString(overrides), "WINEDEBUG": bottle.settings.wineDebug]) { $1 }
+
+        let folder = file.deletingLastPathComponent()
+        let working = try request.workingDirectory.map { try Self.realPath($0.path) } ?? folder
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: working.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            throw CoreError.fileProblem(action: "work in", path: working.path, reason: "it isn't a folder")
+        }
+
+        var notes: [String] = []
+        let isSandboxed = request.isSandboxed || bottle.settings.sandbox
+        if isSandboxed {
+            guard let sandboxTool, FileManager.default.isExecutableFile(atPath: sandboxTool.path) else { throw CoreError.sandboxToolMissing }
+            notes.append(bottle.settings.sandbox
+                ? "This bottle always uses the sandbox."
+                : "From now on, this bottle always uses the sandbox, because the program could change its Windows files.")
+            var arguments = ["--engine", engine.directory.path, "--run-dir", paths.data.path]
+            var readable: [URL] = []
+            for directory in [folder, working] where !Self.contains(paths.data, directory) && !readable.contains(directory) {
+                try Self.checkSandboxFolder(directory, personalHome: personalHome)
+                arguments += ["--read", directory.path]
+                readable.append(directory)
+            }
+            process = ProcessSpec(executable: sandboxTool, arguments: arguments + ["--", file.path] + request.arguments,
+                                  environment: environment, workingDirectory: working, log: nil, logsThroughPipe: true)
+            if !readable.isEmpty {
+                notes.append("In the sandbox, the program can read but not change \(readable.map(\.path).joined(separator: " and ")).")
+            }
+            let kept = ["WINE", "DXMT_", "DXVK_", "MTL_", "MVK_", "LC_"]
+            let dropped = bottle.settings.environment.keys.filter { key in key != "LANG" && !kept.contains(where: key.hasPrefix) }
+            if !dropped.isEmpty { notes.append("The sandbox doesn't pass on these variables from the bottle's settings: \(dropped.sorted().joined(separator: ", ")).") }
+        } else {
+            process = ProcessSpec(executable: engine.wine, arguments: [file.path] + request.arguments,
+                                  environment: environment, workingDirectory: working, log: nil)
+        }
+        self.program = program
+        self.engine = engine
+        self.isSandboxed = isSandboxed
+        self.notes = notes
+    }
+
+    private static func chooseMethod(request: LaunchRequest, bottle: Bottle, program: WindowsProgram, engine: Engine) throws -> (GraphicsMethod, String) {
+        let advice = MethodAdvice(program: program, engine: engine)
+        let choice = request.method ?? bottle.settings.graphicsMethod
+        guard case .method(let id) = choice else {
+            guard let method = advice.recommended else { throw CoreError.noSuitableMethod(program: program.name, explanation: advice.explanation) }
+            return (method, "Recommended. \(advice.explanation)")
+        }
+        let assessment = advice[id]
+        let source = request.method == nil ? "Set for this bottle." : "Chosen for this run."
+        guard assessment.isSuitable || (request.forceMethod && assessment.canBeForced) else {
+            throw CoreError.methodUnavailable(method: assessment.method.name, reasons: assessment.problems.map(\.message), canBeForced: assessment.canBeForced)
+        }
+        return (assessment.method, assessment.isSuitable ? source : "Forced. \(assessment.problems.map(\.message).joined(separator: " "))")
+    }
+
+    // MARK: Paths
+
+    /// Finds the program and resolves links, so later checks see where it really is.
+    static func locate(_ path: String, paths: BottlePaths) throws -> URL {
+        if path.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) {
+            throw CoreError.fileProblem(action: "open", path: path.filter { !$0.isNewline }, reason: "its path contains characters that can't be shown")
+        }
+        var macPath = path
+        if let match = path.wholeMatch(of: /[Cc]:[\\\/](.*)/) {
+            macPath = paths.driveC.path + "/" + match.1.replacing("\\", with: "/")
+        }
+        let absolute = URL(filePath: macPath).standardized
+        let real = try realPath(absolute.path)
+        if !contains(paths.data, real) {
+            // Compare real paths, because the same folder can be written several ways.
+            var folder = absolute.deletingLastPathComponent()
+            while folder.pathComponents.count > 1 {
+                if contains(paths.data, try realPath(folder.path)) {
+                    throw CoreError.bottleUnsafe(path: absolute.path, reason: "it's a link that leads out of the bottle")
+                }
+                folder.deleteLastPathComponent()
+            }
+        }
+        return real
+    }
+
+    private static func realPath(_ path: String) throws -> URL {
+        guard let real = realpath(path, nil) else {
+            if errno == ENOENT || errno == ENOTDIR { throw CoreError.fileNotFound(path: path) }
+            throw CoreError.fileProblem(action: "open", path: path, reason: posixReason())
+        }
+        defer { free(real) }
+        return URL(filePath: String(cString: real))
+    }
+
+    private static func contains(_ folder: URL, _ item: URL) -> Bool {
+        let outer = folder.pathComponents.filter { $0 != "/" }, inner = item.pathComponents.filter { $0 != "/" }
+        return inner.starts(with: outer)
+    }
+
+    /// The sandbox opens the program's whole folder for reading, so refuse folders
+    /// that hold a person's other files.
+    private static func checkSandboxFolder(_ folder: URL, personalHome: URL) throws {
+        let home = (try? realPath(personalHome.path)) ?? personalHome
+        let personal = ["Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures", "Public"].map { home.appending(path: $0) }
+        let isPersonal = contains(folder, home) || personal.contains { $0.pathComponents == folder.pathComponents }
+        guard !isPersonal else { throw CoreError.sandboxFolderTooBroad(path: folder.path) }
+    }
+}

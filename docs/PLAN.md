@@ -101,7 +101,7 @@ Do these with the display on. Build the app with `app/build.sh` and an engine wi
 
 1. **Most Wanted's speed in a race.** Run `BMA_HUD=1 recipes/nfs-most-wanted-2012/play.sh`, drive a race and note the frame rate in the overlay. Then quit and repeat with `BMA_DESKTOP=1920x1080 BMA_HUD=1 recipes/nfs-most-wanted-2012/play.sh`.
 2. **Pictures in windows.** `tools/test-turn engine/window-test/run.sh "$engine"` must finish without FAIL.
-3. **Resizing and full screen.** Start a game that has a window size. Drag the window's edges, then press Control-Option-Command-F twice. The list of what to look for is in [engine/README.md](../engine/README.md#what-a-person-has-to-check).
+3. **Resizing and full screen.** Follow [Five minutes with Most Wanted](../engine/README.md#five-minutes-with-most-wanted). What else nobody has seen is listed [above it](../engine/README.md#what-a-person-has-to-check).
 4. **VoiceOver.** Open the app, press Command-F5 and go through the library, a game's page and Settings with Control-Option and the arrow keys. Every control should say what it is.
 5. **Real clicks.** In the app, add a game with the file dialog, add another by dragging its folder onto the window, and use the menus and their shortcuts.
 6. **Keys with the screen locked.** This one is only needed if you want unattended tests that press keys: [recipes/nfs-most-wanted-2012](../recipes/nfs-most-wanted-2012/README.md) has `keys.sh`.

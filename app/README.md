@@ -8,7 +8,7 @@ app/build.sh                                      # prints where the app is
 open app/build/BrokeMyArm.app
 ```
 
-`build.sh` signs the app for this Mac only. It has the sandbox tool inside but no engine: it uses the ones in `~/Library/Caches/brokemyarm/engines`.
+`build.sh` signs the app for this Mac only. It has the sandbox tool and `bma-log`, which writes the logs, inside but no engine: it uses the ones in `~/Library/Caches/brokemyarm/engines`.
 
 ## What it does
 

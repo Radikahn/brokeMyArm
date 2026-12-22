@@ -59,7 +59,7 @@ public enum LogWriter {
     private static func read(_ input: Int32, into queue: Queue) {
         let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 1 << 18, alignment: 16)
         defer { buffer.deallocate() }
-        var line: [UInt8] = []
+        var line: [UInt8] = [], napped = false, busyReads = 0
         while true {
             if !line.isEmpty {
                 // Give the rest of the line a moment, because its start decides whose it is.
@@ -83,9 +83,11 @@ public enum LogWriter {
                     line = []
                 }
             }
-            // Wakes up less often while a program prints line by line. The pipe holds
-            // 64 KB, so only a sudden flood could fill it in this time.
-            if count < 4096 { usleep(2000) }
+            // Wakes up less often while a program prints line by line. Not in a flood,
+            // which fills the 64 KB that a pipe holds in less time than this.
+            if napped && count >= 8192 { busyReads = 1000 }
+            napped = count < 4096 && busyReads == 0
+            if napped { usleep(2000) } else if busyReads > 0 { busyReads -= 1 }
         }
         if !line.isEmpty { queue.add(line) }
     }

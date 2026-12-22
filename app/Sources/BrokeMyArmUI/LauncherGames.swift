@@ -1,0 +1,129 @@
+import BrokeMyArmCore
+import SwiftUI
+
+/// Play or Quit, for a launcher's game. Quitting leaves the launcher running.
+private struct LauncherPlayButton: View {
+    let game: LauncherGame
+    let status: LauncherStatus
+    let model: AppModel
+    @State private var asksToQuit = false
+
+    var body: some View {
+        PlayControl(name: game.name, state: model.state(of: game, in: status.id), size: .regular, canPlay: game.isInstalled) {
+            Task { await model.playLauncherGame(game, in: status.id) }
+        } quit: {
+            asksToQuit = true
+        }
+        .confirmationDialog("Quit \(game.name)?", isPresented: $asksToQuit) {
+            Button("Quit Game", role: .destructive) { Task { await model.quitLauncherGame(game, in: status.id) } }
+        } message: {
+            Text(Self.question(status))
+        }
+    }
+
+    static func question(_ status: LauncherStatus) -> String {
+        "This force quits the game. Progress you haven't saved is lost. It's safer to quit from the game's own menu. \(status.recipe.name) and its downloads keep running."
+    }
+}
+
+/// What can be done with a launcher's game, for its context menu.
+private struct LauncherGameCommands: View {
+    let game: LauncherGame
+    let status: LauncherStatus
+    let model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        switch model.state(of: game, in: status.id) {
+        case .stopped: Button("Play") { Task { await model.playLauncherGame(game, in: status.id) } }.disabled(!game.isInstalled)
+        case .running, .bottleBusy:
+            Button("Quit…") {
+                StopAlert.ask("Quit \(game.name)?", LauncherPlayButton.question(status), button: "Quit Game") { await model.quitLauncherGame(game, in: status.id) }
+            }
+        case .starting, .stopping: EmptyView()
+        }
+        Divider()
+        Button("Show \(status.recipe.name)") { model.selection = .launcher(status.id) }
+        // Only shows it. See `Finder`.
+        Button("Show in Finder") { if let folder = status.bottle.macURL(windowsPath: game.folder) { Finder.reveal(folder) } }.disabled(!game.isInstalled)
+        Button("Show Logs") { model.openLogs(LogTarget(status.bottle), openWindow) }
+    }
+}
+
+extension LauncherGame {
+    @MainActor func label(in status: LauncherStatus, _ model: AppModel) -> StatusLabel {
+        if model.state(of: self, in: status.id) == .running { return .running }
+        if let download {
+            let amount = download.total > 0 ? " \(download.fraction.formatted(.percent.precision(.fractionLength(0))))" : ""
+            return .plain((download.isPaused ? "Download paused" : isInstalled ? "Updating" : "Downloading") + amount)
+        }
+        if !isInstalled { return .plain("Not installed") }
+        return .plain(lastPlayed.map { LastPlayed.text($0) } ?? "Ready to play")
+    }
+}
+
+/// A launcher's game on the launcher's page.
+struct LauncherGameRow: View {
+    let game: LauncherGame
+    let status: LauncherStatus
+    let model: AppModel
+
+    var body: some View {
+        HStack(spacing: 12) {
+            GameIcon(image: model.icons.icon(for: game, in: status), size: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(game.name).lineLimit(1).help(game.name)
+                HStack(spacing: 4) {
+                    game.label(in: status, model)
+                    if let place { Text("· \(place)").foregroundStyle(.secondary) }
+                }
+                .font(.callout).lineLimit(1)
+            }
+            .help(game.folder)
+            Spacer(minLength: 12)
+            LauncherPlayButton(game: game, status: status, model: model)
+        }
+        .contentShape(Rectangle())
+        .contextMenu { LauncherGameCommands(game: game, status: status, model: model) }
+    }
+
+    /// How big it is, and on which drive if that isn't the usual one.
+    private var place: String? {
+        let drive = game.folder.prefix(2).uppercased(), size = game.size.map { $0.formatted(.byteCount(style: .file)) }
+        let parts = [size, drive == "C:" ? nil : "on drive \(drive)"].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+}
+
+/// A launcher's games, under the other games in the library.
+struct LauncherShelf: View {
+    let status: LauncherStatus
+    let model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button { model.selection = .launcher(status.id) } label: {
+                HStack(spacing: 5) {
+                    Text("From \(status.recipe.name)").font(.title3.weight(.semibold))
+                    Image(systemName: "chevron.right").font(.callout.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows the launcher's page")
+            TileGrid {
+                ForEach(status.library.games) { game in
+                    LibraryTile(name: game.name, icon: model.icons.icon(for: game, in: status), hint: "Shows \(status.recipe.name)'s page") {
+                        model.selection = .launcher(status.id)
+                    } status: {
+                        game.label(in: status, model)
+                    } action: {
+                        LauncherPlayButton(game: game, status: status, model: model)
+                    } commands: {
+                        LauncherGameCommands(game: game, status: status, model: model)
+                    }
+                }
+            }
+        }
+    }
+}

@@ -68,8 +68,8 @@ private struct Sidebar: View {
     var body: some View {
         List(selection: $model.selection) {
             Section {
-                Label { Text("All Games") } icon: { Image(systemName: "square.grid.2x2").foregroundStyle(.secondary) }.tag(SidebarItem.library)
-                Label { Text("Bottles") } icon: { Image(systemName: "waterbottle").foregroundStyle(.secondary) }.tag(SidebarItem.bottles)
+                page("All Games", "square.grid.2x2").tag(SidebarItem.library)
+                page("Bottles", "waterbottle").tag(SidebarItem.bottles)
             }
             if !model.additions.isEmpty || !model.installations.isEmpty {
                 Section("Adding") {
@@ -101,7 +101,7 @@ private struct Sidebar: View {
                 Section("Launchers") {
                     ForEach(model.launchers) { status in
                         HStack(spacing: 8) {
-                            Image(systemName: "shippingbox.circle").foregroundStyle(.secondary).frame(width: 20)
+                            GameIcon(image: model.icons.icon(for: status), size: 20, symbol: "shippingbox.fill")
                             Text(status.recipe.name).lineLimit(1)
                             Spacer(minLength: 4)
                             if status.isRunning { Image(systemName: "play.circle.fill").foregroundStyle(.green).accessibilityLabel("Running") }
@@ -117,6 +117,14 @@ private struct Sidebar: View {
             }
         }
         .listStyle(.sidebar)
+    }
+
+    /// Not a `Label`, so that its icon lines up with the ones of games.
+    private func page(_ title: String, _ symbol: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 20).accessibilityHidden(true)
+            Text(title)
+        }
     }
 }
 
@@ -147,13 +155,19 @@ private struct SidebarRow: View {
 struct GameCommands: View {
     let entry: GameEntry
     let model: AppModel
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        if model.state(of: entry) == .stopped {
-            Button("Play") { Task { await model.play(entry.id) } }
+        switch model.state(of: entry) {
+        case .stopped: Button("Play") { Task { await model.play(entry.id) } }
+        case .running: Button("Quit…") { StopAlert.ask(entry, model: model) }
+        case .bottleBusy: Button("Stop…") { StopAlert.ask(entry, model: model) }
+        case .starting, .stopping: EmptyView()
         }
+        Divider()
         Button("Show Settings") { model.selection = .game(entry.id) }
         Button("Show in Finder") { Finder.showFiles(of: entry) }
+        Button("Show Logs") { model.openLogs(LogTarget(entry), openWindow) }
     }
 }
 
@@ -176,6 +190,8 @@ private struct DropHint: View {
 struct GameIcon: View {
     let image: NSImage?
     let size: CGFloat
+    /// The stand-in.
+    var symbol = "gamecontroller.fill"
 
     var body: some View {
         Group {
@@ -184,7 +200,7 @@ struct GameIcon: View {
             } else {
                 RoundedRectangle(cornerRadius: size * 0.22)
                     .fill(Color.secondary.opacity(0.18))
-                    .overlay { Image(systemName: "gamecontroller.fill").font(.system(size: size * 0.42)).foregroundStyle(.secondary) }
+                    .overlay { Image(systemName: symbol).font(.system(size: size * 0.42)).foregroundStyle(.secondary) }
                     .padding(size * 0.04)
             }
         }

@@ -18,16 +18,17 @@ let launcherChecks = [
         try app.press("Install a Launcher…")
         try app.checkLabels("the sheet that installs a launcher")
         try app.isDisabled("Install Without the Sandbox")
-        try app.press("Open the Official Page")
+        try app.press("Open the official page")
         try app.expect("the official page") { openedPages.withLock { $0.map(\.host) } == ["moonbase.example"] }
-        try app.press("Choose Installer…")
+        try app.press("Choose the installer")
         try app.answerPanel(test.directory.path("Downloads/MoonbaseSetup.exe"), saying: "Moonbase installer")
         try app.see("MoonbaseSetup.exe")
-        try app.press("Give it a games folder of its own, as drive D:")
+        try app.choose("Inside its bottle", from: "Where its games go")
+        try app.seeNo("Folder for its games")
         try app.press("Install Without the Sandbox")
         try app.expect("a launcher") { model.launchers.count == 1 && test.wine.state.withLock { !$0.programs.isEmpty } }
         try app.title("Moonbase")
-        try app.see("Installing")
+        try app.see("Follow the steps in the installer's window")
 
         // What the installer and the launcher do.
         let id = try app.main { model.launchers[0].id }
@@ -43,11 +44,49 @@ let launcherChecks = [
         try app.press("Quit Lunar Drift")
         try app.press("Quit Game")
         try app.expect("only the game ended") { test.wine.state.withLock { $0.signals.map(\.pid) } == [2] }
-        try app.press("Quit Moonbase…")
+        try app.press("Quit Moonbase")
         try app.press("Quit")
         try app.expect("asked to quit") { test.wine.state.withLock { $0.specs.last?.arguments.last == "-shutdown" } }
         try app.sidebar("All Games")
         try app.see("From Moonbase")
         try app.checkLabels("a launcher's games in the library")
+        try app.rightClick("Comet Chess", choose: "Show in Finder")
+        try app.expectInFinder("Comet Chess")
+        try app.press("Comet Chess")
+        try app.title("Moonbase")
+    },
+    Check(name: "launcher-window-black", prepare: { samples in
+        try await samples.addLauncherEngine()
+        samples.model.startInstallingLauncher(installer: try samples.test.directory.file("Downloads/MoonbaseSetup.exe", PEBuilder().build()))
+        samples.model.launcherInstall?.usesGamesFolder = false
+        samples.model.launcherInstall?.install()
+        samples.model.launcherInstall = nil
+        while samples.model.launchers.isEmpty {
+            try await Task.sleep(for: .milliseconds(50))
+            await samples.model.refresh()
+        }
+        let paths = samples.test.bottles.paths(samples.model.launchers[0].id)
+        try TestLauncher.fill(paths, hasGames: false)
+        samples.test.wine.state.withLock { $0.processes[paths.prefix.path] = [TestLauncher.process(1)] }
+        await samples.model.refresh()
+        samples.model.selection = .launcher(samples.model.launchers[0].id)
+    }) { app in
+        let test = try app.main { app.samples.test }, id = try app.main { app.model.launchers[0].id }
+        let prefix = test.bottles.paths(id).prefix.path
+        try app.see("Its window stays black or empty")
+        try app.see("It uses the first way now")
+        try app.press("Try the Second Way")
+        try app.press("Quit and Open Again")
+        try app.expect("asked to quit") { test.wine.state.withLock { $0.specs.last?.arguments.last == "-shutdown" } }
+        test.wine.state.withLock { state in
+            state.processes[prefix] = nil
+            state.servers.remove(prefix)
+        }
+        try app.expect("opened again") { test.wine.state.withLock { $0.specs.last?.arguments.last?.hasSuffix("moonbase.exe") == true } }
+        test.wine.state.withLock { $0.processes[prefix] = [TestLauncher.process(2)] }
+        try app.see("It uses the second way now")
+        try app.press("Go Back to the First Way")
+        try app.press("Cancel")
+        try app.checkLabels("the page of a launcher without games")
     },
 ]

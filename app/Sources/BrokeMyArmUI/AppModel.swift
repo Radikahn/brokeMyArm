@@ -68,6 +68,8 @@ public final class AppModel {
     public internal(set) var launchers: [LauncherStatus] = []
     var startingGames: Set<LauncherGameKey> = []
     var quittingGames: Set<LauncherGameKey> = []
+    var openingLaunchers: Set<Bottle.ID> = []
+    var quittingLaunchers: Set<Bottle.ID> = []
     /// Opens a web page in the browser. Tests replace it.
     @ObservationIgnored public var openWebPage: (URL) -> Void = { NSWorkspace.shared.open($0) }
     public var notice: Notice?

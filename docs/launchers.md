@@ -23,7 +23,7 @@ Both launchers draw their pages with an embedded Chromium browser. Chromium draw
 
 Reports of a black Steam window with this combination: [Wine bug 60263](https://bugs.winehq.org/show_bug.cgi?id=60263), [DXMT issue 141](https://github.com/3Shain/dxmt/issues/141), [Gcenx issues 170](https://github.com/Gcenx/macOS_Wine_builds/issues/170) and [174](https://github.com/Gcenx/macOS_Wine_builds/issues/174). The Windows programs start and sign-in works behind the black picture, so a black window doesn't mean the launcher is broken.
 
-There are two ways out. Our engine has both, and each launcher's bottle has a setting that chooses, because nobody can tell which one works better before trying the real launcher. To change it, quit the launcher, run this and open it again:
+There are two ways out. Our engine has both, and each launcher's bottle has a setting that chooses, because nobody can tell which one works better before trying the real launcher. In the app, the launcher's page has **Its window stays black or empty** with the button **Try the Second Way**. It quits the launcher, changes the setting and opens the launcher again. In a terminal, quit the launcher first, run this and open it again:
 
 ```sh
 bma launcher browser "Steam" separate-process   # way 2; one-process is way 1, the default
@@ -139,18 +139,18 @@ Do Steam first, then the EA app. You need an engine whose `engine.json` lists `b
 
 ### Steam
 
-1. In the app, **File > Install a Launcher**, choose Steam, **Open the Official Page** and download `SteamSetup.exe`.
-2. **Choose Installer**, leave the games folder on (`~/Games/Steam`, drive D:), **Install Without the Sandbox**. If it warns that the engine can't show a launcher's pages, stop and get a newer engine.
+1. In the app, **File > Install a Launcher**, choose Steam, **Open Page** and download `SteamSetup.exe`.
+2. **Choose…** the file, leave the games in a folder on this Mac (`~/Games/Steam`, drive D:), **Install Without the Sandbox**. If it warns that the engine can't show a launcher's pages, stop and get a newer engine.
 3. Click through the installer. Steam then updates itself for a few minutes and shows its sign-in window. Sign in.
 4. In Steam, **Settings > Storage**, add drive D: and make it the default. Install a small game you own that has no anti-cheat.
 5. The game appears on the Steam page and in All Games. Press **Play**. Quit it from its own menu, then check that Steam still runs.
 
-When something fails, the Steam page has **Show Logs**, the engine and **Advanced** (log detail). `bma launcher games Steam` says what the app sees.
+When something fails, the Steam page has **Show Logs**, the engine and **Advanced** (log detail). **Stop Everything** is in the ⋯ menu at the top right, and in the question that **Quit…** asks. `bma launcher games Steam` says what the app sees.
 
 | Problem | Look at | Try |
 |---|---|---|
-| Black window | `engine.json` lists `cross-process-windows` | First: quit Steam, `bma launcher browser "Steam" separate-process`, open Steam again. Go back with `one-process` |
-| Black window both ways | With `one-process`, `pgrep -fl steamwebhelper` has to show `--in-process-gpu`. The log may say "cross-process" | Sign-in may still work behind it. Then change `browserArguments` in `recipes/steam/launcher.json` by adding `--single-process`, and add `"arguments": ["-no-cef-sandbox", "-cef-single-process", "-noverifyfiles"]`. Run `app/build.sh`, **Stop Everything**, open Steam again |
+| Black window | The Steam page, "Its window stays black or empty". If it asks for a newer engine, change to one whose `engine.json` lists `cross-process-windows` | First: **Try the Second Way** there. Steam quits and opens again by itself. **Go Back to the First Way** undoes it |
+| Black window both ways | With the first way, `pgrep -fl steamwebhelper` has to show `--in-process-gpu`. The log may say "cross-process" | Sign-in may still work behind it. Then change `browserArguments` in `recipes/steam/launcher.json` by adding `--single-process`, and add `"arguments": ["-no-cef-sandbox", "-cef-single-process", "-noverifyfiles"]`. Run `app/build.sh`, **Stop Everything**, open Steam again |
 | Still black | Same | Add `--disable-d3d11 --enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader` to the switches. If nothing works, see [the two ways out](#the-biggest-obstacle-the-window-stays-black) |
 | Window can't connect, or 0x3008 | Is the Mac online? | Quit Tailscale, then **Stop Everything** and open Steam again |
 | Sign-in fails or waits forever | Log lines with `bcrypt`, `ncrypt`, `secur32` or `winhttp` | Try the QR code, then the password |
@@ -159,8 +159,8 @@ When something fails, the Steam page has **Show Logs**, the engine and **Advance
 
 ### EA app
 
-1. **File > Install a Launcher**, choose EA app, **Open the Official Page**, download `EAappInstaller.exe`.
-2. **Choose Installer**, keep the games folder (`~/Games/EA app`), **Install Without the Sandbox**.
+1. **File > Install a Launcher**, choose EA app, **Open Page**, download `EAappInstaller.exe`.
+2. **Choose…** the file, keep the games folder (`~/Games/EA app`), **Install Without the Sandbox**.
 3. Click through. It downloads about 2.5 GB, then shows its sign-in window. Sign in.
 4. In its settings, set the download location to a folder on drive D:. Install a small game without kernel anti-cheat.
 5. The game appears on the EA app page. Press **Play**. Quit it from its own menu, then check that the EA app still runs. It has no known way to be asked to quit: use its own menu, or **Stop Everything**.
@@ -169,8 +169,8 @@ A game that is still downloading may already look ready in our list, because the
 
 | Problem | Look at | Try |
 |---|---|---|
-| Black or empty window, or none | `engine.json` lists `cross-process-windows` | First: quit the EA app, `bma launcher browser "EA app" separate-process`, open it again. Go back with `one-process` |
-| The same both ways | With `one-process`, `pgrep -fl EADesktop` has to show `--in-process-gpu` and not `--disable-gpu` | In `recipes/ea-app/launcher.json`, add `--no-sandbox` to `browserArguments`, run `app/build.sh`, **Stop Everything**, open again |
+| Black or empty window, or none | The EA app page, "Its window stays black or empty" | First: **Try the Second Way** there. The EA app can't be asked to quit, so this force quits it: let downloads finish first. **Go Back to the First Way** undoes it |
+| The same both ways | With the first way, `pgrep -fl EADesktop` has to show `--in-process-gpu` and not `--disable-gpu` | In `recipes/ea-app/launcher.json`, add `--no-sandbox` to `browserArguments`, run `app/build.sh`, **Stop Everything**, open again |
 | Asks to be installed again and again | Log lines about `EABackgroundService` | **Stop Everything**, open again. Then **Remove** it and install once more |
 | Installer fails | The log. It needs Mono, which the engine includes | Run the installer again from the page |
 | Window can't connect, or sign-in fails | Log lines with `winhttp`, `bcrypt`, `secur32` | Quit Tailscale, **Stop Everything**, open again |

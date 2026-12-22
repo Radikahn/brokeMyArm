@@ -53,6 +53,16 @@ public struct Samples {
         try TestWorkspace.addEngine("local-wine-12.1-fixed", manifest: #"{"manifestVersion": 1, "name": "Wine 12.1 with fixes", "windowsArchitectures": ["i386", "x86_64"], "graphicsMethods": ["dxmt", "wine"], "fixes": ["wow64-mode-switch"]}"#, in: test.directory)
     }
 
+    /// An engine that shows launchers, and draws their pages both ways.
+    public func addLauncherEngine() async throws {
+        try TestWorkspace.addEngine("local-wine-12.2-launchers", manifest: #"{"manifestVersion": 1, "components": {"wine": "12.2"}, "windowsArchitectures": ["i386", "x86_64"], "graphicsMethods": ["dxmt", "wine"], "features": ["browser-arguments", "cross-process-windows"]}"#, in: test.directory)
+        await model.reloadEngines()
+    }
+
+    public static var launcherIcons: [String: Data] {
+        ["Moonbase": icon("moon.stars.fill", [.systemGray, .black]), "Lunar Drift": icon("sailboat.fill", [.systemMint, .systemBlue]), "Comet Chess": icon("crown.fill", [.systemYellow, .systemBrown])]
+    }
+
     public func installer() throws -> URL { try test.directory.file("Disc/setup_marble_keep_1.4.exe", PEBuilder().build()) }
 
     /// Ends the installer, with a game left behind as a real one would.

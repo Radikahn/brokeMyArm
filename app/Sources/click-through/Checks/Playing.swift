@@ -9,14 +9,14 @@ let playingChecks = [
     Check(name: "play-and-stop", prepare: { _ = try await $0.addAll() }) { app in
         // From its card.
         try app.press("Play Tiny Orbit")
-        try app.press("Stop Tiny Orbit")
+        try app.press("Quit Tiny Orbit")
         try app.see("It's safer to quit from the game's own menu")
         try app.press("Cancel")
-        try app.press("Stop Tiny Orbit")
-        try app.press("Stop")
+        try app.press("Quit Tiny Orbit")
+        try app.press("Quit Game")
         try app.press("Play Tiny Orbit")
-        try app.press("Stop Tiny Orbit")
-        try app.press("Stop")
+        try app.press("Quit Tiny Orbit")
+        try app.press("Quit Game")
         // From the menu bar, whose question is a real alert.
         try app.sidebar("Night Signal")
         try app.key("r")
@@ -26,13 +26,13 @@ let playingChecks = [
         try app.menuIsDisabled("Game", "Play")
         try app.key(".")
         try app.see("This force quits everything")
-        try app.checkLabels("the question before stopping")
+        try app.checkLabels("the question before quitting")
         try app.press("Cancel")
         try app.see("Running")
         try app.key(".")
-        try app.press("Stop")
+        try app.press("Quit Game")
         try app.see("Play Night Signal")
-        try app.menuIsDisabled("Game", "Stop…")
+        try app.menuIsDisabled("Game", "Quit…")
     },
     Check(name: "crash", prepare: { samples in
         let games = try await samples.addAll()
@@ -45,8 +45,8 @@ let playingChecks = [
         try app.title("Logs of Harbour Racer")
         try app.see(crashLine)
         try app.press("Change Engine")
-        try app.press("Stop Harbour Racer")
-        try app.press("Stop")
+        try app.press("Quit Harbour Racer")
+        try app.press("Quit Game")
         try app.expect("the engine without the fault") { app.model.games.first { $0.name == "Harbour Racer" }?.bottle.settings.engine == "local-wine-12.1-fixed" }
     },
     Check(name: "dismiss-report", prepare: { samples in
@@ -93,7 +93,7 @@ let playingChecks = [
         try app.expectInFinder("NightSignal.exe")
         try app.choose("Settings.exe", from: "Run Another Program")
         try app.see("Another program is running in this bottle")
-        try app.press("Stop Night Signal")
+        try app.press("Stop what runs in the bottle of Night Signal")
         try app.press("Stop")
         try app.menu("Game", "Run Another Program…")
         try app.answerPanel(nil, saying: "in the bottle of Night Signal")

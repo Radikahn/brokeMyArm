@@ -1,0 +1,123 @@
+# Core
+
+`BrokeMyArmCore` is the Swift library that the app is built on: engines, graphics methods, bottles, launching and logs. It has no user interface. `bma` is a command-line tool that uses it.
+
+```sh
+engine=$(tools/fetch-prebuilt-engine.sh)
+swift build --package-path core
+bma=core/.build/debug/bma
+
+$bma bottle create "My game"
+$bma inspect ~/Games/MyGame/game.exe
+$bma run "My game" ~/Games/MyGame/game.exe --method wine -- -windowed
+$bma logs "My game"
+```
+
+New bottles use the latest engine built from source, if there is one (`built` in its `engine.json`, or else the date of its folder), and otherwise the ready-made one with the newest Wine. `bottle create --engine` picks another. That ready-made engine can't show DirectX 10 and 11 games in a window. `$bma engines` lists each engine's limits.
+
+`bma help` lists the other commands. `bma run` exits with the program's exit code, or 125 if the program couldn't be started.
+
+| Variable | Default | Contents |
+|---|---|---|
+| `BMA_CACHE` | `~/Library/Caches/brokemyarm` | Engines, in its `engines` folder |
+| `BMA_BOTTLES` | `~/Library/Application Support/BrokeMyArm/Bottles` | Bottles |
+| `BMA_SANDBOX_TOOL` | Found from the location of `bma` | `tools/sandbox/sandboxed-wine` |
+
+## Tests
+
+```sh
+swift test --package-path core         # the library, without Wine
+core/integration-test.sh "$engine"     # bma with a real engine
+```
+
+The integration test prints `KNOWN ENGINE CRASH` when Wine 11.23 crashes in the 32-bit DirectX 8 test at one of two places that are known to be the engine's fault. Any other crash is a failure.
+
+## Using the library in the app
+
+Start with a `Workspace`. Everything hangs off it, and all of it can be used from any task.
+
+```swift
+let workspace = Workspace.standard()
+
+// Bottles
+let listing = try workspace.bottles.list()          // .bottles, and .damaged with the reason
+let bottle = try await workspace.bottles.create(name: "My game") { progress in
+    // .preparing, .installingWindows, ... with a .message to show
+}
+
+// Which method?
+let program = try WindowsProgram(url: exe)          // reads the header, never runs the file
+let engine = try workspace.engines.engine(bottle.settings.engine)
+let advice = MethodAdvice(program: program, engine: engine)
+advice.recommended                                  // nil if nothing fits
+advice.explanation                                  // why
+advice.assessments                                  // every method, with its .problems
+
+// Run it
+let running = try await workspace.runner.launch(
+    LaunchRequest(program: exe.path, method: .method(.dxmt)), in: bottle.id)
+running.state                                       // observable: .running, then .ended(status)
+for await text in running.output() { }              // the log as it's written
+try await workspace.runner.stop(bottle.id)          // force quits the whole bottle
+```
+
+| Type | Job |
+|---|---|
+| `EngineStore`, `Engine` | Find engines, and say what each one can run |
+| `GraphicsMethod`, `MethodAdvice` | Describe the methods, and judge them for a program |
+| `PEFile`, `WindowsProgram` | Read an `.exe` header safely |
+| `BottleStore`, `Bottle`, `BottleSettings` | Create, list, change, duplicate and delete bottles |
+| `ProgramRunner`, `LaunchPlan`, `RunningProgram` | Plan, start, follow and stop programs |
+| `ActivityMonitor` | Observable list of running bottles, including ones started with `bma` |
+| `CoreError` | Every error, with a message that can be shown as it is |
+
+Things to know when you build on it:
+
+- **A program ending isn't the bottle stopping.** A launcher can exit while its game runs. `RunningProgram` follows the program you started, and `ActivityMonitor` follows the bottle.
+- **Programs outlive the app.** After a restart, `ActivityMonitor` shows what is still running, but there is no `RunningProgram` for it. `ProgramRunner.logs` still has its log.
+- **Creating a bottle is slow**, about 13 seconds on an M6. Cancel the task to stop it. Nothing is left behind.
+- **Offer `forceMethod` only when `MethodAssessment.canBeForced` is true.**
+- **`LaunchRequest.isSandboxed` can turn the sandbox on, never off.** Check `RunningProgram.plan.isSandboxed` for what happened. `BottleStore.setSandboxed` is the off switch. Ask the person before calling it.
+- **Crashes show no window.** Wine's crash dialog is off, so it's up to the app to say that a program crashed. To get backtraces in the log, set `"winedbg.exe": "builtin"` in a bottle's `dllOverrides`.
+
+For tests and previews, make a `Workspace` with a `WineRuntime` of your own. `Tests/BrokeMyArmCoreTests/Support.swift` has one that needs no Wine.
+
+## What's in a bottle
+
+```
+<UUID>/
+  bottle.json     settings
+  session.json    what is running, and in which mode
+  logs/           the last 20 logs
+  data/           everything that programs may write
+    prefix/       the Wine prefix, with drive_c
+    home/         stands in for the Mac home folder
+    tmp/
+```
+
+The folder's name is an ID, so renaming a bottle moves nothing and a name can never be used as a path. The settings and logs are outside `data` so that a sandboxed program can't change them.
+
+`bottle.json` can be edited by hand. Only `version` and `name` are required:
+
+```json
+{
+  "version": 1,
+  "name": "My game",
+  "engine": "prebuilt-wine-11.23-dxmt-0.81",
+  "graphicsMethod": "automatic",
+  "sandbox": false,
+  "dllOverrides": { "d3d8": "native,builtin" },
+  "environment": { "DXMT_LOG_LEVEL": "info" },
+  "wineDebug": "fixme-all"
+}
+```
+
+A mistake in the file is an error that names the problem, and so is a setting that doesn't exist. Files that are damaged or from a newer version are never overwritten. `dllOverrides` win over the graphics method's own, which is how a mod that replaces `d3d8.dll` or `d3d11.dll` gets loaded.
+
+## Limits of the isolation
+
+- **Without the sandbox, a program can reach every file you can.** A new bottle has no links to your Documents, Desktop and so on, but Wine's `Z:` drive is the whole Mac.
+- **In the sandbox, a program can read its whole folder**, so `bma` refuses to run one that sits directly in your home folder, Downloads or a similar place. It can't write there, only inside the bottle.
+- **The sandbox isn't perfect.** A program can still see which other programs are running, and use the clipboard. `tools/sandbox/sandboxed-wine` lists what's left.
+- **A bottle stays sandboxed after its first sandboxed run**, and so do copies of it. The program could have changed the bottle's Windows files, which a normal run would then load. If you trust everything that has run there, turn it off with `bma bottle sandbox NAME off`. No option of `bma run` does that.
+- **Sandboxed and normal programs never run in the same bottle at once.** Wine's server opens files for all of them, so the sandboxed one could get out through it.

@@ -1,6 +1,7 @@
 IMPORTLIB = ncrypt
 MODULE    = ncrypt.dll
-IMPORTS   = bcrypt
+IMPORTS   = bcrypt advapi32
+DELAYIMPORTS = crypt32 shell32
 
 SOURCES = \
 	main.c

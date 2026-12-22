@@ -19,7 +19,7 @@ People install a launcher such as Steam in a bottle, sign in there and download 
 |---|---|---|---|---|
 | Installs | Likely | Likely | Likely | Likely, but may stop at 45% |
 | Shows its window | Only on an engine that shows other processes' windows | Likely | Only on an engine that adds switches to its browser | Same as Ubisoft Connect |
-| Signs in | Likely | **Unlikely** until our Wine can keep named keys | Likely | Unclear |
+| Signs in | Likely | Unclear: it needs an engine that keeps named keys | Likely | Unclear |
 | Lists its games here | Yes | Yes | Yes, by the names of their folders | Yes |
 
 [Soju](https://github.com/BCD1210/soju/blob/main/README.md) reports GOG Galaxy, Epic and Battle.net signing in and playing on Apple silicon, and Ubisoft Connect up to its sign-in window. It uses CodeWeavers' Wine 11 with changes of its own, so this shows what is possible, not what our engine does.
@@ -160,7 +160,7 @@ Known failures:
 
 | What happens | Cause and fix |
 |---|---|
-| Sign-in fails, or no window at all. Its log has "Failed to create persistent DPoP key (Status: 0x80090029)" | It signs in with a named key, and Wine doesn't keep those. **Our Wine 12.0-rc3 doesn't either:** in `dlls/ncrypt/main.c`, `NCryptCreatePersistedKey` ignores the name and `NCryptOpenKey` always answers 0x80090029. Expect this to be the first thing that fails. [Alloy](https://github.com/FlakeIdea/alloy/blob/main/patches/wine/0022-ncrypt-persisted-ecdsa-keys.patch) and Soju have changes for it |
+| Sign-in fails, or no window at all. Its log has "Failed to create persistent DPoP key (Status: 0x80090029)" | It signs in with a named key, and Wine doesn't keep those. **Our engine does, from 22 December 2026** (`tests/ncrypt-test.sh` checks it); one built before answers 0x80090029. Nobody has tried it with the launcher. [Alloy](https://github.com/FlakeIdea/alloy/blob/main/patches/wine/0022-ncrypt-persisted-ecdsa-keys.patch) and Soju have changes of their own for it |
 | It offers a new launcher, and afterwards nothing opens | Since October 2026 Epic has a new launcher, which draws with Microsoft Edge WebView2 and stays white on a Mac. It also takes over Epic's links. **Say no when it's offered.** It's in `AppData\Local\Epic Games\Launcher`, and `EpicGamesLauncherSetup.exe --silent --uninstall` there removes it and keeps the games ([Alloy](https://github.com/FlakeIdea/alloy/blob/main/Sources/AlloyCore/Library/EpicLauncherPreview.swift)). An engine with `cross-process-windows` may show it, which nobody has tried |
 | Its own update fails: "Certificate CN does not match" | Reported for Wine 11.13 and still open ([Wine bug 60077](https://bugs.winehq.org/show_bug.cgi?id=60077)). Installing the newest version again may help |
 | Downloads don't work after an update | CrossOver 26.3.0 had to fix this ([changelog](https://www.codeweavers.com/crossover/changelog)) |
@@ -243,7 +243,6 @@ We haven't ported these, because we can't test them without the launchers. If so
 
 | Change | For | Where |
 |---|---|---|
-| Keep named keys | Epic Games Launcher's sign-in | [Alloy 0022](https://github.com/FlakeIdea/alloy/tree/main/patches/wine) |
 | Add switches to `QTWEBENGINE_CHROMIUM_FLAGS` | GOG Galaxy's black window | [Soju](https://github.com/BCD1210/soju/blob/main/patches/chromium-flags-append.patch) |
 | Pass on a packet's TOS and TTL | Valve's network code in games | [Alloy 0020](https://github.com/FlakeIdea/alloy/tree/main/patches/wine) |
 | Use less memory for Chromium | Every Chromium browser: Wine uses hundreds of MB more for each process | [Wine bug 58805](https://bugs.winehq.org/show_bug.cgi?id=58805) |

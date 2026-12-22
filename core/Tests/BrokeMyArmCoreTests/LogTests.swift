@@ -125,6 +125,16 @@ struct LogTests {
         #expect(lines.last?.text == "the end" && lines.contains { $0.text.contains("lines were left out here") })
     }
 
+    /// A program can print for hours without a new line, such as a counter with only \r.
+    @Test func aLogWithoutLinesHasALimitToo() async throws {
+        var options = smallLimits()
+        options.rate = 1 << 30
+        let log = try await write(options) { pipe in
+            for _ in 0..<64 { try pipe.write(contentsOf: Data(repeating: UInt8(ascii: "x"), count: 1 << 16)) }
+        }
+        #expect(log.size < 1 << 20, "\(log.size)")
+    }
+
     @Test func aProblemWithTheDiskDoesntStopTheProgram() async throws {
         let path = directory.path("missing/x.log").path, pipe = Pipe()
         let writer = Task.detached { LogWriter.run(input: pipe.fileHandleForReading.fileDescriptor, path: path, options: .init()) }

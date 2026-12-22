@@ -294,9 +294,11 @@ def frame_case(program, api, args=(), blocks=True):
 
 
 def timed(suite):
-    report = suite.run("d3d9-64", ["--seconds", "5", "--switch-at", "2.5"], ["--shot-at", "1,4"])
+    # The program counts from when its window is ready, and the shots from when it
+    # was launched, so leave several seconds for a slow start.
+    report = suite.run("d3d9-64", ["--seconds", "10", "--switch-at", "4"], ["--shot-at", "1,8"])
     check_pattern(picture_of(report, "t1000ms")[0], BACKGROUND)
-    check_pattern(picture_of(report, "t4000ms")[0], BACKGROUND2)
+    check_pattern(picture_of(report, "t8000ms")[0], BACKGROUND2)
 
 
 def request_case(launcher=()):
@@ -419,7 +421,7 @@ CASES = [
     ("pictures at set times", timed),
     ("picture on request", request_case()),
     ("picture on request, started by explorer",
-     request_case(["explorer", "/desktop=bmatest,640x480"])),
+     request_case(["explorer", "/desktop=TEST-do-not-play,640x480"])),
     ("window picture and dialog text", window_only),
     ("child process, 32 to 64-bit", child_case(32, 64)),
     ("child process, 64 to 32-bit", child_case(64, 32)),

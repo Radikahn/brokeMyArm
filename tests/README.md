@@ -55,6 +55,9 @@ directory or a `--read` one), a Windows path, or a name Wine can find, such as
 | 2 | It hit the time limit |
 | 3 | It didn't start, the run was interrupted, or the harness lost track of it |
 
+When the program is a real game, give its window a name nobody will mistake for
+their own game: `-- explorer /desktop=TEST-do-not-play,1280x720 'C:\Games\Foo\foo.exe'`.
+
 `shot` prints the paths of the new pictures. It waits up to 60 seconds
 (`--wait`), which may include Wine starting up. Before the program has drawn its
 first frame, the answer is a picture of its window, so ask again if you wanted a

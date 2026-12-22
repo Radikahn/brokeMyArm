@@ -13,7 +13,15 @@ $bma run "My game" ~/Games/MyGame/game.exe --method wine -- -windowed
 $bma logs "My game"
 ```
 
-New bottles use the latest engine built from source, if there is one (`built` in its `engine.json`, or else the date of its folder), and otherwise the ready-made one with the newest Wine. `bottle create --engine` picks another. That ready-made engine can't show DirectX 10 and 11 games in a window. `$bma engines` lists each engine's limits.
+The app's library is a list of games, each in a bottle. `bma` can add and play them too:
+
+```sh
+$bma game add ~/Games/MyGame          # copies the folder into a new sandboxed bottle
+$bma game list
+$bma game play "My Game"              # with the settings it has in the app
+```
+
+New bottles use the latest engine built from source, if there is one (`built` in its `engine.json`, or else the date of its folder), and otherwise the ready-made one with the newest Wine. `bottle create --engine` picks another. For a game, `game add` and the app pick by program instead: an engine whose `engine.json` lists `"fixes": ["wow64-mode-switch"]` comes first for a 32-bit one, because the others crash 32-bit programs at random, and then Wine 8.16, which is the one that has been seen to run a 32-bit game well. The newest ready-made engine can't show DirectX 10 and 11 games in a window. `$bma engines` lists each engine's limits.
 
 `bma help` lists the other commands. `bma run` exits with the program's exit code, or 125 if the program couldn't be started.
 
@@ -59,6 +67,14 @@ let running = try await workspace.runner.launch(
 running.state                                       // observable: .running, then .ended(status)
 for await text in running.output() { }              // the log as it's written
 try await workspace.runner.stop(bottle.id)          // force quits the whole bottle
+
+// Games
+let scan = try await GameScan.scan(folder)          // .best, .candidates, .suggestedName
+let ref = try await workspace.bottles.addGame(NewGame(scan)) { progress in }
+let played = try await workspace.runner.launch(game: ref.game, in: ref.bottle)
+let report = RunReport(name: "My Game", status: await played.waitUntilEnded(), duration: 60,
+                       log: played.log.text(), wasStopped: false)
+report.isProblem                                    // then show .title, .message and .suggestions
 ```
 
 | Type | Job |
@@ -68,6 +84,9 @@ try await workspace.runner.stop(bottle.id)          // force quits the whole bot
 | `PEFile`, `WindowsProgram` | Read an `.exe` header safely |
 | `BottleStore`, `Bottle`, `BottleSettings` | Create, list, change, duplicate and delete bottles |
 | `ProgramRunner`, `LaunchPlan`, `RunningProgram` | Plan, start, follow and stop programs |
+| `GameScan`, `ProgramResources` | Find the program to play in a folder, with its name and icon |
+| `Game`, `NewGame`, `CopyEstimate` | A game in a bottle, and what adding one takes |
+| `RunReport` | Say in plain words why a program ended, and what to try |
 | `ActivityMonitor` | Observable list of running bottles, including ones started with `bma` |
 | `CoreError` | Every error, with a message that can be shown as it is |
 
@@ -76,11 +95,13 @@ Things to know when you build on it:
 - **A program ending isn't the bottle stopping.** A launcher can exit while its game runs. `RunningProgram` follows the program you started, and `ActivityMonitor` follows the bottle.
 - **Programs outlive the app.** After a restart, `ActivityMonitor` shows what is still running, but there is no `RunningProgram` for it. `ProgramRunner.logs` still has its log.
 - **Creating a bottle is slow**, about 13 seconds on an M6. Cancel the task to stop it. Nothing is left behind.
+- **In a Windows desktop the exit status is always 0**, even after a crash. `RunReport` goes by the log.
+- **`ProgramRunner.changeEngine` works on a copy** and swaps it in when Windows has been updated, so a failure changes nothing. Saved games stay.
 - **Offer `forceMethod` only when `MethodAssessment.canBeForced` is true.**
 - **`LaunchRequest.isSandboxed` can turn the sandbox on, never off.** Check `RunningProgram.plan.isSandboxed` for what happened. `BottleStore.setSandboxed` is the off switch. Ask the person before calling it.
 - **Crashes show no window.** Wine's crash dialog is off, so it's up to the app to say that a program crashed. To get backtraces in the log, set `"winedbg.exe": "builtin"` in a bottle's `dllOverrides`.
 
-For tests and previews, make a `Workspace` with a `WineRuntime` of your own. `Tests/BrokeMyArmCoreTests/Support.swift` has one that needs no Wine.
+For tests and previews, make a `Workspace` with a `WineRuntime` of your own. The `BrokeMyArmTestSupport` library has one that needs no Wine.
 
 ## What's in a bottle
 
@@ -108,9 +129,22 @@ The folder's name is an ID, so renaming a bottle moves nothing and a name can ne
   "sandbox": false,
   "dllOverrides": { "d3d8": "native,builtin" },
   "environment": { "DXMT_LOG_LEVEL": "info" },
-  "wineDebug": "fixme-all"
+  "wineDebug": "fixme-all",
+  "games": [
+    {
+      "id": "0B6E3C5E-6F0B-4E0E-9C39-0D6B8C6B7B11",
+      "name": "My Game",
+      "program": "C:\\Games\\MyGame\\game.exe",
+      "folder": "C:\\Games\\MyGame",
+      "arguments": ["-windowed"],
+      "graphicsMethod": "automatic",
+      "desktop": "1280x720"
+    }
+  ]
 }
 ```
+
+A game needs an `id`, a `name` and a `program`. `desktop` is the size of the Wine desktop it runs in. Without one, the game opens its own windows.
 
 A mistake in the file is an error that names the problem, and so is a setting that doesn't exist. Files that are damaged or from a newer version are never overwritten. `dllOverrides` win over the graphics method's own, which is how a mod that replaces `d3d8.dll` or `d3d11.dll` gets loaded.
 

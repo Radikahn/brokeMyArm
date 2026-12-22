@@ -11,6 +11,8 @@ let package = Package(
         .executableTarget(name: "BrokeMyArm", dependencies: ["BrokeMyArmUI"]),
         // Draws the windows with invented games into PNG files. See app/README.md.
         .executableTarget(name: "pictures", dependencies: ["BrokeMyArmUI", .product(name: "BrokeMyArmTestSupport", package: "core")]),
+        // Plays a game through the models with a real engine. See app/play-check.sh.
+        .executableTarget(name: "play-check", dependencies: ["BrokeMyArmUI", .product(name: "BrokeMyArmCore", package: "core")]),
         .testTarget(name: "BrokeMyArmUITests", dependencies: ["BrokeMyArmUI", .product(name: "BrokeMyArmTestSupport", package: "core")]),
     ],
     swiftLanguageModes: [.v6]

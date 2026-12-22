@@ -22,17 +22,17 @@ struct LauncherToolTests {
         test.test.wine.state.withLock { $0.processes[prefix] = processes; $0.servers.insert(prefix) }
     }
 
-    @Test func installingAsksFirstAndMakesNoSandbox() async throws {
+    @Test func installingAsksFirst() async throws {
         let test = try await server()
         let setup = try test.test.directory.file("downloads/MoonbaseSetup.exe", PEBuilder().build())
         let folder = test.test.directory.path("games")
         async let answer = test.call("install_launcher", ["launcher": "moonbase", "installer": .string(setup.path), "games_folder": .string(folder.path)])
         let question = try await test.person(says: true)
-        #expect(question.message.contains("without a sandbox"))
+        #expect(question.message.contains("in the sandbox with internet") && question.message.contains("Nobody has tried Moonbase"), "\(question.message)")
         _ = try await answer
         try await test.started()
         let bottle = try test.store.bottle(named: "Moonbase")
-        #expect(!bottle.settings.sandbox && bottle.settings.launcher?.recipe == "moonbase" && bottle.settings.folders.map(\.letter) == ["D"])
+        #expect(bottle.settings.sandboxLevel == .withInternet && bottle.settings.launcher?.recipe == "moonbase" && bottle.settings.folders.map(\.letter) == ["D"])
         test.test.wine.state.withLock { $0.programs.last }?.end(.exited(0))
     }
 

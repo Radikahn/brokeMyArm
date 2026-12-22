@@ -125,6 +125,11 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
     public let dllOverrides: [String: DLLOverride]
     public let environment: [String: String]
     public let registry: [RegistryValue]
+    /// Whether someone has installed the real one in the sandbox with internet, signed in
+    /// and played a game with it.
+    public let worksInSandbox: Bool
+    /// For the choice of what a launcher can reach. Nil if it's known to work in the sandbox.
+    public var sandboxNote: String? { worksInSandbox ? nil : "Nobody has tried \(name) in the sandbox yet." }
     /// Where the launcher itself moves an installed game to another folder, in one sentence.
     private let moveHelp: String?
     /// Its list of games is its own, so we don't move them.
@@ -132,7 +137,7 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case version, id, name, page, installer, programs, arguments, playArguments, quitArguments, library
-        case browserArguments, dllOverrides, environment, registry, moveHelp
+        case browserArguments, dllOverrides, environment, registry, moveHelp, worksInSandbox
     }
 
     public init(from decoder: Decoder) throws {
@@ -154,6 +159,7 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
         environment = try c.decodeIfPresent([String: String].self, forKey: .environment) ?? [:]
         registry = try c.decodeIfPresent([RegistryValue].self, forKey: .registry) ?? []
         moveHelp = try c.decodeIfPresent(String.self, forKey: .moveHelp)
+        worksInSandbox = try c.decodeIfPresent(Bool.self, forKey: .worksInSandbox) ?? false
     }
 
     init(data: Data) throws {

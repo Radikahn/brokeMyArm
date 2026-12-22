@@ -17,7 +17,7 @@ let launcherChecks = [
         let test = try app.main { app.samples.test }, model = app.model
         try app.press("Install a Launcher…")
         try app.checkLabels("the sheet that installs a launcher")
-        try app.isDisabled("Install Without the Sandbox")
+        try app.isDisabled("Install in the Sandbox")
         try app.press("Open the official page")
         try app.expect("the official page") { openedPages.withLock { $0.map(\.host) } == ["moonbase.example"] }
         try app.press("Choose the installer")
@@ -25,8 +25,10 @@ let launcherChecks = [
         try app.see("MoonbaseSetup.exe")
         try app.choose("Inside its bottle", from: "Where its games go")
         try app.seeNo("Folder for its games")
+        try app.see("Nobody has tried Moonbase in the sandbox yet")
+        try app.choose("No sandbox", from: "What it can reach")
+        try app.see("Only go on if you trust Moonbase")
         try app.choose("Sandbox with internet", from: "What it can reach")
-        try app.see("Nobody has tried a real launcher in the sandbox yet")
         try app.press("Install in the Sandbox")
         try app.expect("a launcher") { model.launchers.count == 1 && model.launchers.first?.bottle.settings.sandboxLevel == .withInternet && test.wine.state.withLock { !$0.programs.isEmpty } }
         try app.title("Moonbase")

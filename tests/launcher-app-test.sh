@@ -3,16 +3,16 @@
 # games folder on another disk, list its games, play one, quit the game and then
 # the launcher. The launcher is our pretend one, tests/programs/moonbase.c.
 #
-#   tools/test-turn tests/launcher-app-test.sh ENGINE_DIR [--internet]
+#   tools/test-turn tests/launcher-app-test.sh ENGINE_DIR [--no-sandbox]
 #
-# With --internet, all of it runs in the sandbox with internet.
+# All of it runs in the sandbox with internet, or with --no-sandbox without one.
 #
 # The engine has to be in $BMA_CACHE/engines and have browser switches. Opens small
 # windows, so take a turn for it. Needs the compiler that
 # tools/fetch-prebuilt-engine.sh installs. Nothing reaches the internet.
 set -euo pipefail
 
-case $#-${2:-} in 1-|2---internet) ;; *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64 ;; esac
+case $#-${2:-} in 1-|2---no-sandbox) ;; *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64 ;; esac
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 engine=$(cd "$1" && pwd -P)
 cache=${BMA_CACHE:-$HOME/Library/Caches/brokemyarm}
@@ -23,7 +23,7 @@ work=$(mktemp -d "$cache/launcher-app-test.XXXXXX")
 volume=BMALauncherTest$$
 disk=/Volumes/$volume
 export BMA_BOTTLES=$work/bottles BMA_RECIPES=$work/recipes
-server= bottle=Moonbase internet=${2:-}
+server= bottle=Moonbase no_sandbox=${2:-}
 end() {
   "$bma" stop "$bottle" >/dev/null 2>&1 || true
   [ -z "$server" ] || { kill "$server" && wait "$server"; } 2>/dev/null || true
@@ -90,9 +90,9 @@ log() { cat "$BMA_BOTTLES"/*/data/prefix/drive_c/moonbase.log 2>/dev/null || tru
 logged() { for _ in $(seq $((${2:-30} * 5))); do log | grep -qF "$1" && return; sleep 0.2; done; return 1; }
 
 check "bma installs the launcher with its games folder" \
-  limit 90 "$bma" launcher install moonbase "$work/download/MoonbaseSetup.exe" --games-folder "$disk/Games" --engine "$(basename "$engine")" $internet
+  limit 90 "$bma" launcher install moonbase "$work/download/MoonbaseSetup.exe" --games-folder "$disk/Games" --engine "$(basename "$engine")" $no_sandbox
 check "the launcher runs" wait_games "Moonbase: running"
-if [ -n "$internet" ]; then
+if [ -z "$no_sandbox" ]; then
   contained() { "$bma" bottle list | grep -q "running (sandbox, internet)"; }
   check "it runs in the sandbox with internet" contained
 fi

@@ -1,6 +1,6 @@
 # Need for Speed: Most Wanted (2012)
 
-**It installs, starts and drives.** On the Wine 8.16 engine with DXMT 0.81 the game reaches its title screen, plays its intro film and puts you in the opening drive, with a correct picture at about 60 frames a second in a 1280x720 window. It can't sign in to EA's servers, so there are no online features. Sound is right with the game's Reverberation setting off, which is how this recipe sets it. Full screen and higher resolutions have not been tested yet.
+**It installs, starts and drives.** On the Wine 8.16 engine with DXMT 0.81 the game reaches its title screen, plays its intro film and puts you in the opening drive, with a correct picture at about 60 frames a second in a 1280x720 window. It can't sign in to EA's servers, so there are no online features. Sound is right with the game's Reverberation setting off, which is how this recipe sets it. The app plays it on [our own engine](#on-our-own-engine), in a window of any size or in full screen.
 
 Tested on 2026-12-21 on a Mac mini (Apple M6, 32 GB) running macOS 27.3, entirely inside `tools/sandbox/sandboxed-wine`.
 
@@ -112,6 +112,8 @@ On the Wine 11.23 engine DXMT can't draw in a window at all, so the game was onl
 
 The game also runs on the engine we build from source, with its fix for the 32-bit crash (Wine 12.0-rc3, DXMT 0.81). This recipe still uses Wine 8.16, because our engine can't be downloaded: `engine/build.sh` builds it. The app picks it by itself for a new 32-bit game.
 
+- On 22 December 2026 the owner changed the game in their library to this engine, with **Change Engine…** in the app, and played. Resizing the window and full screen worked perfectly, and the sound was right.
+- With Reverberation on, the sound broke here too. It was right again after they turned it off.
 - One run of 6 minutes 15 seconds ended at its time limit without a crash: 18,629 frames, about three minutes of them driving on the open road, with a correct picture (`reports/fix-drive/`). The owner played part of it, with sound and Reverberation off, and said it works well.
 - Three more starts of 45 seconds each reached the title screen without a crash, at 59.8 to 59.9 frames a second (`reports/fix-start-1` to `-3`).
 - In the long run, title screen and Origin notice: 59.9 frames a second. Driving: 40.8 on average, 23.1 in the slowest second. **Don't compare that with the table above.** The Mac's load average rose to 30 during this run, and it was a different stretch of road. A fair comparison needs a quiet Mac.
@@ -121,8 +123,8 @@ The game also runs on the engine we build from source, with its fix for the 32-b
 
 - **A real keyboard and a mouse.** I only tried key presses made inside Wine. The owner used a controller.
 - **A race event.** The opening drive is free driving to a meeting point.
-- **1920x1080, the game's graphics settings, full screen** (`BMA_DESKTOP=off`).
-- **A window you can resize.** `play.sh`'s engine can't. The app with our own engine can: see [Five minutes with Most Wanted](../../engine/README.md#five-minutes-with-most-wanted).
+- **1920x1080 and the game's graphics settings.**
+- **Its own full-screen mode,** without a Wine desktop (`BMA_DESKTOP=off`).
 
 ## Open problems
 

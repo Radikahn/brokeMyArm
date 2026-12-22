@@ -16,10 +16,10 @@ extension Tool {
             .text("installer", "The downloaded setup file on the Mac, as a full path.").required,
             .text("games_folder", "A folder on the Mac for its games, which becomes drive D: of its bottle. Without it, games go inside the bottle."),
             .text("engine", "An engine id from list_library. Defaults to the best one."),
-            .flag("internet", "true for the sandbox with internet. By default it runs without a sandbox, because no real launcher has been tried in one yet."),
+            .flag("sandbox", "false to run it without a sandbox. By default it and its games run in the sandbox with internet. Only turn it off if something fails in it."),
         ]
     ) { call in
-        let level: SandboxLevel = call.flag("internet") == true ? .withInternet : .off
+        let level: SandboxLevel = call.flag("sandbox") == false ? .off : .withInternet
         let id = try call.required("launcher"), asked = try AskedFile(call.macPath("installer")), file = asked.url, engine = call.text("engine")
         guard let recipe = call.workspace.recipes.launcher(id) else {
             throw ToolError("There is no launcher \"\(PlainText.clean(id, limit: 100))\". There are: \(call.workspace.recipes.launchers.map(\.id).joined(separator: ", ")).")
@@ -34,7 +34,7 @@ extension Tool {
             var name = recipe.name, number = 2
             while names.contains(name.lowercased()) { (name, number) = ("\(recipe.name) \(number)", number + 1) }
             var message = "BrokeMyArm will run \(PlainText.visible(file.path)) to install \(recipe.name). \(recipe.name) and every game it installs " + (level == .off ? "run without a sandbox: they can use the internet, and read, change and delete your files."
-                : "run in the sandbox with internet. They can't reach your other files, but can send away what is in their bottle and its folders, and what you copy. No real launcher has been tried this way yet.") + call.caution(level, engine: chosen.id)
+                : "run in the sandbox with internet. They can't reach your other files, but can send away what is in their bottle and its folders, and what you copy.\(recipe.sandboxNote.map { " " + $0 } ?? "")") + call.caution(level, engine: chosen.id)
             if let shared { message += Tool.access(shared.folder, nil, shared.notes) } else if let folder { message += " It gets a new folder for its games: \(PlainText.visible(folder.path))" }
             if !chosen.showsLaunchers { message += " \(Engine.launcherCaution)" }
             try await job.ask("Install \(recipe.name)?", message: message)

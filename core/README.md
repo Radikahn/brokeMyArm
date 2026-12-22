@@ -468,13 +468,14 @@ Changing a setting keeps every other byte of the file. It only works while the b
   Only `key` and `folder` are needed. `folder` and `name` are values of a game's key. Without `id`, the ID is the name of the key. A key with the value `partOf` is an extra and isn't listed. If the game's folder has the file in `state`, the game is installed once that file starts with the byte `installed`. Wine writes the registry to disk about half a minute after a change, so a new game shows up that much later.
 - `browserArguments` are switches for the launcher's built-in browser, by the name of its program. They need an engine that adds them.
 - `registry` values have a `text` or a `number`.
+- `worksInSandbox` is `true` once someone has installed the real launcher in the sandbox with internet, signed in and played a game with it. Until then, people are told that nobody has tried.
 - `moveHelp` is one sentence that says where the launcher moves an installed game to another folder. Without it, people are told to look in its settings.
 - After a change to a recipe, the next start of the launcher sets up the bottle again, so you can try something else without installing the launcher again.
 
 ```swift
 let steam = workspace.recipes.launcher("steam")!
 let installing = try await workspace.runner.install(
-    NewInstallation(name: steam.name, installer: downloaded, sandbox: .off, launcher: steam))
+    NewInstallation(name: steam.name, installer: downloaded, sandbox: .withInternet, launcher: steam))
 workspace.bottles.launcherProgram(steam, in: bottle)               // nil until it's installed
 try await workspace.runner.openLauncher(in: bottle)
 let library = try await workspace.bottles.launcherLibrary(steam, in: bottle)   // .games, .folders, .missingFolders
@@ -492,7 +493,7 @@ The list of games is the launcher's own, read each time from its files. Nothing 
 
 Games can also be in one of the bottle's folders, such as `D:`. When a disk isn't connected, `missingFolders` says so for each folder of games on it. Its games aren't in the list then, but don't tell anyone that they are gone.
 
-A launcher needs the internet, so `NewInstallation` refuses the sandbox without it. `.off` is the default everywhere, because nobody has tried a real launcher in `.withInternet` yet. Our pretend one works in it. A launcher can't use a folder that a bottle with another sandbox setting uses. Give it a folder of its own, and add it before the installer starts, because the bottle has to be stopped for that.
+A launcher needs the internet, so `NewInstallation` refuses the sandbox without it. The app, `bma` and the tool start with `.withInternet`: Steam and the EA app work in it. A launcher can't use a folder that a bottle with another sandbox setting uses. Give it a folder of its own, and add it before the installer starts, because the bottle has to be stopped for that.
 
 ## Limits of the isolation
 

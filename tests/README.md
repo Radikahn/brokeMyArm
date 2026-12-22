@@ -7,7 +7,7 @@
 | `tests/engine-install-test.sh` | That installing a ready-made engine leaves nothing half done: cancelled, offline, a full disk, a wrong checksum, killed, two at once. Needs no engine, opens no window and downloads nothing |
 | `tests/launcher-test.sh ENGINE_DIR [32\|64] [--sandbox]` | An engine with a pretend game launcher: updates, services, HTTPS, downloads, starting a game. Also inside the sandbox with internet |
 | `tools/test-turn tests/chromium-test.sh ENGINE_DIR [steam\|ea\|separate]...` | An engine with real Chromium, as built into launchers: its page, clicks, typing, resizing, a second window. Downloads a pinned sample once |
-| `tests/launcher-app-test.sh ENGINE_DIR [--internet]` | The same pretend launcher through `bma`: installed with its games on a disk image, a game played and quit, the launcher quit. With `--internet`, in the sandbox with internet |
+| `tests/launcher-app-test.sh ENGINE_DIR [--no-sandbox]` | The same pretend launcher through `bma`: installed with its games on a disk image, a game played and quit, the launcher quit. In the sandbox with internet, or with `--no-sandbox` without one |
 | `tests/connections-test.sh ENGINE_DIR` | That the list of network connections has the right ports, and that a program can offer hundreds of COM objects to others. Opens no window |
 | `tests/avx-test.sh ENGINE_DIR` | That a program sees AVX only if it's asked for, and keeps its values in those registers. Opens no window |
 | `engine/window-test/*.sh ENGINE_DIR` | What macOS shows of a window: scaling, pictures from another process, flashing. See [engine/README.md](../engine/README.md) |

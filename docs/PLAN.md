@@ -12,7 +12,7 @@ For now the only user is the repo owner. It becomes a public open source project
 2. A **graphics method** turns the game's DirectX calls into Metal.
 3. A **CPU translator** runs the game's x86 code on the Mac's ARM processor.
 
-Both current test games are 32-bit. macOS can't run 32-bit processes, so Wine runs them inside a 64-bit process (its "new WoW64" mode). Every engine we build must include it.
+Our first two test games are 32-bit. macOS can't run 32-bit processes, so Wine runs them inside a 64-bit process (its "new WoW64" mode). Every engine we build must include it.
 
 ### Engines (Wine plus CPU translation)
 
@@ -27,7 +27,7 @@ People can pick a method for each game. The app chooses a default and offers onl
 
 | Method | 32-bit | 64-bit | DirectX | Status |
 |---|---|---|---|---|
-| DXMT | Yes | Yes | 10–11 | Runs Most Wanted at about 60 FPS. Needs a patched Wine to draw in a window. Default for DirectX 10 and 11 |
+| DXMT | Yes | Yes | 10–11 | Runs Most Wanted (32-bit) at about 60 FPS and Hot Pursuit Remastered (64-bit). Needs a patched Wine to draw in a window. Default for DirectX 10 and 11 |
 | Wine built-in, OpenGL | Yes | Yes | 1–9 | Proven for DirectX 8. Default for DirectX 9 and older |
 | DXVK with MoltenVK | Yes | Yes | 8–11 | Not tested |
 | Apple D3DMetal | No | Yes | 10–12 | Not tested. People import their own copy from Apple's Game Porting Toolkit |
@@ -53,7 +53,7 @@ Directories appear when they have something in them.
 - **Third-party source is vendored in the repo.** Each import is one commit that matches the upstream release exactly, and our changes follow in separate commits. That keeps our changes reviewable and works with Git worktrees, which submodules don't do well.
 - **Swift and SwiftUI for the app and core.** The app is Mac-only and needs native windows, game controllers and process control.
 - **D3DMetal stays out of the repo.** It's closed source, and its licence limits use to developing, testing or evaluating games. Apple's open source `game-porting-toolkit` repo has Metal debugging skills that are useful for our own work.
-- **Programs run in a sandbox** with no network and no access to personal files, unless the person gives a bottle more. There are three levels: the sandbox, the sandbox with internet, and no sandbox. Launchers and online games need at least the second. No real launcher has been tried in it yet, so launchers still get no sandbox unless the person chooses it.
+- **Programs run in a sandbox** with no network and no access to personal files, unless the person gives a bottle more. There are three levels: the sandbox, the sandbox with internet, and no sandbox. Launchers and online games need at least the second. Steam and the EA app work in it, so launchers get that one unless the person chooses none.
 - **Builds and tests run locally.** No hosted or self-hosted CI for now.
 - **Licence for our own code: not chosen yet.** Decide before the repo goes public. Wine and DXMT are LGPL 2.1 or later.
 
@@ -66,9 +66,9 @@ Directories appear when they have something in them.
 3. **Core and tests.** `bma` creates bottles and runs programs with a chosen method. `tools/game-test` takes pictures and counts frames with nobody watching.
 4. **App.** It installs games or adds installed ones, plays them, and changes their settings.
 
-**Phase two** was built in the early hours of 22 December 2026, with the display off. What only a person can check is listed [below](#what-to-check-in-person).
+**Phase two** was built in the early hours of 22 December 2026, with the display off. The owner tried it in the morning, and what they found is fixed. What only a person can check, and nobody has yet, is listed [below](#what-to-check-in-person).
 
-5. **Launchers.** Steam, the EA app, GOG Galaxy, the Epic Games Launcher, Ubisoft Connect and Battle.net, with games installed anywhere on the Mac. Tested with a pretend launcher and with real Chromium, not with a real launcher.
+5. **Launchers.** Steam, the EA app, GOG Galaxy, the Epic Games Launcher, Ubisoft Connect and Battle.net, with games installed anywhere on the Mac. The owner installed the real Steam and EA app the same morning, signed in and played a game from each. The other four have only been tested with a pretend launcher.
 6. **MCP server.** An assistant such as Claude can set up, start and debug everything the app can.
 7. **Windows and logs.** Game windows that can be resized or fill the screen, and the logs of everything that runs.
 
@@ -77,7 +77,7 @@ It also added games on any disk and moving them, what takes space, snapshots, en
 **Later:**
 
 8. **Mods for Most Wanted.** This is what the owner wants to do with it. Files that replace the game's own, DLLs such as an ASI loader's `dinput8.dll`, and mod tools in the game's bottle. Snapshots already are the way back.
-9. **Breadth.** DXVK, D3DMetal import, Silent Hill 2, a 64-bit game, packaged builds.
+9. **Breadth.** DXVK, D3DMetal import, Silent Hill 2, packaged builds.
 10. **ARM64 engine,** before macOS 28.
 
 ### Left over from phase one
@@ -92,8 +92,8 @@ Done since:
 Still open:
 
 - **Needs a person or the display:** see [What to check in person](#what-to-check-in-person).
-- **Real launchers** haven't been tried. Only pretend ones of our own have. See [launchers.md](launchers.md#the-first-real-try).
-- **The real launchers' installers** haven't been run. The tools they are made with have (see [launchers.md](launchers.md#the-tools-that-installers-are-made-with)); a WiX bundle's .NET window draws correctly but hasn't been seen on a screen or clicked.
+- **GOG Galaxy, the Epic Games Launcher, Ubisoft Connect and Battle.net** haven't been tried. See [launchers.md](launchers.md#setting-one-up).
+- **Most Wanted with Reverberation on** repeats its sounds, on Wine 8.16 and on our own engine. Its recipe turns the setting off. The sound that repeated in Hot Pursuit Remastered had another cause, which is fixed.
 - **`tools/game-test`** doesn't measure speed over time, send input, record sound or test full screen. Nobody has needed it enough to build it.
 - **Keys sent into Wine** during a `tools/game-test` run with the screen locked didn't reach the game, and we don't know why.
 
@@ -110,11 +110,11 @@ Do these with the display on. Build the app with `app/build.sh` and an engine wi
 
 1. **Most Wanted's speed in a race.** In the app, turn on **Show frame rate** on the game's page, play, drive a race and note the frame rate in the overlay. Then quit, choose 1920 × 1080 as the window size and in the game's own settings, and repeat. Without the app: run `BMA_HUD=1 recipes/nfs-most-wanted-2012/play.sh`, drive a race and note the frame rate in the overlay. Then quit and repeat with `BMA_DESKTOP=1920x1080 BMA_HUD=1 recipes/nfs-most-wanted-2012/play.sh`.
 2. **Pictures in windows.** `tools/test-turn engine/window-test/run.sh "$engine"` must finish without FAIL.
-3. **Resizing and full screen.** Follow [Five minutes with Most Wanted](../engine/README.md#five-minutes-with-most-wanted). What else nobody has seen is listed [above it](../engine/README.md#what-a-person-has-to-check).
+3. **Resizing and full screen.** Both work with Most Wanted. What nobody has tried yet is listed [in the engine's README](../engine/README.md#what-a-person-has-to-check).
 4. **VoiceOver.** Open the app, press Command-F5 and go through the library, a game's page and Settings with Control-Option and the arrow keys. Every control should say what it is.
 5. **Real clicks.** In the app, add a game with the file dialog, add another by dragging its folder onto the window, and use the menus and their shortcuts.
 6. **Keys with the screen locked.** This one is only needed if you want unattended tests that press keys: [recipes/nfs-most-wanted-2012](../recipes/nfs-most-wanted-2012/README.md) has `keys.sh`.
-7. **Launchers:** follow [The first real try](launchers.md#the-first-real-try).
+7. **The other four launchers:** follow [Setting one up](launchers.md#setting-one-up). Steam and the EA app work. Nobody has downloaded a game in the EA app yet, or chosen a folder on a network disk.
 8. **Snapshots with a real game.** In the app, take one of Most Wanted (⋯, Snapshots…), change a setting in the game, go back, and check that the setting and the saved game are as before. With `bma` this worked on a copy of the game: a deleted saved game, a changed file and the engine came back, and the game ran.
 
 ### Before the repo goes public

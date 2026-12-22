@@ -9,6 +9,7 @@
     "C:\\Program Files\\Electronic Arts\\EA Desktop\\EA Desktop\\EADesktop.exe"
   ],
   "playArguments": ["origin2://game/launch?offerIds={id}&autoDownload=1"],
+  "worksInSandbox": true,
   "library": {
     "format": "ea",
     "folder": "C:\\Program Files\\EA Games",

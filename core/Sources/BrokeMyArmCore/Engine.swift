@@ -7,6 +7,8 @@ public struct EngineManifest: Codable, Hashable, Sendable {
     public static let fileName = "engine.json"
 
     public var manifestVersion: Int
+    /// When the engine was built, in ISO 8601.
+    public var built: String?
     public var components: [String: String]?
     public var hostArchitecture: String?
     public var windowsArchitectures: [String]?
@@ -19,6 +21,8 @@ public struct Engine: Identifiable, Hashable, Sendable {
     public let id: String
     public let directory: URL
     public let manifest: EngineManifest?
+    /// When it was built, or if the manifest doesn't say, when its folder was created.
+    public let built: Date
     /// Something the person should know, such as a manifest that couldn't be read.
     public let warning: String?
     public let bitness: Set<Bitness>
@@ -41,10 +45,38 @@ public struct Engine: Identifiable, Hashable, Sendable {
     public var wine: URL { directory.appending(path: "bin/wine") }
     public var wineServer: URL { directory.appending(path: "bin/wineserver") }
 
-    /// Wine offers to download these on first use, in a window nobody asked for,
-    /// unless the engine already contains them.
-    var bundlesMono: Bool { FileManager.default.fileExists(atPath: directory.appending(path: "share/wine/mono").path) }
-    var bundlesGecko: Bool { FileManager.default.fileExists(atPath: directory.appending(path: "share/wine/gecko").path) }
+    /// Whether the engine contains the exact versions of Mono and Gecko that its
+    /// Wine wants. If not, Wine stops and asks to download them, in a window that
+    /// has to be answered, so those DLLs must be turned off.
+    var bundlesMono: Bool { bundles("mono", wantedBy: "mscoree.dll") }
+    var bundlesGecko: Bool { bundles("gecko", wantedBy: "mshtml.dll") }
+
+    private func bundles(_ addOn: String, wantedBy dll: String) -> Bool {
+        let libraries = ["i386-windows", "x86_64-windows"]
+            .map { directory.appending(path: "lib/wine/\($0)/\(dll)") }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+        // Each DLL names the folder it looks for, such as wine-gecko-2.47.4-x86_64.
+        return !libraries.isEmpty && libraries.allSatisfy { library in
+            guard let data = try? Data(contentsOf: library, options: .mappedIfSafe),
+                let name = Self.firstName(startingWith: "wine-\(addOn)-", in: data)
+            else { return false }
+            return FileManager.default.fileExists(atPath: directory.appending(path: "share/wine/\(addOn)/\(name)").path)
+        }
+    }
+
+    /// Finds a name in the UTF-16 text of a Windows DLL.
+    private static func firstName(startingWith prefix: String, in data: Data) -> String? {
+        guard let start = data.range(of: Data(prefix.utf8.flatMap { [$0, 0] })) else { return nil }
+        var name = prefix
+        var index = start.upperBound
+        while index + 1 < data.endIndex, data[index + 1] == 0, name.count < 100 {
+            let character = Character(UnicodeScalar(data[index]))
+            guard character.isASCII, character.isLetter || character.isNumber || "._-".contains(character) else { break }
+            name.append(character)
+            index += 2
+        }
+        return name.count > prefix.count ? name : nil
+    }
 
     /// Nil when the directory isn't an engine.
     public init?(directory: URL) {
@@ -105,10 +137,16 @@ public struct Engine: Identifiable, Hashable, Sendable {
             }
             limitations = limits
         }
+        let created = try? directory.resolvingSymlinksInPath().resourceValues(forKeys: [.creationDateKey]).creationDate
+        built = manifest?.built.flatMap(Self.date) ?? created ?? .distantPast
         id = directory.lastPathComponent
         self.directory = directory
         self.manifest = manifest
         self.warning = warning
+    }
+
+    private static func date(_ text: String) -> Date? {
+        (try? Date(text, strategy: .iso8601)) ?? (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
     }
 }
 
@@ -119,15 +157,19 @@ public struct EngineStore: Sendable {
     public init(directory: URL) { self.directory = directory }
 
     /// Installed engines, best default first: engines we built, which have a
-    /// manifest, and then the highest name in Finder order, which is the newest Wine.
+    /// manifest, starting with the latest build. Then ready-made ones, starting with
+    /// the highest name in Finder order, which is the newest Wine.
     public func all() -> [Engine] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
         return names.filter { !$0.hasPrefix(".") }
             .compactMap { Engine(directory: directory.appending(path: $0, directoryHint: .isDirectory)) }
             .sorted {
-                ($0.manifest != nil) != ($1.manifest != nil)
-                    ? $0.manifest != nil
-                    : $0.id.localizedStandardCompare($1.id) == .orderedDescending
+                switch ($0.manifest != nil, $1.manifest != nil) {
+                case (true, false): true
+                case (false, true): false
+                case (true, true) where $0.built != $1.built: $0.built > $1.built
+                default: $0.id.localizedStandardCompare($1.id) == .orderedDescending
+                }
             }
     }
 

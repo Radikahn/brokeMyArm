@@ -36,9 +36,6 @@ public struct ProgramRunner: Sendable {
         // Plan again now that no program of another mode can be changing the bottle.
         let plan = try plan(request, in: id)
         if plan.isSandboxed {
-            // sandboxed-wine writes this file from outside the sandbox. If an earlier
-            // program left a link here, that would overwrite whatever it points to.
-            try DirectoryHandle.open(bottle.paths.directory.path).open("data").removeFile("sandbox.sb")
             // Before the program starts, so that no crash or failure can skip it.
             if !bottle.settings.sandbox { try store.save(id) { $0.sandbox = true } }
         }

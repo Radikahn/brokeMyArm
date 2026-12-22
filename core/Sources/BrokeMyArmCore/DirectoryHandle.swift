@@ -148,6 +148,14 @@ final class DirectoryHandle: @unchecked Sendable { // `fd` never changes after i
         return lock
     }
 
+    /// Takes the lock if nobody has it.
+    func tryLock() -> Lock? {
+        let copy = openat(fd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard copy >= 0 else { return nil }
+        let lock = Lock(fd: copy)
+        return flock(copy, LOCK_EX | LOCK_NB) == 0 ? lock : nil
+    }
+
     final class Lock: @unchecked Sendable { // `fd` never changes after init.
         private let fd: Int32
         fileprivate init(fd: Int32) { self.fd = fd }

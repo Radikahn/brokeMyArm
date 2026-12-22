@@ -1,7 +1,8 @@
 import Foundation
 
 func printError(_ message: String) {
-    FileHandle.standardError.write(Data((message + "\n").utf8))
+    // Ignore errors: the Terminal window may be gone.
+    try? FileHandle.standardError.write(contentsOf: Data((message + "\n").utf8))
 }
 
 /// Copies program output to standard output. On a terminal it removes control

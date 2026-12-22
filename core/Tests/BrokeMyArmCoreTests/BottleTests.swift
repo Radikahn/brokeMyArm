@@ -23,6 +23,7 @@ struct BottleTests {
         let boot = try #require(test.wine.state.withLock { $0.specs.first })
         #expect(boot.environment["WINEPREFIX"]!.hasPrefix(store.directory.path))
         #expect(boot.environment["HOME"]!.hasPrefix(store.directory.path))
+        #expect(boot.environment["WINEDLLOVERRIDES"]!.contains("appwiz.cpl=;"))
     }
 
     @Test func newBottleHasFoldersInsteadOfLinks() async throws {
@@ -180,13 +181,23 @@ struct BottleTests {
         _ = try await store.rename(bottle.id, to: "C")
     }
 
-    @Test func leftoversAreCleanedUpOnlyWhenOld() async throws {
+    @Test func leftoversOfKilledCommandsAreCleanedUp() async throws {
         _ = try await store.create(name: "A")
-        let old = store.directory.appending(path: ".creating-old"), new = store.directory.appending(path: ".creating-new")
-        for folder in [old, new] { try files.createDirectory(at: folder, withIntermediateDirectories: true) }
-        // The age check uses the change time, which can't be set, so only the new one can be tested.
+        func leftover(_ name: String) throws -> URL {
+            let folder = store.directory.appending(path: name)
+            try files.createDirectory(at: folder.appending(path: "data/prefix"), withIntermediateDirectories: true)
+            return folder
+        }
+        let dead = try leftover(".creating-dead"), deleted = try leftover(".deleting-dead"), busy = try leftover(".creating-busy")
+        let lock = try await DirectoryHandle.open(busy.path).lock()
+        test.wine.state.withLock { _ = $0.servers.insert(dead.path + "/data/prefix") }
+
         _ = try await store.create(name: "B")
-        #expect(files.fileExists(atPath: new.path))
-        #expect(try store.list().bottles.count == 2)
+        #expect(!files.fileExists(atPath: dead.path) && !files.fileExists(atPath: deleted.path))
+        #expect(files.fileExists(atPath: busy.path))
+        #expect(test.wine.state.withLock { $0.servers.isEmpty })
+        lock.release()
+        _ = try await store.create(name: "C")
+        #expect(!files.fileExists(atPath: busy.path))
     }
 }

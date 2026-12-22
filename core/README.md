@@ -13,7 +13,7 @@ $bma run "My game" ~/Games/MyGame/game.exe --method wine -- -windowed
 $bma logs "My game"
 ```
 
-The default engine can't show DirectX 10 and 11 games in a window yet. For those, install the other one with `tools/fetch-prebuilt-engine.sh wine-8.16-3shain` and pass its name to `bottle create --engine`. `$bma engines` lists each engine's limits.
+New bottles use the latest engine built from source, if there is one, and otherwise the ready-made one with the newest Wine. `bottle create --engine` picks another. That ready-made engine can't show DirectX 10 and 11 games in a window. `$bma engines` lists each engine's limits.
 
 `bma help` lists the other commands. `bma run` exits with the program's exit code, or 125 if the program couldn't be started.
 
@@ -118,5 +118,6 @@ A mistake in the file is an error that names the problem, and so is a setting th
 
 - **Without the sandbox, a program can reach every file you can.** A new bottle has no links to your Documents, Desktop and so on, but Wine's `Z:` drive is the whole Mac.
 - **In the sandbox, a program can read its whole folder**, so `bma` refuses to run one that sits directly in your home folder, Downloads or a similar place. It can't write there, only inside the bottle.
+- **The sandbox isn't perfect.** A program can still see which other programs are running, and use the clipboard. `tools/sandbox/sandboxed-wine` lists what's left.
 - **A bottle stays sandboxed after its first sandboxed run**, and so do copies of it. The program could have changed the bottle's Windows files, which a normal run would then load. If you trust everything that has run there, turn it off with `bma bottle sandbox NAME off`. No option of `bma run` does that.
 - **Sandboxed and normal programs never run in the same bottle at once.** Wine's server opens files for all of them, so the sandboxed one could get out through it.

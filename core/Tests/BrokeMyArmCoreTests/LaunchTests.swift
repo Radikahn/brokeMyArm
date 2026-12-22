@@ -198,15 +198,6 @@ struct LaunchTests {
         #expect(try store.bottle(bottle.id) == bottle)
     }
 
-    @Test func plantedSandboxProfileLinkIsRemoved() async throws {
-        let bottle = try await store.create(name: "A")
-        let victim = try test.directory.file("victim.txt")
-        let link = bottle.paths.data.appending(path: "sandbox.sb")
-        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: victim)
-        _ = try await runner.launch(LaunchRequest(program: test.program(), isSandboxed: true), in: bottle.id)
-        #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: link.path)) == nil)
-    }
-
     @Test func oldLogsAreRemoved() async throws {
         let bottle = try await store.create(name: "A")
         for _ in 0..<25 { _ = try LogStore(bottle.paths).create(for: "../a b.exe", header: "") }

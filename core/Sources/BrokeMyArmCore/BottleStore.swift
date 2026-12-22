@@ -285,14 +285,18 @@ public struct BottleStore: Sendable {
     private func build(name: String, settings: BottleSettings, _ fill: (Scratch) async throws -> Void) async throws -> Bottle {
         let root = try root()
         try checkNameIsFree(name)
-        sweep(root)
         let id = Bottle.ID()
         let scratchName = Self.creating + id.description
-        try root.makeDirectory(scratchName)
+        // Under the root's lock, a hidden folder that isn't locked has lost its owner.
+        let setupLock = try await root.lock()
+        let leftovers = abandonedFolders(root)
         do {
+            try root.makeDirectory(scratchName)
             let handle = try root.open(scratchName)
             let lock = try await handle.lock()
             defer { lock.release() }
+            setupLock.release()
+            await remove(leftovers, from: root)
             for folder in ["data", "logs"] { try handle.makeDirectory(folder) }
             let scratch = Scratch(handle: handle, paths: BottlePaths(directory: URL(filePath: handle.path, directoryHint: .isDirectory)), finalPaths: paths(id))
             try await fill(scratch)
@@ -310,21 +314,47 @@ public struct BottleStore: Sendable {
         return try bottle(id)
     }
 
-    /// Removes what crashed or interrupted commands left behind.
-    private func sweep(_ root: DirectoryHandle) {
-        for name in (try? root.names()) ?? [] where name.hasPrefix(Self.creating) || name.hasPrefix(Self.deleting) {
-            guard let info = root.info(name), Date.now.timeIntervalSince1970 - Double(info.st_ctimespec.tv_sec) > 3600,
-                let handle = try? root.open(name), flock(handle.fd, LOCK_EX | LOCK_NB) == 0
-            else { continue }
-            try? root.removeTree(name)
+    private struct Leftover {
+        let name: String
+        let handle: DirectoryHandle
+        let lock: DirectoryHandle.Lock
+    }
+
+    /// What killed commands left behind, locked so that nobody else removes it too.
+    private func abandonedFolders(_ root: DirectoryHandle) -> [Leftover] {
+        ((try? root.names()) ?? []).compactMap { name in
+            guard name.hasPrefix(Self.creating) || name.hasPrefix(Self.deleting),
+                let handle = try? root.open(name), let lock = handle.tryLock()
+            else { return nil }
+            return Leftover(name: name, handle: handle, lock: lock)
+        }
+    }
+
+    private func remove(_ leftovers: [Leftover], from root: DirectoryHandle) async {
+        for leftover in leftovers {
+            defer { leftover.lock.release() }
+            let paths = BottlePaths(directory: URL(filePath: leftover.handle.path, directoryHint: .isDirectory))
+            // Wine outlives a killed command. Don't follow a link to another prefix here.
+            if (try? leftover.handle.open("data").open("prefix")) != nil, sessions.activity(paths).isRunning {
+                // Any engine will do, because the server is found by the prefix alone.
+                guard let engine = engines.all().first else { continue }
+                await WineSupport.killServer(engine: engine, paths: paths, runtime: runtime)
+                guard (try? await sessions.waitUntilStopped(paths, timeout: .seconds(5))) == true else { continue }
+            }
+            try? root.removeTree(leftover.name)
         }
     }
 
     private func installWindows(engine: Engine, paths: BottlePaths) async throws {
         let log = paths.logs.appending(path: "0000 setup.log")
         var environment = WineSupport.environment(paths: paths)
-        environment["WINEDLLOVERRIDES"] = WineSupport.overrideString(WineSupport.overrides(engine: engine))
-        environment["WINEDEBUG"] = BottleSettings.defaultWineDebug
+        var overrides = WineSupport.overrides(engine: engine)
+        // The window that asks to install Mono or Gecko lives here. It would hold up
+        // setup until someone answers, so make sure that it can't open.
+        overrides["appwiz.cpl"] = .disabled
+        environment["WINEDLLOVERRIDES"] = WineSupport.overrideString(overrides)
+        // Also log each program that setup starts, which shows where it got stuck.
+        environment["WINEDEBUG"] = BottleSettings.defaultWineDebug + ",+process"
         func run(_ tool: URL, _ arguments: [String], timeout: Duration) async throws -> ExitStatus {
             let spec = ProcessSpec(executable: tool, arguments: arguments, environment: environment, workingDirectory: paths.data, log: log)
             return try await WineSupport.wait(for: WineSupport.launch(spec, engine: engine, runtime: runtime), timeout: timeout)

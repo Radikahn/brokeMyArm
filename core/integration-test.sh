@@ -22,6 +22,8 @@ bma=$(swift build --package-path "$core" --show-bin-path)/bma
 # The space checks that paths are passed on in one piece.
 work=$(mktemp -d "$cache/bma test.XXXXXX")
 listener=''
+# Processes of this test whose arguments or environment contain TEXT, as "PID COMMAND ENVIRONMENT".
+ours() { ps -Ewwaxo pid=,command= | grep -F "WINEPREFIX=$work/" | grep -F -- "$1" | grep -v grep || true; }
 cleanup() {
   if [ -n "$listener" ]; then
     kill "$listener" 2>/dev/null || true
@@ -84,12 +86,43 @@ wait_for_state() { # BOTTLE STATE
   return 1
 }
 
+# Starts creating a bottle and kills bma with SIGNAL while Windows is being set up.
+interrupt_create() { # SIGNAL
+  "$bma" bottle create "Interrupted" > /dev/null 2>&1 &
+  local creating=$!
+  for _ in $(seq 300); do [ -z "$(ours wineserver)" ] || break; sleep 0.1; done
+  [ -n "$(ours wineserver)" ] || return 1
+  kill "-$1" "$creating"
+  wait "$creating" 2>/dev/null || true
+}
+nothing_left() {
+  for _ in $(seq 50); do
+    [ -n "$(ours /.creating-)" ] || [ -n "$(find "$work/bottles" -maxdepth 1 -name '.creating-*')" ] || return 0
+    sleep 0.1
+  done
+  ours /.creating- | cut -c1-200
+  return 1
+}
+
+# Wine starts a window that asks to download Mono or Gecko if it doesn't find the
+# version it wants. bma keeps that window from opening, but the log shows the attempt.
+no_install_request() { # BOTTLE_DIR
+  local log="$1/logs/0000 setup.log"
+  grep -q CreateProcess "$log" || { echo "the setup log doesn't show which programs ran"; return 1; }
+  ! grep -E 'install_(mono|gecko)' "$log" | cut -c1-200 | grep .
+}
+
 had_wine=$([ -e "$HOME/.wine" ] && echo yes || echo no)
 
 expect "engine is found" 0 "$(basename "$engine")" "$bma" engines
+check "closing the terminal interrupts create" interrupt_create HUP
+check "nothing is left of it" nothing_left
+check "create is killed" interrupt_create KILL
 expect "create a bottle" 0 'Created "First one"' "$bma" bottle create "First one"
 expect "second bottle with the same name" 1 "already a bottle" "$bma" bottle create "first ONE"
+check "the next create cleans up after a killed one" nothing_left
 first=$(bottle_dir "First one")
+check "Wine didn't ask to install Mono or Gecko" no_install_request "$first"
 check "bottle is in the temporary directory" test -d "$work/bottles/$(basename "$first")/data/prefix/drive_c/windows"
 check "no links to personal folders" no_outside_links "$first"
 

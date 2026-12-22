@@ -291,9 +291,14 @@ struct Logs: AsyncParsableCommand {
     }
 }
 
-/// Calls `action` on Control-C or a request to quit, instead of ending at once.
+/// Calls `action` on Control-C, a request to quit or a closed Terminal window,
+/// instead of ending at once.
 private func onInterrupt(_ action: @escaping @Sendable () -> Void) -> [any DispatchSourceSignal] {
-    [SIGINT, SIGTERM].map { number in
+    [SIGINT, SIGTERM, SIGHUP].compactMap { number in
+        // Leave a signal alone if we were started with it ignored, as nohup does.
+        var current = sigaction()
+        sigaction(number, nil, &current)
+        if unsafeBitCast(current.__sigaction_u.__sa_handler, to: Int.self) == unsafeBitCast(SIG_IGN, to: Int.self) { return nil }
         signal(number, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
         source.setEventHandler(handler: action)

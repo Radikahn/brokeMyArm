@@ -118,6 +118,29 @@ struct MethodTests {
         #expect(engine.bitness == [.bits32, .bits64])
     }
 
+    @Test func monoAndGeckoMustBeTheExactVersion() throws {
+        func text(_ name: String) -> Data { Data([1, 2, 0]) + Data(name.utf8.flatMap { [$0, 0] }) + Data([0, 0, 9]) }
+        let engine = try engine()
+        let root = "engines/e/"
+        // Nothing to go by: assume that Wine would ask.
+        #expect(!engine.bundlesMono && !engine.bundlesGecko)
+        #expect(WineSupport.overrides(engine: engine)["mscoree"] == .disabled)
+
+        for arch in ["i386", "x86_64"] {
+            try directory.file(root + "lib/wine/\(arch)-windows/mscoree.dll", text("wine-mono-8.0.0"))
+            try directory.file(root + "lib/wine/\(arch)-windows/mshtml.dll", text("wine-gecko-2.47.4-\(arch == "i386" ? "x86" : arch)"))
+        }
+        // What the Wine 8.16 engine shipped with.
+        try directory.file(root + "share/wine/mono/wine-mono-7.4.0/x")
+        try directory.file(root + "share/wine/gecko/wine-gecko-2.47.4-x86/x")
+        #expect(!engine.bundlesMono && !engine.bundlesGecko)
+
+        try directory.file(root + "share/wine/mono/wine-mono-8.0.0/x")
+        try directory.file(root + "share/wine/gecko/wine-gecko-2.47.4-x86_64/x")
+        #expect(engine.bundlesMono && engine.bundlesGecko)
+        #expect(WineSupport.overrides(engine: engine)["mscoree"] == nil)
+    }
+
     @Test func findsEnginesAndPicksDefault() throws {
         let store = EngineStore(directory: directory.path("engines"))
         #expect(throws: CoreError.noEngines(directory: store.directory.path)) { try store.engine(nil) }
@@ -126,8 +149,24 @@ struct MethodTests {
         try TestWorkspace.addEngine("wine-11", dxmt: false, in: directory)
         try directory.file("engines/not-an-engine/readme.txt")
         #expect(store.all().map(\.id) == ["wine-11", "wine-10", "wine-9"])
-        try TestWorkspace.addEngine("local-1", manifest: #"{"manifestVersion": 1}"#, in: directory)
-        #expect(try store.engine(nil).id == "local-1")
+
+        // Names of our own builds end in a hash, so they say nothing about age.
+        func add(_ name: String, built: String?) throws {
+            let field = built.map { #", "built": "\#($0)""# } ?? ""
+            try TestWorkspace.addEngine(name, manifest: #"{"manifestVersion": 1\#(field)}"#, in: directory)
+        }
+        try add("local-12.0-rc3-ff", built: "2026-12-20T10:00:00Z")
+        try add("local-12.0-aa", built: "2026-12-21T10:00:00.5Z")
+        #expect(try store.engine(nil).id == "local-12.0-aa")
+        // Without a usable time, the folder's creation date counts, and that's now.
+        try FileManager.default.setAttributes([.creationDate: Date(timeIntervalSince1970: 0)], ofItemAtPath: directory.path("engines/local-12.0-rc3-ff").path)
+        try add("local-11-old", built: nil)
+        try add("local-11-new", built: "yesterday")
+        for (name, day) in [("local-11-old", 23), ("local-11-new", 24)] {
+            let date = try Date("2026-12-\(day)T00:00:00Z", strategy: .iso8601)
+            try FileManager.default.setAttributes([.creationDate: date], ofItemAtPath: directory.path("engines/\(name)").path)
+        }
+        #expect(store.all().prefix(4).map(\.id) == ["local-11-new", "local-11-old", "local-12.0-aa", "local-12.0-rc3-ff"])
         #expect(throws: CoreError.self) { try store.engine("../engines/wine-9") }
     }
 }

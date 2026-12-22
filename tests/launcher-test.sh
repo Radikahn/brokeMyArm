@@ -129,7 +129,9 @@ wine "$work/MoonbaseSetup.exe"
 check "the installer downloads the launcher and starts it" wait_for "moonbase: version 1 runs, $bits-bit"
 check "the launcher starts its service and talks to it" wait_for "moonbase: its service says: ready"
 wait_for "moonweb: page drawn" || true
-if grep -q "page drawn from a second process: ok" "$log"; then echo "PASS  its browser draws from a second process"
+if grep -q '"cross-process-windows"' "$engine/engine.json" 2>/dev/null; then
+  check "its browser draws from a second process" grep -q "page drawn from a second process: ok" "$log"
+elif grep -q "page drawn from a second process: ok" "$log"; then echo "PASS  its browser draws from a second process"
 else echo "KNOWN its browser can't draw from a second process: $(grep -F 'page drawn' "$log" | tail -1)"; fi
 
 echo 2 > "$files/launcher/latest"

@@ -110,7 +110,7 @@ Every engine has this file at its root, next to `bin/`:
   "windowsArchitectures": ["i386", "x86_64"],
   "graphicsMethods": ["dxmt", "wine"],
   "fixes": ["wow64-mode-switch", "desktop-output", "late-local-port", "many-com-servers", "low-priority-threads"],
-  "features": ["browser-arguments", "resizable-desktop", "cross-process-windows"]
+  "features": ["browser-arguments", "resizable-desktop", "cross-process-windows", "fast-sync"]
 }
 ```
 
@@ -142,6 +142,7 @@ In this engine, DXMT's `d3d10core`, `d3d11` and `dxgi` DLLs replace Wine's. So `
 | `browser-arguments` | Adds switches to a program's command line when it starts, from the text value `BrowserArguments` in `HKEY_CURRENT_USER\Software\Wine\AppDefaults\program.exe`. It leaves out processes that have a `--type`, which are Chromium's own helpers. Launchers need this. See [docs/launchers.md](../docs/launchers.md#the-biggest-obstacle-the-window-stays-black) |
 | `resizable-desktop` | The window of a game in a Wine desktop can have any size and go to full screen. `PresentedFullScreen` = `y` under `HKEY_CURRENT_USER\Software\Wine\Mac Driver` starts it in full screen. See [Game windows of any size](#game-windows-of-any-size) |
 | `cross-process-windows` | Shows what a program draws with Direct3D 10 or 11 into a window of another process. Chromium browsers draw like that, and so do the launchers that have one built in. Without it, creating the swap chain fails with 0x80004005 |
+| `fast-sync` | Threads wait for and wake each other through memory that the prefix's programs share (msync), instead of asking Wine's server each time. `WINEMSYNC=0` turns it off for a prefix. Wine's server reads that when it starts, so it counts for all programs of the prefix until the last one has ended |
 
 Both lists are written in `build.sh`, so change them together with the code they name.
 

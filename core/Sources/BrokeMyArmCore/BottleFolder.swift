@@ -19,6 +19,8 @@ public struct BottleFolder: Codable, Hashable, Sendable, Identifiable {
     public static let letters = "DEFGHIJKLMNOPQRSTUVWXY".map(String.init)
 
     public var id: String { letter }
+    /// How a path in this folder looks on its drive.
+    func windowsPath(of path: String) -> String { windowsPath + path.dropFirst(self.path.count).drop { $0 == "/" }.replacing("/", with: "\\") }
     public var url: URL { URL(filePath: path, directoryHint: .isDirectory) }
     /// Such as `D:\`.
     public var windowsPath: String { letter + ":\\" }
@@ -283,7 +285,7 @@ extension BottleStore {
 
     /// A sandboxed program could change a game in a shared folder, and a bottle without
     /// the sandbox would then run it with access to everything.
-    func checkSharing(_ paths: [String], isSandboxed: Bool, except id: Bottle.ID) throws {
+    func checkSharing(_ paths: [String], isSandboxed: Bool, except id: Bottle.ID?) throws {
         guard !paths.isEmpty else { return }
         for other in try list().bottles where other.id != id && other.settings.sandbox != isSandboxed {
             for folder in other.settings.folders {

@@ -22,13 +22,16 @@ public struct NewInstallation: Sendable {
     public var isSandboxed: Bool
     /// Set if the installer is a game launcher's. It can't be sandboxed then.
     public var launcher: LauncherRecipe?
+    /// A folder on the Mac that the new bottle sees as a drive, to install into.
+    public var folder: URL?
 
-    public init(name: String, installer: URL, engine: String? = nil, isSandboxed: Bool = true, launcher: LauncherRecipe? = nil) {
+    public init(name: String, installer: URL, engine: String? = nil, isSandboxed: Bool = true, launcher: LauncherRecipe? = nil, folder: URL? = nil) {
         self.name = name
         self.installer = installer
         self.engine = engine
         self.isSandboxed = isSandboxed
         self.launcher = launcher
+        self.folder = folder
     }
 
     public static func isPackage(_ file: URL) -> Bool { file.pathExtension.lowercased() == "msi" }
@@ -89,6 +92,7 @@ extension ProgramRunner {
         var settings = BottleSettings(name: try store.freeBottleName(for: new.name), engine: engine.id)
         settings.sandbox = new.isSandboxed
         settings.launcher = new.launcher.map { BottleLauncher(recipe: $0.id) }
+        if let folder = new.folder { settings.folders = try store.drive(for: FolderRules.realFolder(folder), in: settings, except: nil).folders }
         settings.installation = Installation(installer: files.isEmpty ? installer.path : "C:\\\(Self.installerFolder)\\\(installer.lastPathComponent)", started: .now)
         let bottle = try await store.create(settings, engine: engine, progress: progress) { paths in
             guard !files.isEmpty else { return }

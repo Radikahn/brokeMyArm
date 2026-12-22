@@ -29,6 +29,8 @@ public struct NewGame: Sendable {
     /// For a new bottle. Without the sandbox, everything in it can reach the
     /// person's files and the internet, so let them decide.
     public var isSandboxed = true
+    /// Where the files go. `.inPlace` needs the game's whole folder, not one program.
+    public var destination = GameDestination.bottle
 
     public init(name: String, source: URL, program: String, size: Int64) {
         self.name = name
@@ -71,7 +73,14 @@ extension BottleStore {
         _ = try await updateSettings(bottleID) { $0.games.removeAll { $0.id == id } }
     }
 
-    public func estimate(_ new: NewGame) -> CopyEstimate { CopyEstimate(from: new.source, size: new.size, to: directory) }
+    public func estimate(_ new: NewGame) -> CopyEstimate {
+        switch new.destination {
+        case .bottle: CopyEstimate(from: new.source, size: new.size, to: directory)
+        case .copy(let folder): CopyEstimate(from: new.source, size: new.size, to: folder)
+        // Nothing is copied, but the bottle needs room.
+        case .inPlace: CopyEstimate(isClone: true, size: new.size, available: CopyEstimate(from: directory, size: 0, to: directory).available)
+        }
+    }
 
     /// Copies a game into a bottle and lists it there. The original isn't changed.
     ///
@@ -85,18 +94,24 @@ extension BottleStore {
         guard estimate.fits else { throw CoreError.notEnoughSpace(needed: estimate.needed, available: estimate.available) }
 
         let folderName = ProgramNames.folderName(for: new.name)
+        if new.destination != .bottle { return try await addOnDrive(new, folderName: folderName, isClone: estimate.isClone, progress: progress) }
         if let id = new.bottle { return try await add(new, folderName: folderName, to: id, progress: progress) }
 
-        let game = Self.game(new, folderName: folderName)
+        var game = Self.game(new, folderName: folderName)
         let engine = try engines.engine(new.engine)
         var settings = BottleSettings(name: try freeBottleName(for: new.name), engine: engine.id, games: [game])
         settings.sandbox = new.isSandboxed
+        var made: UInt64?
         let bottle = try await create(settings, engine: engine, progress: progress) { paths in
             // Nothing but Wine's own setup has run in here yet, so there are no links to fear.
             let games = paths.driveC.appending(path: Self.gamesFolder)
             try FileManager.default.createDirectory(at: games, withIntermediateDirectories: false)
             try copy(new, into: games.path, folderName: folderName, isClone: estimate.isClone, progress: progress)
+            game.madeFolder = Self.fileNumber(games.path + "/" + folderName)
+            made = game.madeFolder
         }
+        // The bottle was saved before the folder's number was known.
+        if let made { try await updateGame(game.id, in: bottle.id) { $0.madeFolder = made } }
         return GameRef(bottle: bottle.id, game: game.id)
     }
 
@@ -115,9 +130,10 @@ extension BottleStore {
             name = "\(folderName) \(number)"
             number += 1
         }
-        let game = Self.game(new, folderName: name)
+        var game = Self.game(new, folderName: name)
         do {
             try copy(new, into: games.path, folderName: name, isClone: false, progress: progress)
+            game.madeFolder = Self.fileNumber(games.path + "/" + name)
             progress(.finishing)
             try save(id) { $0.games.append(game) }
         } catch {
@@ -125,6 +141,79 @@ extension BottleStore {
             throw error
         }
         return GameRef(bottle: id, game: game.id)
+    }
+
+    static func fileNumber(_ path: String) -> UInt64? {
+        var info = stat()
+        return lstat(path, &info) == 0 ? UInt64(info.st_ino) : nil
+    }
+
+    /// Adds a game that lives on one of the bottle's drives, making the drive if needed.
+    private func addOnDrive(_ new: NewGame, folderName: String, isClone: Bool, progress: @Sendable (BottleProgress) -> Void) async throws -> GameRef {
+        progress(.preparing)
+        let inPlace = new.destination == .inPlace
+        if inPlace && new.program.isEmpty {
+            throw CoreError.invalidSetting(reason: "this program is in a folder with other files, so it can't be played where it is. Copy it to a folder of its own")
+        }
+        let target: URL
+        if case .copy(let folder) = new.destination { target = folder } else { target = new.source }
+        let path = try FolderRules.realFolder(target)
+
+        var lock: DirectoryHandle.Lock?
+        defer { lock?.release() }
+        var settings: BottleSettings
+        if let id = new.bottle {
+            lock = try await self.lock(id).1
+            _ = try await sessions.waitUntilStopped(paths(id), timeout: .seconds(6))
+            let existing = try bottle(id)
+            try requireStopped(id, name: existing.name, action: "add a game to")
+            settings = existing.settings
+        } else {
+            settings = BottleSettings(name: try freeBottleName(for: new.name), engine: try engines.engine(new.engine).id)
+            settings.sandbox = new.isSandboxed
+        }
+        let (folders, drive) = try drive(for: path, in: settings, except: new.bottle)
+
+        // Copy first, so that a failure leaves no bottle behind.
+        var made: URL?
+        var name = folderName
+        do {
+            if !inPlace {
+                let parent = try DirectoryHandle.open(path)
+                var number = 2
+                while parent.info(name) != nil {
+                    name = "\(folderName) \(number)"
+                    number += 1
+                }
+                made = URL(filePath: path).appending(path: name)
+                try copy(new, into: path, folderName: name, isClone: isClone, progress: progress)
+            }
+            let folderURL = made ?? URL(filePath: path)
+            let windows = drive.windowsPath(of: folderURL.path)
+            let program = new.program.isEmpty ? new.source.lastPathComponent : new.program.replacing("/", with: "\\")
+            var game = Game(name: new.name, program: windows + (windows.hasSuffix("\\") ? "" : "\\") + program,
+                            folder: windows.hasSuffix("\\") ? nil : windows, arguments: new.arguments, graphicsMethod: new.method, desktop: new.desktop)
+            if made != nil { game.madeFolder = Self.fileNumber(folderURL.path) }
+            progress(.finishing)
+            settings.folders = folders
+            let ref: GameRef
+            if let id = new.bottle {
+                try save(id) {
+                    $0.folders = folders
+                    $0.games.append(game)
+                }
+                ref = GameRef(bottle: id, game: game.id)
+            } else {
+                settings.games = [game]
+                let bottle = try await create(settings, engine: try engines.engine(new.engine), progress: progress)
+                ref = GameRef(bottle: bottle.id, game: game.id)
+            }
+            return ref
+        } catch {
+            // Only what we copied.
+            if let made, let parent = try? DirectoryHandle.open(path) { try? parent.removeTree(made.lastPathComponent) }
+            throw error
+        }
     }
 
     private static func game(_ new: NewGame, folderName: String) -> Game {

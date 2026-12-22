@@ -171,7 +171,7 @@ extension JSON {
                 ])
             }),
             "unreadable_game_folders": status.library.missingFolders.isEmpty ? nil
-                : .array(status.library.missingFolders.map { ["folder": .name($0.path), "problem": .name($0.problem)] }),
+                : .array(status.library.missingFolders.prefix(50).map { ["folder": .name($0.path), "problem": .name($0.problem)] }),
             "problem": status.libraryProblem.map(JSON.name),
         ])
     }

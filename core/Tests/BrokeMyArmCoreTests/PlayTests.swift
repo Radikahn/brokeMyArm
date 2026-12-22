@@ -18,6 +18,10 @@ struct PlayTests {
         return try await store.addGame(new)
     }
 
+    private func isRunning(_ game: Game, _ ref: GameRef) throws -> Bool {
+        try store.runningGames(in: store.bottle(ref.bottle), activity: store.activity(ref.bottle)).contains(game.id)
+    }
+
     @Test func playInADesktop() async throws {
         let ref = try await addGame()
         let running = try await runner.launch(game: ref.game, in: ref.bottle)
@@ -26,9 +30,9 @@ struct PlayTests {
         #expect(running.plan.process.workingDirectory.lastPathComponent == "Tiny Orbit")
         let game = try store.game(ref.game, in: ref.bottle)
         #expect(game.lastPlayed != nil)
-        #expect(runner.isRunning(game, in: ref.bottle, activity: store.activity(ref.bottle)))
+        #expect(try isRunning(game, ref))
         try await runner.stop(ref.bottle)
-        #expect(!runner.isRunning(game, in: ref.bottle, activity: store.activity(ref.bottle)))
+        #expect(try !isRunning(game, ref))
     }
 
     @Test func theWindowIsNamedAfterTheGame() async throws {
@@ -68,7 +72,7 @@ struct PlayTests {
         let game = try store.game(ref.game, in: ref.bottle)
         _ = try await runner.launch(LaunchRequest(program: test.program("tools/tool.exe")), in: ref.bottle)
         #expect(store.activity(ref.bottle).isRunning)
-        #expect(!runner.isRunning(game, in: ref.bottle, activity: store.activity(ref.bottle)))
+        #expect(try !isRunning(game, ref))
     }
 
     @Test func aLauncherCountsUntilItsGameEnds() throws {

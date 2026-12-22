@@ -75,7 +75,7 @@ public struct ProgramRunner: Sendable {
     /// Starts a game with its own settings. If it has a recipe and no settings file
     /// yet, it gets one with the recommended settings.
     @concurrent
-    public func launch(game gameID: Game.ID, in id: Bottle.ID) async throws -> RunningProgram {
+    public func launch(game gameID: Game.ID, in id: Bottle.ID, logDetail: LogDetail? = nil) async throws -> RunningProgram {
         let game = try store.game(gameID, in: id)
         // Other programs in the bottle don't matter, only the game writes this file.
         if let recipe = recipes.recipe(for: game), !isRunning(game, in: id, activity: store.activity(id)) {
@@ -84,33 +84,18 @@ public struct ProgramRunner: Sendable {
             // The game works without them, so a problem here shouldn't keep it from starting.
             try? store.writeRecommendedSettings(recipe, in: id)
         }
-        let running = try await launch(LaunchRequest(game), in: id)
+        var request = LaunchRequest(game)
+        request.logDetail = logDetail
+        let running = try await launch(request, in: id)
         _ = try? await store.updateGame(gameID, in: id) { $0.lastPlayed = .now }
         return running
     }
 
-    /// Whether this game runs, as opposed to something else in its bottle. A program
-    /// that has ended still counts while others run that aren't games themselves,
-    /// because it may have started them.
-    /// - Parameter processes: What runs in the bottle, or nil to look.
+    /// Whether this game runs, as opposed to something else in its bottle. See
+    /// `BottleStore.runningGames`, which answers for all games of a bottle at once.
     public func isRunning(_ game: Game, in id: Bottle.ID, activity: BottleActivity, processes: [BottleProcess]? = nil) -> Bool {
-        guard case .running(let session) = activity else { return false }
-        let paths = store.paths(id)
-        let programs = (processes ?? store.processes(in: id)).filter { !$0.isPartOfWindows }
-        let running = Set(programs.compactMap { paths.fileIdentity(windowsPath: $0.program) })
-        if let file = paths.fileIdentity(windowsPath: game.program), running.contains(file) { return true }
-        // This is asked often, and most games don't need the settings.
-        let folders = game.program.uppercased().hasPrefix("C:") ? [] : (try? store.bottle(id))?.settings.folders ?? []
-        guard let session, let file = try? LaunchPlan.locate(game.program, paths: paths, folders: folders) else { return false }
-        switch session.state(of: file.path) {
-        case .running: return true
-        case .notStarted: return false
-        case .ended:
-            // While a bottle starts or winds down, only parts of Windows run.
-            if programs.isEmpty { return true }
-            let games = ((try? store.bottle(id).settings.games) ?? []).compactMap { paths.fileIdentity(windowsPath: $0.program) }
-            return !running.isSubset(of: games)
-        }
+        guard activity.isRunning, let bottle = try? store.bottle(id) else { return false }
+        return store.runningGames(in: bottle, activity: activity, processes: processes).contains(game.id)
     }
 
     /// Moves a bottle to another engine. Wine's own files belong to one version, so
@@ -214,6 +199,7 @@ public struct ProgramRunner: Sendable {
             "Engine: \(plan.engine.id)",
             "Graphics: \(plan.method.name). \(plan.methodReason)",
             "Sandbox: \(plan.isSandboxed ? "on" : "off")",
+            "Log detail: \(plan.logDetail.rawValue)",
             "WINEDLLOVERRIDES: \(environment["WINEDLLOVERRIDES"] ?? "")",
             "WINEDEBUG: \(environment["WINEDEBUG"] ?? "")",
         ]

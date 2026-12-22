@@ -61,6 +61,34 @@ extension BottleStore {
     }
 }
 
+extension BottleStore {
+    /// Which of a bottle's games run, as opposed to something else in it. A program
+    /// that has ended still counts while others run that aren't games themselves,
+    /// because it may have started them.
+    ///
+    /// Looks at the games' files, which can take long on a disk that sleeps, so don't
+    /// call it on the main thread. `ActivityMonitor.games` has the result.
+    /// - Parameter processes: What runs in the bottle, or nil to look.
+    public func runningGames(in bottle: Bottle, activity: BottleActivity, processes: [BottleProcess]? = nil) -> Set<Game.ID> {
+        guard case .running(let session) = activity, !bottle.settings.games.isEmpty else { return [] }
+        let paths = bottle.paths
+        let programs = (processes ?? self.processes(in: bottle.id)).filter { !$0.isPartOfWindows }
+        let running = Set(programs.compactMap { paths.fileIdentity(windowsPath: $0.program) })
+        let files = Dictionary(uniqueKeysWithValues: bottle.settings.games.map { ($0.id, paths.fileIdentity(windowsPath: $0.program)) })
+        let isOnlyGames = running.isSubset(of: files.values.compactMap(\.self))
+        return Set(bottle.settings.games.filter { game in
+            if let file = files[game.id] ?? nil, running.contains(file) { return true }
+            guard let session, let file = try? LaunchPlan.locate(game.program, paths: paths, folders: bottle.settings.folders) else { return false }
+            return switch session.state(of: file.path) {
+            case .running: true
+            case .notStarted: false
+            // While a bottle starts or winds down, only parts of Windows run.
+            case .ended: programs.isEmpty || !isOnlyGames
+            }
+        }.map(\.id))
+    }
+}
+
 extension ProgramRunner {
     /// Ends one program and leaves the rest of the bottle running, by force if it
     /// doesn't react within five seconds. Unsaved progress is lost. Does nothing if

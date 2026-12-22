@@ -165,14 +165,3 @@ private struct LogFindings {
         }
     }
 }
-
-extension LogFile {
-    /// The end of the log as text. Logs can get very long.
-    public func text(limit: Int = 2 << 20) -> String {
-        guard let file = try? FileHandle(forReadingFrom: url) else { return "" }
-        defer { try? file.close() }
-        let end = (try? file.seekToEnd()) ?? 0
-        try? file.seek(toOffset: end > UInt64(limit) ? end - UInt64(limit) : 0)
-        return String(decoding: (try? file.readToEnd()) ?? Data(), as: UTF8.self)
-    }
-}

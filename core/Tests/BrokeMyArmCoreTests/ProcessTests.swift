@@ -77,16 +77,19 @@ struct ProcessTests {
         _ = try await store.updateSettings(bottle.id) { $0.games = [launcher, game] }
         // The stand-in has no process, which looks like a launcher that has ended.
         _ = try await runner.launch(LaunchRequest(launcher), in: bottle.id)
-        func running() -> [Bool] { [launcher, game].map { runner.isRunning($0, in: bottle.id, activity: store.activity(bottle.id)) } }
-        #expect(running() == [true, false])
+        func running() throws -> [Bool] {
+            let found = try store.runningGames(in: store.bottle(bottle.id), activity: store.activity(bottle.id))
+            return [launcher, game].map { found.contains($0.id) }
+        }
+        #expect(try running() == [true, false])
         _ = run([(1_000_000, #"C:\windows\system32\services.exe"#, true)], in: bottle.id)
-        #expect(running() == [true, false])
+        #expect(try running() == [true, false])
         _ = run([(1_000_001, #"C:\Games\GAME.exe"#, false)], in: bottle.id)
-        #expect(running() == [false, true])
+        #expect(try running() == [false, true])
         // Something the library doesn't know, so it may belong to the launcher.
         _ = run([(1_000_002, #"C:\Games\helper.exe"#, false)], in: bottle.id)
-        #expect(running() == [true, false])
+        #expect(try running() == [true, false])
         _ = run([(1_000_003, #"C:\Games\launcher.exe"#, false), (1_000_001, #"C:\Games\game.exe"#, false)], in: bottle.id)
-        #expect(running() == [true, true])
+        #expect(try running() == [true, true])
     }
 }

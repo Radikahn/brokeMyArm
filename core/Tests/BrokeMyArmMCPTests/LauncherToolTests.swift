@@ -71,4 +71,24 @@ struct LauncherToolTests {
         #expect(changed["result"]?["launcher_browser"] == "separate-process")
         #expect(try test.store.bottle(named: "Moonbase").settings.launcher?.browser == .separateProcess)
     }
+
+    @Test func aLauncherThatListsItsGamesInTheRegistry() async throws {
+        let test = try await TestServer(launcher: TestRegistryLauncher.recipe)
+        let setup = try test.test.directory.file("downloads/CometSetup.exe", PEBuilder().build())
+        let recipe = try #require(test.test.runner.recipes.launcher("comet"))
+        let id = try await test.test.runner.install(NewInstallation(name: "Comet", installer: setup, isSandboxed: false, launcher: recipe)).bottle
+        try TestRegistryLauncher.fill(test.store.paths(id))
+        _ = try await test.test.runner.stop(id)
+
+        let launcher = try await test.call("get_bottle", ["bottle": "Comet"])["launcher"]
+        #expect(launcher?["games"]?.items?.map { $0["name"]?.text } == ["Far Comet", "Slow Comet"])
+        #expect(launcher?["games"]?.items?.map { $0["installed"] } == [true, false])
+
+        _ = try await test.call("play_game", ["game": "Far Comet", "watch_seconds": 0])
+        #expect(test.test.wine.state.withLock { $0.specs.last?.arguments.suffix(3) } == ["-run", "1", #"/path=C:\Comet Games\Far Comet"#])
+
+        runs(test, id, [BottleProcess(pid: 1, started: Date(timeIntervalSince1970: 1), program: #"C:\Program Files\Comet\comet.exe"#)])
+        let quit = try await test.call("quit_launcher", ["bottle": "Comet"])
+        #expect(quit["asked_to_quit"] ?? quit["result"]?["asked_to_quit"] == false)
+    }
 }

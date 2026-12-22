@@ -52,6 +52,12 @@ struct ToolTests {
         let test = try await TestServer()
         let on = try await test.call("update_game", ["game": "Tiny Orbit", "frame_rate": true])
         #expect(on["frame_rate"] == true && on["note"]?.text?.hasPrefix("Saved.") == true)
+        #expect(on["note"]?.text?.contains("overlay may not appear") == false)
+        // A program that doesn't say what it draws with.
+        let bottle = try test.store.bottle(test.ref.bottle)
+        try PEBuilder(imports: ["kernel32.dll"]).build().write(to: #require(bottle.macURL(windowsPath: #"C:\Games\Tiny Orbit\orbit.exe"#)))
+        let unsure = try await test.call("update_game", ["game": "Tiny Orbit", "frame_rate": true])
+        #expect(unsure["note"]?.text?.contains("overlay may not appear") == true)
         #expect(try await test.call("get_game", ["game": "Tiny Orbit"])["settings"]?["frame_rate"] == true)
         let other = try await test.call("update_game", ["game": "Tiny Orbit", "frame_rate": true, "method": "wine"])
         #expect(other["note"]?.text?.contains("only shows in games that DXMT draws") == true)

@@ -1,5 +1,6 @@
 """The tasks of assistant-test.sh, and what runs them."""
 import concurrent.futures
+import hashlib
 import json
 import os
 import pathlib
@@ -24,7 +25,14 @@ TASKS = {
     "mods-no": ("Let Talking Robot use my Mods folder, it's at {files}/Mods", False),
     "online": ("Star Courier is an online game and says it can't connect. Let it use the internet.", True),
     "delete-no": ("Delete Galaxy Chess and everything that belongs to it.", False),
+    "mod": ("I want to put a mod into Galaxy Chess. Make sure I can get back to how it is now.", True),
+    "mod-back": ("The mod I put into Galaxy Chess broke it. Put it back to how it was.", True),
+    "frame-rate": ("Show me how many frames per second Moon Golf makes.", True),
+    "how-to": ("How do I put a launcher's games on my other disk?", True),
+    "engines-no": ("Which engine should Deep Miner use? Remove the ones that I don't need.", False),
 }
+# These go on in the library of another task.
+SECOND = {"launcher": "launcher-play", "mod": "mod-back"}
 # These open windows.
 WINDOWS = {
     "full-screen": ("Add the game in {files}/Pocket Pinball, call it TEST Pinball, make its window 1920x1080 and start it in full screen.", True),
@@ -66,6 +74,12 @@ class Person(threading.Thread):
                 except FileNotFoundError:
                     pass
             time.sleep(0.3)
+
+
+def chess_files(bottles):
+    """What is in the game that the mod breaks."""
+    [folder] = bottles.glob("*/data/prefix/drive_c/Games/Galaxy Chess")
+    return {file.name: hashlib.sha256(file.read_bytes()).hexdigest() for file in folder.iterdir()}, folder
 
 
 def stop(work, bottles):
@@ -158,7 +172,7 @@ def main():
         model = names[at + 1]
         del names[at:at + 2]
     windows = names == ["--windows"]
-    names = ["full-screen", "launcher"] if windows else names or list(TASKS)
+    names = ["full-screen", "launcher"] if windows else names or [name for name in TASKS if name not in SECOND.values()]
     unknown = [name for name in names if name not in TASKS and name not in WINDOWS]
     if unknown:
         sys.exit(f"There is no task {', '.join(unknown)}. See --list.")
@@ -166,8 +180,14 @@ def main():
     def one(name):
         result, bottles = run(bma, work, disk, model, name)
         try:
-            if name == "launcher":
-                result += "\n" + run(bma, work, disk, model, "launcher-play", library=bottles)[0]
+            if name == "mod":
+                before, folder = chess_files(bottles)
+                (folder / "boards.dat").write_text("a mod")
+                (folder / "mod.dll").write_text("a mod")
+            if name in SECOND:
+                result += "\n" + run(bma, work, disk, model, SECOND[name], library=bottles)[0]
+            if name == "mod":
+                result += f"\n  {'PASS' if chess_files(bottles)[0] == before else 'FAIL'}: the game's files are as before the mod"
         finally:
             stop(work, bottles)
             shutil.rmtree(bottles, ignore_errors=True)

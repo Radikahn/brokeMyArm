@@ -9,8 +9,7 @@ struct SandboxChoice: View {
 
     var body: some View {
         SandboxPicker(level: $level, levels: levels)
-        SandboxNote(level: level, engine: engine)
-        if level == .off { FootNote(text: "Only do this if you trust it.", isWarning: true) }
+        SandboxNote(level: level, engine: engine, advice: " Only do this if you trust them.")
     }
 }
 
@@ -55,9 +54,11 @@ private struct SandboxPicker: View {
 private struct SandboxNote: View {
     let level: SandboxLevel
     let engine: Engine?
+    /// Added when there is no sandbox.
+    var advice = ""
 
     var body: some View {
-        FootNote(text: level.reach, isWarning: level == .off)
+        FootNote(text: level.reach + (level == .off ? advice : ""), isWarning: level == .off)
         if level == .withInternet, let engine, !engine.checksCertificatesInSandbox { FootNote(text: Engine.certificateCaution, isWarning: true) }
     }
 }

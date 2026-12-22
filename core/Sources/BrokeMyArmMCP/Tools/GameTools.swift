@@ -107,7 +107,7 @@ extension Tool {
         parameters: Parameter.game + [
             .text("method", "The graphics method, which turns DirectX into Metal. get_game says which ones suit the game.", choices: MethodChoice.allTexts),
             .text("window", "The size of the window the game runs in, such as 1280x720, or \"game\" to let the game open its own windows."),
-            .flag("full_screen", "Whether that window fills the screen. Only for a game with a window size. For \"start it in full screen\", set this, then call play_game."),
+            .flag("full_screen", "Whether that window fills the screen. Only for a game with a window size. While it runs, the green button switches."),
             .flag("frame_rate", "Show Metal's overlay with the frame rate on the game's picture. Only for a game that DXMT draws. The person reads it: you can't."),
             .texts("arguments", "All arguments for the program, one text each, such as [\"-windowed\"]. An empty list removes them."),
             .text("program", "Which program Play starts: a path from other_programs in get_game."),

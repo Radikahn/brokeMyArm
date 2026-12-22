@@ -54,6 +54,9 @@ public enum CoreError: Error, Equatable, Sendable {
     case sandboxToolMissing
     case sandboxFolderTooBroad(path: String)
     case noLogs(bottle: String)
+
+    // The app
+    case appNotOpened(reason: String)
 }
 
 extension CoreError: LocalizedError, CustomStringConvertible {
@@ -146,6 +149,8 @@ extension CoreError: LocalizedError, CustomStringConvertible {
             "A sandboxed program can read everything in its own folder, and this one is directly in \(path). Move it to a folder of its own and try again."
         case .noLogs(let bottle):
             "\"\(bottle)\" has no logs yet. They appear after you run a program."
+        case .appNotOpened(let reason):
+            "The BrokeMyArm app couldn't be opened: \(reason)."
         }
     }
 }

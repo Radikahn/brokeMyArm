@@ -12,6 +12,8 @@ app="$out/BrokeMyArm.app"
 
 swift build --package-path "$root/app" -c release --product BrokeMyArm >&2
 binaries=$(swift build --package-path "$root/app" -c release --show-bin-path)
+swift build --package-path "$root/core" -c release --product bma >&2
+bma=$(swift build --package-path "$root/core" -c release --show-bin-path)/bma
 
 # Build next to the old app, so that a failure leaves that one alone.
 work=$(mktemp -d "$out/.build.XXXXXX")
@@ -19,6 +21,9 @@ trap 'rm -rf "$work"' EXIT
 new="$work/BrokeMyArm.app"
 mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources"
 cp "$binaries/BrokeMyArm" "$new/Contents/MacOS/"
+# The command-line tool, for `bma mcp`. Beside the app's program, so that it finds the
+# app's resources as its own.
+cp "$bma" "$new/Contents/MacOS/"
 cp "$root/app/bundle/Info.plist" "$new/Contents/"
 cp "$root/tools/sandbox/sandboxed-wine" "$new/Contents/Resources/"
 chmod 755 "$new/Contents/Resources/sandboxed-wine"
@@ -31,6 +36,7 @@ swift "$root/app/bundle/draw-icon.swift" "$work/AppIcon.iconset"
 iconutil -c icns -o "$new/Contents/Resources/AppIcon.icns" "$work/AppIcon.iconset"
 plutil -lint -s "$new/Contents/Info.plist"
 # Signed for this Mac only, without a developer account.
+codesign --force --sign - --identifier org.brokemyarm.bma "$new/Contents/MacOS/bma"
 codesign --force --sign - "$new"
 codesign --verify --strict "$new"
 

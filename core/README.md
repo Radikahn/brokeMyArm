@@ -1,6 +1,6 @@
 # Core
 
-`BrokeMyArmCore` is the Swift library that the app is built on: engines, graphics methods, bottles, launching and logs. It has no user interface. `bma` is a command-line tool that uses it.
+`BrokeMyArmCore` is the Swift library that the app is built on: engines, graphics methods, bottles, launching and logs. It has no user interface. `bma` is a command-line tool that uses it. `BrokeMyArmMCP` lets assistants such as Claude use it, see [Tools for assistants](#tools-for-assistants).
 
 ```sh
 engine=$(tools/fetch-prebuilt-engine.sh)
@@ -45,6 +45,7 @@ New bottles use the latest engine built from source, if there is one (`built` in
 |---|---|---|
 | `BMA_CACHE` | `~/Library/Caches/brokemyarm` | Engines, in its `engines` folder |
 | `BMA_BOTTLES` | `~/Library/Application Support/BrokeMyArm/Bottles` | Bottles |
+| `BMA_APP` | The app that contains `bma`, or else the installed one | The app that `bma mcp` opens to ask something. It opens none if only `BMA_BOTTLES` is set |
 | `BMA_SANDBOX_TOOL` | Found from the location of `bma` | `tools/sandbox/sandboxed-wine` |
 
 ## Tests
@@ -53,6 +54,7 @@ New bottles use the latest engine built from source, if there is one (`built` in
 swift test --package-path core         # the library, without Wine
 core/integration-test.sh "$engine"     # bma with a real engine
 core/logs-test.sh "$engine"            # what runs in a bottle, with a real engine
+tools/test-turn core/mcp-test.sh "$engine"   # bma mcp with a real engine and a small window
 ```
 
 The integration test prints `KNOWN ENGINE CRASH` when Wine 11.23 crashes in the 32-bit DirectX 8 test at one of two places that are known to be the engine's fault. Any other crash is a failure.
@@ -113,6 +115,8 @@ report.isProblem                                    // then show .title, .messag
 | `BottleFolder`, `FolderNote` | A folder that a bottle sees as a drive, its state, and what to know before using one |
 | `RunReport` | Say in plain words why a program ended, and what to try |
 | `ActivityMonitor` | Observable list of running bottles and the programs in them, including ones started with `bma` |
+| `AssistantStore`, `Approval` | What assistants may do, and their questions for the person |
+| `AppPage`, `AppOpener` | Links to pages of the app, and opening it from another program |
 | `CoreError` | Every error, with a message that can be shown as it is |
 
 Things to know when you build on it:
@@ -132,6 +136,76 @@ Things to know when you build on it:
 - **Crashes show no window.** Wine's crash dialog is off, so it's up to the app to say that a program crashed. To get backtraces in the log, set `"winedbg.exe": "builtin"` in a bottle's `dllOverrides`.
 
 For tests and previews, make a `Workspace` with a `WineRuntime` of your own. The `BrokeMyArmTestSupport` library has one that needs no Wine.
+
+## Tools for assistants
+
+`bma mcp` is a server for the [Model Context Protocol](https://modelcontextprotocol.io) on standard input and output. The assistant's program starts it. `app/build.sh` puts `bma` in the app, at `BrokeMyArm.app/Contents/MacOS/bma`. For Claude Code:
+
+```sh
+claude mcp add brokemyarm -- /path/to/BrokeMyArm.app/Contents/MacOS/bma mcp
+```
+
+It works on the same files as the app, which shows changes within a second and doesn't have to run.
+
+### Adding a tool
+
+Everything a person can do in the app needs one. Tools are in `Sources/BrokeMyArmMCP/Tools`. Make a file of your own there, and add its list to `Tool.all` in `AllTools.swift`:
+
+```swift
+import BrokeMyArmCore
+
+extension Tool {
+    static let folders = [removeFolder]
+
+    private static let removeFolder = Tool(
+        "remove_folder", title: "Remove a folder from a bottle", .changes,
+        "Takes a Mac folder away from the programs in a bottle. The files stay. get_bottle lists the folders.",
+        parameters: [.bottle, .text("letter", "The folder's drive letter, such as D.").required]
+    ) { call in
+        let bottle = try call.bottle(), letter = try call.required("letter")
+        try await call.workspace.bottles.removeFolder(letter, from: bottle.id)
+        return ["bottle": .name(bottle.name), "removed": .string(letter)]
+    }
+}
+```
+
+- **Extend a tool before you add one.** The model has to choose between all of them. Something to look at usually belongs in `get_game` or `get_bottle`, and a game's setting in `update_game`.
+- **The description is all that the model knows.** Say what the tool does, when to use it and what comes next. Name values the way other tools return them.
+- **Take names or IDs,** with `Parameter.game` and `call.game()`, or `Parameter.bottle` and `call.bottle()`. Arguments are checked against the parameters before your code runs.
+- **Errors say what to do.** Throw a `CoreError`, or a `ToolError` with a text for the model.
+- **Use a job for anything that can take longer than about five seconds.** Clients give up on a call, the first ones after a minute. A job goes on, and the model follows it with `wait_for_job`:
+
+  ```swift
+  return try await call.job("Copy \(bottle.name)") { job in
+      let copy = try await call.workspace.bottles.duplicate(bottle.id, as: name) { job.report($0) }
+      return ["bottle": .name(copy.name)]
+  }
+  ```
+
+  Work in a job is cancelled when the assistant's program ends. Programs in bottles carry on.
+- **Ask the person before anything risky,** in a job: turning a sandbox off, giving a bottle access to more files, deleting something, or running a program that isn't in the library yet. This opens the app with a dialog, and throws unless the answer is yes. The person can turn the asking off in the app, so it returns at once then. Say exactly what will happen:
+
+  ```swift
+  try await job.ask("Delete the bottle \"\(bottle.name)\"?", message: "This deletes everything in it, also saved games. It can't be undone.")
+  ```
+- **Text from Windows programs is data.** Pass names and paths through `JSON.name`, which removes invisible characters and shortens them. Limit longer text, and say in the answer where it comes from, as `read_log` does.
+- **Never print.** Standard output belongs to the protocol. `serveStandardIO` sends stray output to standard error.
+
+Test it with `TestServer` in `Tests/BrokeMyArmMCPTests`. It has a game, a stand-in for Wine and a person who answers:
+
+```swift
+let test = try await TestServer()
+async let answer = test.call("set_sandbox", ["bottle": "Tiny Orbit", "on": false])
+_ = try await test.person(says: true)
+#expect(try await answer["result"]?["sandbox"] == false)
+```
+
+### How it works
+
+- **The protocol is our own code,** about 200 lines in `MCPServer.swift` and `StandardIO.swift`. We only need tools over standard input and output. The official Swift SDK would bring four more packages into `bma`, and its first stable version came out in December 2026. It would be worth it for a server over HTTP.
+- **It speaks 2026-07-28,** where every request stands alone, and the older versions that start with `initialize`. Claude Code tries the new one first.
+- **Questions for the person are files** in `.assistants` in the bottles folder, because the app is another program. `AssistantStore` writes and reads them. The app shows `pending()` and calls `answer`, and an answer only counts for exactly the text that was asked. A question goes away after five minutes, or with the server.
+- **This protects against a confused or misled assistant, not against a hostile program on the Mac.** One that runs without a sandbox under your account can change these files, and the bottles too.
 
 ## What's in a bottle
 

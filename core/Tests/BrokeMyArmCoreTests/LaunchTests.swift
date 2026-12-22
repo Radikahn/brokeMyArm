@@ -30,6 +30,30 @@ struct LaunchTests {
         #expect(Set(environment.keys.filter { !$0.hasPrefix("LC_") }) == expected)
     }
 
+    @Test func theDriverHearsHowToShowADesktop() async throws {
+        let bottle = try await store.create(name: "A", sandbox: .off)
+        let program = try test.program()
+        var game = Game(name: "My Game!", program: program)
+        game.desktop = .standard
+        var request = LaunchRequest(game)
+        request.program = program
+        var plan = try runner.plan(request, in: bottle.id)
+        #expect(plan.process.environment["WINE_PRESENTED_NAME"] == "My-Game")
+        #expect(plan.process.environment["WINE_PRESENTED_FULLSCREEN"] == nil)
+        #expect(!plan.notes.contains(Engine.windowCaution))
+
+        request.isFullScreen = true
+        plan = try runner.plan(request, in: bottle.id)
+        #expect(plan.process.environment["WINE_PRESENTED_FULLSCREEN"] == "y")
+        // The test engine doesn't say that it can, so the person is told.
+        #expect(plan.notes.contains(Engine.windowCaution))
+
+        request.desktop = nil
+        plan = try runner.plan(request, in: bottle.id)
+        #expect(plan.process.environment["WINE_PRESENTED_NAME"] == nil)
+        #expect(plan.process.environment["WINE_PRESENTED_FULLSCREEN"] == nil)
+    }
+
     @Test func settingsWinOverTheMethod() async throws {
         let bottle = try await store.create(name: "A", sandbox: .off)
         _ = try await store.updateSettings(bottle.id) {

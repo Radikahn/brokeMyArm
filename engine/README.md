@@ -55,6 +55,8 @@ A game in a Wine desktop makes one window that fills the desktop. Our Mac driver
 
 A window is presented when it covers the whole screen of a Wine desktop, and stays presented while it has no caption. Windows outside a Wine desktop are never presented. Two values under `HKCU\Software\Wine\Mac Driver` change this: `PresentDesktopWindows` = `n` turns it off, and `PresentedFullScreen` = `y` sends the window to full screen when it first comes to the front.
 
+BrokeMyArm chooses for each game instead, with two variables that a game inherits, and that the sandbox passes on. `WINE_PRESENTED_FULLSCREEN` = `y` is the same as the second registry value. `WINE_PRESENTED_NAME` names the file `window-NAME` in the prefix, where the driver writes where the person leaves the window. The next start puts it there, or as close as the screens allow.
+
 ```sh
 tools/test-turn engine/window-test/scale-test.sh "$engine"   # no FAIL lines, exit status 0
 ```
@@ -77,7 +79,6 @@ Nobody has seen any of this on a screen yet.
 
 - Other windows of the game, such as a dialog, are neither scaled nor moved along. A click on the picture where Windows thinks the dialog is goes to the dialog.
 - The window for typing Chinese, Japanese or Korean appears where the text would be without scaling.
-- Size and position are not remembered for the next start.
 
 ## `engine.json`
 

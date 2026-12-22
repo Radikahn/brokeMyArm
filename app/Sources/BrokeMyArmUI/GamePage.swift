@@ -131,7 +131,21 @@ struct GamePage: View {
 
     private var window: some View {
         Section("Window") {
-            DesktopPicker(desktop: entry.game.desktop) { size in model.update(entry.id) { $0.desktop = size } }
+            let isScaled = engine?.showsDesktopsAtAnySize ?? false
+            DesktopPicker(desktop: entry.game.desktop, isScaled: isScaled) { size in model.update(entry.id) { $0.desktop = size } }
+            if entry.game.desktop != nil {
+                Picker("Starts as", selection: Binding { entry.game.startsInFullScreen } set: { new in model.update(entry.id) { $0.startsInFullScreen = new } }) {
+                    Text("Window").tag(false)
+                    Text("Full Screen").tag(true)
+                }
+                .disabled(!isScaled)
+                if !isScaled {
+                    FootNote(text: Engine.windowCaution)
+                    if let better = model.engines.first(where: \.showsDesktopsAtAnySize) {
+                        Button("Use \(EngineNames.name(of: better, among: model.engines))…") { newEngine = better }
+                    }
+                }
+            }
         }
     }
 
@@ -330,6 +344,8 @@ private struct MethodRow: View {
 
 private struct DesktopPicker: View {
     let desktop: DesktopSize?
+    /// The engine can give the window any size and scale the picture.
+    let isScaled: Bool
     let change: (DesktopSize?) -> Void
     @State private var isCustom = false
 
@@ -348,6 +364,7 @@ private struct DesktopPicker: View {
             CommitField(title: "Height", prompt: "720", value: String(desktop.height)) { resize(height: Int($0)) }
         }
         FootNote(text: desktop == nil ? "The game makes its own windows and may switch to full screen. This hasn't been tested much, so go back to a fixed size if the picture goes wrong."
+            : isScaled ? "The game sees a screen of this size, so set the same resolution in the game's own settings. Drag its window to any size, or use the green button for full screen. The next start puts the window back where you left it."
             : "The game runs in one Mac window of this size. Set the same resolution in the game's own settings.")
     }
 

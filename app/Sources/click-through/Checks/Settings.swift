@@ -16,6 +16,8 @@ let settingsChecks = [
         try app.expect("the method to change") { game()?.graphicsMethod == .method(.wine) }
         try app.choose("1920 × 1080", from: "Size")
         try app.expect("the size to change") { game()?.desktop == DesktopSize(width: 1920, height: 1080) }
+        // The samples' engine can't scale a window, and the page says so.
+        try app.see(Engine.windowCaution)
         try app.choose("Let the game decide", from: "Size")
         try app.expect("no size") { game() != nil && game()?.desktop == nil }
         try app.choose("Custom…", from: "Size")
@@ -38,6 +40,19 @@ let settingsChecks = [
             guard let ref = model.selectedGame?.id, let saved = try? model.workspace.bottles.game(ref.game, in: ref.bottle) else { return false }
             return saved.name == "Signal" && saved.programName == "Settings.exe" && saved.desktop == DesktopSize(width: 1400, height: 800) && saved.graphicsMethod == .method(.wine)
         }
+    },
+    Check(name: "full-screen", prepare: { samples in
+        try await samples.addFixedEngine()
+        let ref = try await samples.addAll()[1]
+        samples.model.updateBottle(ref.bottle) { $0.engine = "local-wine-12.1-fixed" }
+        await samples.model.finishSaving()
+        samples.model.selection = .game(ref)
+    }) { app in
+        let game = game(app)
+        try app.choose("Full Screen", from: "Starts as")
+        try app.expect("full screen") { game()?.startsInFullScreen == true }
+        try app.choose("Window", from: "Starts as")
+        try app.expect("a window") { game()?.startsInFullScreen == false }
     },
     Check(name: "in-game-settings", prepare: { samples in samples.model.selection = .game(try await samples.addAll()[1]) }) { app in
         try app.press("Reverberation")

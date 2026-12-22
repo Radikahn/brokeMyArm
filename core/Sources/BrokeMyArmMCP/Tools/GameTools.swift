@@ -20,6 +20,7 @@ extension Tool {
             "settings": [
                 "program": .name(game.program), "arguments": .array(game.arguments.map(JSON.name)),
                 "method": .string(game.graphicsMethod.text), "window": .string(game.desktop?.description ?? "game"),
+                "full_screen": .bool(game.startsInFullScreen),
             ],
             "engine": .string(engine?.id ?? bottle.settings.engine ?? "none installed"),
             "last_run": await call.lastRun(of: found) ?? "It hasn't been played yet.",
@@ -106,7 +107,8 @@ extension Tool {
         """,
         parameters: Parameter.game + [
             .text("method", "The graphics method, which turns DirectX into Metal. get_game says which ones suit the game.", choices: MethodChoice.allTexts),
-            .text("window", "The size of the window the game runs in, such as 1280x720, or \"game\" to let the game open its own windows and use full screen."),
+            .text("window", "The size of the window the game runs in, such as 1280x720, or \"game\" to let the game open its own windows and use full screen. The person can drag a window with a size to any size, and it is remembered."),
+            .flag("full_screen", "Start that window in full screen. Only for a game with a window size. While it runs, the green button switches."),
             .texts("arguments", "All arguments for the program, one text each, such as [\"-windowed\"]. An empty list removes them."),
             .text("program", "Which program Play starts: a path from other_programs in get_game."),
             .text("new_name", "What to call the game."),
@@ -117,6 +119,10 @@ extension Tool {
         let method = call.text("method").flatMap(MethodChoice.init), window = call.text("window"), size = window.flatMap(DesktopSize.init)
         if let window, window != "game", size?.isValid != true { throw ToolError("\"window\" has to be a size such as 1280x720, or \"game\".") }
         let name = call.text("new_name"), arguments = call.texts("arguments")
+        let fullScreen = call.flag("full_screen")
+        if fullScreen == true && (window.map { $0 == "game" } ?? (found.game.desktop == nil)) {
+            throw ToolError("\"full_screen\" needs a window size. Pass \"window\" too, such as 1280x720.")
+        }
         if let name { try Game.validateName(name) }
         let program: String?
         if let wanted = call.text("program") {
@@ -142,22 +148,28 @@ extension Tool {
                 changes.append((recipe, setting, option.value))
             }
         }
-        guard method != nil || window != nil || name != nil || arguments != nil || program != nil || !changes.isEmpty else {
-            throw ToolError("Nothing to change. Pass at least one of: method, window, arguments, program, new_name, game_settings.")
+        guard method != nil || window != nil || fullScreen != nil || name != nil || arguments != nil || program != nil || !changes.isEmpty else {
+            throw ToolError("Nothing to change. Pass at least one of: method, window, full_screen, arguments, program, new_name, game_settings.")
         }
         let update: @Sendable () async throws -> JSON = { [changes] in
             for (recipe, setting, value) in changes { try await call.workspace.bottles.setGameSetting(setting, of: recipe, to: value, in: found.bottle.id) }
             let game = try await call.workspace.bottles.updateGame(found.game.id, in: found.bottle.id) { game in
                 if let method { game.graphicsMethod = method }
                 if window != nil { game.desktop = size }
+                if let fullScreen { game.startsInFullScreen = fullScreen }
                 if let arguments { game.arguments = arguments }
                 if let program { game.program = program }
                 if let name { game.name = name }
             }
+            var notes = call.isRunning(found) ? ["The game is running. The change counts from its next start."] : []
+            if fullScreen == true, let engine = try? call.workspace.engines.engine(found.bottle.settings.engine), !engine.showsDesktopsAtAnySize {
+                notes.append(Engine.windowCaution)
+            }
             return .fields([
                 "name": .name(game.name), "program": .name(game.program), "arguments": .array(game.arguments.map(JSON.name)),
                 "method": .string(game.graphicsMethod.text), "window": .string(game.desktop?.description ?? "game"),
-                "note": call.isRunning(found) ? "The game is running. The change counts from its next start." : nil,
+                "full_screen": .bool(game.startsInFullScreen),
+                "note": notes.isEmpty ? nil : .string(notes.joined(separator: " ")),
             ])
         }
         // Outside the full sandbox, these decide what gets at the person's files or the internet.

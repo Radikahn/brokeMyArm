@@ -4,7 +4,8 @@
 #
 #   engine/window-test/scale-run.sh ENGINE_DIR DRAW DESKTOP SECONDS SPY_SCRIPT [GAME_ARGS...]
 #
-# DRAW is gdi, d3d9 or d3d11. DESKTOP is a size such as 1280x720, or "none" to
+# DRAW is gdi, d3d9 or d3d11. With AGAIN set to another script, the game is
+# started a second time in the same prefix and runs that. DESKTOP is a size such as 1280x720, or "none" to
 # run without a Wine desktop. Take a turn for it: tools/test-turn.
 set -euo pipefail
 
@@ -42,9 +43,16 @@ if [ "$desktop" = none ]; then cmd=("${game[@]}"); else cmd=(explorer "/desktop=
 # macOS has no timeout command, so let perl's alarm stop a hung program. perl
 # also sets the variable, because macOS removes it when it starts perl.
 [ -z "${SHOTS:-}" ] || mkdir -p "$SHOTS"
-SPY_SHOTS=${SHOTS:-} SPY_SCRIPT=$script SPY_LOG=$work/spy.log perl -e 'alarm shift; $ENV{DYLD_INSERT_LIBRARIES} = shift; exec @ARGV' \
-  $((${seconds%.*} + 40)) "$work/scalespy.dylib" "$engine/bin/wine" "${cmd[@]}" > "$work/out" 2>&1 || true
-"$engine/bin/wineserver" -w || true
+run() {  # spy script
+  SPY_SHOTS=${SHOTS:-} SPY_SCRIPT=$1 SPY_LOG=$work/spy.log perl -e 'alarm shift; $ENV{DYLD_INSERT_LIBRARIES} = shift; exec @ARGV' \
+    $((${seconds%.*} + 40)) "$work/scalespy.dylib" "$engine/bin/wine" "${cmd[@]}" >> "$work/out" 2>&1 || true
+  "$engine/bin/wineserver" -w || true
+}
+run "$script"
+if [ -n "${AGAIN:-}" ]; then
+  echo "AGAIN" >> "$work/spy.log"
+  run "$AGAIN"
+fi
 
 echo "== game"
 cat "$work/game.log" 2>/dev/null || echo "(the game wrote nothing)"

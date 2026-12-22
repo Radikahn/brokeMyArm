@@ -170,6 +170,8 @@ extension Tool {
 }
 ```
 
+`ToolParityTests` in the app's tests reads the app's source. It fails when `AppModel` has a public function, or a view calls something in `core/`, that no tool covers: name the tool there, or say why none is needed.
+
 - **Extend a tool before you add one.** The model has to choose between all of them. Something to look at usually belongs in `get_game` or `get_bottle`, and a game's setting in `update_game`.
 - **The description is all that the model knows.** Say what the tool does, when to use it and what comes next. Name values the way other tools return them.
 - **Take names or IDs,** with `Parameter.game` and `call.game()`, or `Parameter.bottle` and `call.bottle()`. Arguments are checked against the parameters before your code runs.

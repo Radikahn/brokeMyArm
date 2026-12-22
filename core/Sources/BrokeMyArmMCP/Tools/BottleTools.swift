@@ -6,15 +6,25 @@ extension Tool {
 
     private static let getBottle = Tool(
         "get_bottle", title: "Show a bottle", .reads,
-        "Everything about one bottle: its engine, sandbox, environment variables and DLL overrides, its folder on the Mac, what runs in it, and its logs, newest first.",
-        parameters: [.bottle]
+        """
+        Everything about one bottle: its engine, sandbox, environment variables and DLL overrides, its folder on the Mac, what runs in it, and its logs, newest first. \
+        While something is being installed, what the installer left.
+        """,
+        parameters: [.bottle, .flag("size", "true to also measure how much disk space it takes, which can take a few seconds.")]
     ) { call in
         let bottle = try call.bottle(), settings = bottle.settings
         let running: JSON = switch call.workspace.bottles.activity(bottle.id) {
         case .stopped: ["state": "stopped"]
         case .running(let session): .fields(["state": "running", "last_started_program": session.map { .name($0.program) }, "since": session.map { .date($0.started) }])
         }
+        var installed: JSON?
+        if settings.installation != nil && !call.workspace.bottles.activity(bottle.id).isRunning {
+            installed = .array(try await call.workspace.bottles.installedPrograms(in: bottle.id).prefix(20).map(JSON.installed))
+        }
+        var size: JSON?
+        if call.flag("size") == true { size = .int(Int(try await call.workspace.bottles.size(of: bottle.id))) }
         return .fields([
+            "installer": settings.installation.map { .name($0.installer) }, "installed_programs": installed, "size_in_bytes": size,
             "id": .string(bottle.id.description), "name": .name(bottle.name), "now": running,
             "engine": .string((try? call.workspace.engines.engine(settings.engine).id) ?? settings.engine ?? "none installed"),
             "sandbox": .bool(settings.sandbox), "method": .string(settings.graphicsMethod.text),

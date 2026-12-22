@@ -49,6 +49,20 @@ extension Tool {
         } catch {
             answer["problem"] = .string(ToolError(error).message)
         }
+        if let recipe = call.workspace.recipes.recipe(for: game), !recipe.settings.isEmpty {
+            do {
+                let current = try call.workspace.bottles.gameSettings(recipe, in: bottle.id)
+                answer["game_settings"] = .array(recipe.settings.map { setting in
+                    .fields([
+                        "setting": .string(setting.key), "label": .string(setting.label), "value": current.value(of: setting).map { .string(setting.label(of: $0)) },
+                        "options": .strings(setting.values.map(\.label)), "recommended": setting.recommended.map { .string(setting.label(of: $0)) },
+                        "about": .string(setting.explanation),
+                    ])
+                })
+            } catch {
+                answer["game_settings_problem"] = .string(ToolError(error).message)
+            }
+        }
         let others = await call.otherPrograms(of: found)
         if !others.isEmpty { answer["other_programs"] = .array(others.map(JSON.name)) }
         return .object(answer)
@@ -87,6 +101,7 @@ extension Tool {
             .texts("arguments", "All arguments for the program, one text each, such as [\"-windowed\"]. An empty list removes them."),
             .text("program", "Which program Play starts: a path from other_programs in get_game."),
             .text("new_name", "What to call the game."),
+            .map("game_settings", "The game's own settings from game_settings in get_game, such as {\"Reverb\": \"Off\"}. The game has to be stopped."),
         ]
     ) { call in
         let found = try call.game()
@@ -101,9 +116,25 @@ extension Tool {
             program = choices.first { $0.caseInsensitiveCompare(wanted) == .orderedSame }
             if program == nil { throw ToolError("\"program\" can be: \(choices.map { PlainText.clean($0, limit: 400) }.joined(separator: ", ")).") }
         }
-        guard method != nil || window != nil || name != nil || arguments != nil || program != nil else {
-            throw ToolError("Nothing to change. Pass at least one of: method, window, arguments, program, new_name.")
+        var changes: [(GameRecipe, GameRecipe.Setting, String)] = []
+        if let wanted = call.map("game_settings"), !wanted.isEmpty {
+            guard let recipe = call.workspace.recipes.recipe(for: found.game), !recipe.settings.isEmpty else {
+                throw ToolError("\(found.game.name) has no settings of its own that can be changed here.")
+            }
+            for (key, value) in wanted.sorted(by: { $0.key < $1.key }) {
+                guard let setting = recipe.setting(named: key) else {
+                    throw ToolError("There is no setting \"\(PlainText.clean(key, limit: 100))\". There are: \(recipe.settings.map(\.key).joined(separator: ", ")).")
+                }
+                guard let value, let option = setting.values.first(where: { $0.value == value || $0.label.caseInsensitiveCompare(value) == .orderedSame }) else {
+                    throw ToolError("\(setting.key) can be: \(setting.values.map(\.label).joined(separator: ", ")).")
+                }
+                changes.append((recipe, setting, option.value))
+            }
         }
+        guard method != nil || window != nil || name != nil || arguments != nil || program != nil || !changes.isEmpty else {
+            throw ToolError("Nothing to change. Pass at least one of: method, window, arguments, program, new_name, game_settings.")
+        }
+        for (recipe, setting, value) in changes { try await call.workspace.bottles.setGameSetting(setting, of: recipe, to: value, in: found.bottle.id) }
         let game = try await call.workspace.bottles.updateGame(found.game.id, in: found.bottle.id) { [program] game in
             if let method { game.graphicsMethod = method }
             if window != nil { game.desktop = size }

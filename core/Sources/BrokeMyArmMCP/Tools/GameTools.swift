@@ -20,7 +20,7 @@ extension Tool {
             "settings": [
                 "program": .name(game.program), "arguments": .array(game.arguments.map(JSON.name)),
                 "method": .string(game.graphicsMethod.text), "window": .string(game.desktop?.description ?? "game"),
-                "full_screen": .bool(game.startsInFullScreen),
+                "full_screen": .bool(game.startsInFullScreen), "frame_rate": .bool(game.showsFrameRate),
             ],
             "engine": .string(engine?.id ?? bottle.settings.engine ?? "none installed"),
             "last_run": await call.lastRun(of: found) ?? "It hasn't been played yet.",
@@ -109,6 +109,7 @@ extension Tool {
             .text("method", "The graphics method, which turns DirectX into Metal. get_game says which ones suit the game.", choices: MethodChoice.allTexts),
             .text("window", "The size of the window the game runs in, such as 1280x720, or \"game\" to let the game open its own windows and use full screen. The person can drag a window with a size to any size, and it is remembered."),
             .flag("full_screen", "Start that window in full screen. Only for a game with a window size. While it runs, the green button switches."),
+            .flag("frame_rate", "Show Metal's overlay with the frame rate on the game's picture. Only for a game that DXMT draws. The person reads it: you can't."),
             .texts("arguments", "All arguments for the program, one text each, such as [\"-windowed\"]. An empty list removes them."),
             .text("program", "Which program Play starts: a path from other_programs in get_game."),
             .text("new_name", "What to call the game."),
@@ -119,7 +120,7 @@ extension Tool {
         let method = call.text("method").flatMap(MethodChoice.init), window = call.text("window"), size = window.flatMap(DesktopSize.init)
         if let window, window != "game", size?.isValid != true { throw ToolError("\"window\" has to be a size such as 1280x720, or \"game\".") }
         let name = call.text("new_name"), arguments = call.texts("arguments")
-        let fullScreen = call.flag("full_screen")
+        let fullScreen = call.flag("full_screen"), frameRate = call.flag("frame_rate")
         if fullScreen == true && (window.map { $0 == "game" } ?? (found.game.desktop == nil)) {
             throw ToolError("\"full_screen\" needs a window size. Pass \"window\" too, such as 1280x720.")
         }
@@ -148,8 +149,8 @@ extension Tool {
                 changes.append((recipe, setting, option.value))
             }
         }
-        guard method != nil || window != nil || fullScreen != nil || name != nil || arguments != nil || program != nil || !changes.isEmpty else {
-            throw ToolError("Nothing to change. Pass at least one of: method, window, full_screen, arguments, program, new_name, game_settings.")
+        guard method != nil || window != nil || fullScreen != nil || frameRate != nil || name != nil || arguments != nil || program != nil || !changes.isEmpty else {
+            throw ToolError("Nothing to change. Pass at least one of: method, window, full_screen, frame_rate, arguments, program, new_name, game_settings.")
         }
         let update: @Sendable () async throws -> JSON = { [changes] in
             for (recipe, setting, value) in changes { try await call.workspace.bottles.setGameSetting(setting, of: recipe, to: value, in: found.bottle.id) }
@@ -157,6 +158,7 @@ extension Tool {
                 if let method { game.graphicsMethod = method }
                 if window != nil { game.desktop = size }
                 if let fullScreen { game.startsInFullScreen = fullScreen }
+                if let frameRate { game.showsFrameRate = frameRate }
                 if let arguments { game.arguments = arguments }
                 if let program { game.program = program }
                 if let name { game.name = name }
@@ -165,10 +167,14 @@ extension Tool {
             if fullScreen == true, let engine = try? call.workspace.engines.engine(found.bottle.settings.engine), !engine.showsDesktopsAtAnySize {
                 notes.append(Engine.windowCaution)
             }
+            if frameRate == true, let program = found.bottle.macURL(windowsPath: game.program).flatMap({ try? WindowsProgram(url: $0) }),
+               let problem = MethodAdvice(program: program, engine: try? call.workspace.engines.engine(found.bottle.settings.engine)).frameRateProblem(game, in: found.bottle.settings) {
+                notes.append(PlainText.clean(problem, limit: 300))
+            }
             return .fields([
                 "name": .name(game.name), "program": .name(game.program), "arguments": .array(game.arguments.map(JSON.name)),
                 "method": .string(game.graphicsMethod.text), "window": .string(game.desktop?.description ?? "game"),
-                "full_screen": .bool(game.startsInFullScreen),
+                "full_screen": .bool(game.startsInFullScreen), "frame_rate": .bool(game.showsFrameRate),
                 "note": notes.isEmpty ? nil : .string(notes.joined(separator: " ")),
             ])
         }

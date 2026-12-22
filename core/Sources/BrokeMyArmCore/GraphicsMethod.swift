@@ -56,6 +56,11 @@ public struct GraphicsMethod: Identifiable, Hashable, Sendable {
     public static let all: [GraphicsMethod] = [.dxmt, .wine, .d3dmetal, .dxvk]
 
     public static func with(id: ID) -> GraphicsMethod { all.first { $0.id == id }! }
+
+    /// Turns on Metal's overlay. It counts what a program shows with Metal itself, so not
+    /// what Wine draws with OpenGL.
+    static let frameRateVariable = "MTL_HUD_ENABLED"
+    var canShowFrameRate: Bool { id == .dxmt }
 }
 
 /// Where Wine takes a DLL from: its own copy ("builtin") or one that came with
@@ -173,6 +178,16 @@ public struct MethodAdvice: Sendable, Hashable {
     public let explanation: String
 
     public subscript(id: GraphicsMethod.ID) -> MethodAssessment { assessments.first { $0.id == id }! }
+
+    /// Why `showsFrameRate` of a game does nothing, or nil if it works.
+    public func frameRateProblem(_ game: Game, in bottle: BottleSettings) -> String? {
+        let method: GraphicsMethod? = if case .method(let id) = game.graphicsMethod { self[id].method } else { recommended }
+        if method?.canShowFrameRate != true { return "The frame rate only shows in games that DXMT draws." }
+        if let own = bottle.environment[GraphicsMethod.frameRateVariable] {
+            return "The bottle's settings have the variable \(GraphicsMethod.frameRateVariable)=\(own), and that counts."
+        }
+        return nil
+    }
 
     /// - Parameter program: Nil to ask only what is installed.
     public init(program: WindowsProgram?, engine: Engine?) {

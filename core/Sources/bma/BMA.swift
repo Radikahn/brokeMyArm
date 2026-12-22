@@ -429,6 +429,7 @@ struct GameCommand: AsyncParsableCommand {
         @Argument(help: "The game's name.") var game: String
         @Argument(help: "The size the game sees, such as 1280x720, or \"game\".") var size: String?
         @Flag(inversion: .prefixedNo, help: "Start in full screen, or in a window.") var fullScreen: Bool?
+        @Flag(inversion: .prefixedNo, help: "Show Metal's overlay with the frame rate. Only for a game that DXMT draws.") var frameRate: Bool?
         @Option(help: "The bottle it's in, when several games have this name.") var bottle: String?
 
         func validate() throws {
@@ -438,21 +439,28 @@ struct GameCommand: AsyncParsableCommand {
         func run() async throws {
             let match = try GameCommand.find(game, bottle: bottle)
             var current = match.game
-            if size != nil || fullScreen != nil {
+            if size != nil || fullScreen != nil || frameRate != nil {
                 if fullScreen == true && (size.map { $0 == "game" } ?? (current.desktop == nil)) {
                     throw ValidationError("Full screen needs a window size, such as: bma game window \"\(current.name)\" 1280x720 --full-screen")
                 }
-                current = try await workspace.bottles.updateGame(current.id, in: match.bottle.id) { [size, fullScreen] game in
+                current = try await workspace.bottles.updateGame(current.id, in: match.bottle.id) { [size, fullScreen, frameRate] game in
                     if let size { game.desktop = DesktopSize(size) }
                     if let fullScreen { game.startsInFullScreen = fullScreen }
+                    if let frameRate { game.showsFrameRate = frameRate }
                 }
+            }
+            let engine = try? workspace.engines.engine(match.bottle.settings.engine)
+            if current.showsFrameRate {
+                print("Frame rate: shown")
+                if let program = match.bottle.macURL(windowsPath: current.program).flatMap({ try? WindowsProgram(url: $0) }),
+                   let problem = MethodAdvice(program: program, engine: engine).frameRateProblem(current, in: match.bottle.settings) { printError("Note: \(problem)") }
             }
             guard let desktop = current.desktop else {
                 print("Window: decided by the game")
                 return
             }
             print("Window: \(desktop), starts \(current.startsInFullScreen ? "in full screen" : "as a window")")
-            if let engine = try? workspace.engines.engine(match.bottle.settings.engine), !engine.showsDesktopsAtAnySize {
+            if let engine, !engine.showsDesktopsAtAnySize {
                 printError("Note: \(Engine.windowCaution)")
             }
         }

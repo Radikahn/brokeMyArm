@@ -18,6 +18,8 @@ public struct Game: Identifiable, Codable, Hashable, Sendable {
     /// The window of that desktop starts in full screen. It takes an engine with
     /// `showsDesktopsAtAnySize`, and does nothing without a desktop.
     public var startsInFullScreen: Bool
+    /// Metal's overlay with the frame rate, for a game that DXMT draws. See `frameRateProblem`.
+    public var showsFrameRate: Bool
     public var added: Date
     public var lastPlayed: Date?
     /// The file number of `folder`, if BrokeMyArm made it. Removing the game may delete
@@ -30,7 +32,7 @@ public struct Game: Identifiable, Codable, Hashable, Sendable {
     public internal(set) var installedFolder: String?
 
     public init(id: UUID = UUID(), name: String, program: String, folder: String? = nil, arguments: [String] = [],
-                graphicsMethod: MethodChoice = .automatic, desktop: DesktopSize? = .standard, startsInFullScreen: Bool = false,
+                graphicsMethod: MethodChoice = .automatic, desktop: DesktopSize? = .standard, startsInFullScreen: Bool = false, showsFrameRate: Bool = false,
                 added: Date = .now, lastPlayed: Date? = nil) {
         self.id = id
         self.name = name
@@ -40,12 +42,13 @@ public struct Game: Identifiable, Codable, Hashable, Sendable {
         self.graphicsMethod = graphicsMethod
         self.desktop = desktop
         self.startsInFullScreen = startsInFullScreen
+        self.showsFrameRate = showsFrameRate
         self.added = added
         self.lastPlayed = lastPlayed
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, program, folder, arguments, graphicsMethod, desktop, startsInFullScreen = "fullScreen", added, lastPlayed, madeFolder, madeFolderDate, installedFolder
+        case id, name, program, folder, arguments, graphicsMethod, desktop, startsInFullScreen = "fullScreen", showsFrameRate = "frameRate", added, lastPlayed, madeFolder, madeFolderDate, installedFolder
     }
 
     public init(from decoder: Decoder) throws {
@@ -58,6 +61,7 @@ public struct Game: Identifiable, Codable, Hashable, Sendable {
         graphicsMethod = try c.decodeIfPresent(MethodChoice.self, forKey: .graphicsMethod) ?? .automatic
         desktop = try c.decodeIfPresent(DesktopSize.self, forKey: .desktop)
         startsInFullScreen = try c.decodeIfPresent(Bool.self, forKey: .startsInFullScreen) ?? false
+        showsFrameRate = try c.decodeIfPresent(Bool.self, forKey: .showsFrameRate) ?? false
         added = try c.decodeIfPresent(Date.self, forKey: .added) ?? .distantPast
         lastPlayed = try c.decodeIfPresent(Date.self, forKey: .lastPlayed)
         madeFolder = try c.decodeIfPresent(UInt64.self, forKey: .madeFolder)

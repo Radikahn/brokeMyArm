@@ -58,6 +58,17 @@ let settingsChecks = [
         try app.choose("Window", from: "Starts as")
         try app.expect("a window") { game()?.startsInFullScreen == false }
     },
+    Check(name: "frame-rate", prepare: { samples in samples.model.selection = .game(try await samples.addAll()[1]) }) { app in
+        let game = game(app)
+        try app.press("Show frame rate")
+        try app.expect("the frame rate") { game()?.showsFrameRate == true }
+        // With a method that can't show it, it says so and can still be turned off.
+        try app.main { if let ref = app.model.selectedGame?.id { app.model.update(ref) { $0.graphicsMethod = .method(.wine) } } }
+        try app.see("only shows in games that DXMT draws")
+        try app.press("Show frame rate")
+        try app.expect("no frame rate") { game()?.showsFrameRate == false }
+        try app.seeNo("Show frame rate")
+    },
     Check(name: "in-game-settings", prepare: { samples in samples.model.selection = .game(try await samples.addAll()[1]) }) { app in
         try app.press("Reverberation")
         try app.see("Recommended: Off")

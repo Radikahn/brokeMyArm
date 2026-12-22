@@ -20,6 +20,8 @@ public struct LaunchRequest: Sendable, Hashable {
     public var desktop: DesktopSize?
     /// Start that window in full screen.
     public var isFullScreen: Bool
+    /// Show Metal's overlay with the frame rate, if the method draws in a way that it can count.
+    public var showsFrameRate: Bool
     /// What to call that window. Nil for the program's name.
     public var title: String?
     /// Nil for the bottle's setting.
@@ -27,7 +29,7 @@ public struct LaunchRequest: Sendable, Hashable {
 
     public init(program: String, arguments: [String] = [], workingDirectory: URL? = nil, method: MethodChoice? = nil,
                 forceMethod: Bool = false, isSandboxed: Bool = false, desktop: DesktopSize? = nil, isFullScreen: Bool = false,
-                title: String? = nil, logDetail: LogDetail? = nil) {
+                showsFrameRate: Bool = false, title: String? = nil, logDetail: LogDetail? = nil) {
         self.program = program
         self.arguments = arguments
         self.workingDirectory = workingDirectory
@@ -36,6 +38,7 @@ public struct LaunchRequest: Sendable, Hashable {
         self.isSandboxed = isSandboxed
         self.desktop = desktop
         self.isFullScreen = isFullScreen
+        self.showsFrameRate = showsFrameRate
         self.title = title
         self.logDetail = logDetail
     }
@@ -43,7 +46,8 @@ public struct LaunchRequest: Sendable, Hashable {
     /// A game with its own settings. A method that someone picked is used even if it
     /// doesn't seem to fit: they chose it with the reasons in front of them.
     public init(_ game: Game) {
-        self.init(program: game.program, arguments: game.arguments, method: game.graphicsMethod, forceMethod: true, desktop: game.desktop, isFullScreen: game.startsInFullScreen, title: game.name)
+        self.init(program: game.program, arguments: game.arguments, method: game.graphicsMethod, forceMethod: true, desktop: game.desktop,
+                  isFullScreen: game.startsInFullScreen, showsFrameRate: game.showsFrameRate, title: game.name)
     }
 }
 
@@ -79,6 +83,7 @@ public struct LaunchPlan: Sendable, Hashable {
         for (name, value) in bottle.settings.dllOverrides { overrides[name.lowercased()] = value }
         var environment = WineSupport.environment(paths: paths)
             .merging(method.environment) { $1 }
+            .merging(request.showsFrameRate && method.canShowFrameRate ? [GraphicsMethod.frameRateVariable: "1"] : [:]) { $1 }
             .merging(bottle.settings.environment) { $1 }
             .merging(["WINEDLLOVERRIDES": WineSupport.overrideString(overrides), "WINEDEBUG": logDetail.wineDebug(custom: bottle.settings.wineDebug)]) { $1 }
 

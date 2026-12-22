@@ -54,6 +54,31 @@ struct LaunchTests {
         #expect(plan.process.environment["WINE_PRESENTED_FULLSCREEN"] == nil)
     }
 
+    @Test func frameRate() async throws {
+        let bottle = try await store.create(name: "A", sandbox: .off)
+        let program = try test.program()
+        var game = Game(name: "G", program: program)
+        func hud(_ settings: BottleSettings? = nil) throws -> (variable: String?, problem: String?) {
+            var request = LaunchRequest(game)
+            request.program = program
+            let plan = try runner.plan(request, in: bottle.id)
+            let advice = MethodAdvice(program: plan.program, engine: plan.engine)
+            return (plan.process.environment["MTL_HUD_ENABLED"], advice.frameRateProblem(game, in: settings ?? bottle.settings))
+        }
+        #expect(try hud() == (nil, nil))
+        game.showsFrameRate = true
+        #expect(try hud() == ("1", nil))
+        game.graphicsMethod = .method(.dxmt)
+        #expect(try hud() == ("1", nil))
+        // Metal can't count what OpenGL draws.
+        game.graphicsMethod = .method(.wine)
+        #expect(try hud().variable == nil && hud().problem?.contains("DXMT") == true)
+        // What someone set themselves wins.
+        game.graphicsMethod = .automatic
+        let settings = try await store.updateSettings(bottle.id) { $0.environment = ["MTL_HUD_ENABLED": "0"] }.settings
+        #expect(try hud(settings).variable == "0" && hud(settings).problem?.contains("MTL_HUD_ENABLED=0") == true)
+    }
+
     @Test func settingsWinOverTheMethod() async throws {
         let bottle = try await store.create(name: "A", sandbox: .off)
         _ = try await store.updateSettings(bottle.id) {

@@ -52,8 +52,9 @@ public struct HelpTopic: Identifiable, Hashable, Sendable {
             Click **Graphics method** on the game's page to see every method, and why it fits the game or can't be used. \
             Automatic is right for almost every game. If the picture is wrong, try another method, then another **Engine** under **Advanced**.
 
-            If the game is slow, choose a lower resolution in its own settings, and check that **Log detail** is Normal. Changes apply when the game starts next.
-            """, keywords: "directx d3d dxmt dxvk d3dmetal opengl fps frame rate performance speed lag stutter black screen flicker colors display"),
+            If the game is slow, choose a lower resolution in its own settings, and check that **Log detail** is Normal. \
+            **Show frame rate** puts Metal's overlay on a game that DXMT draws. Changes apply when the game starts next.
+            """, keywords: "directx d3d dxmt dxvk d3dmetal opengl fps frame rate hud overlay performance speed lag stutter black screen flicker colors display"),
         HelpTopic("mods", "Mods", """
             Quit the game, open its folder with **Show in Finder** in the ⋯ menu, and put the mod's files where its instructions say. Keep a copy of every file that you replace.
 

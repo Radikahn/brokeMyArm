@@ -24,8 +24,11 @@ public struct NewGame: Sendable {
     public var arguments: [String] = []
     /// For a new bottle. Nil for the default engine.
     public var engine: String?
-    /// Nil makes a new bottle, in the sandbox.
+    /// Nil makes a new bottle.
     public var bottle: Bottle.ID?
+    /// For a new bottle. Without the sandbox, everything in it can reach the
+    /// person's files and the internet, so let them decide.
+    public var isSandboxed = true
 
     public init(name: String, source: URL, program: String, size: Int64) {
         self.name = name
@@ -87,7 +90,7 @@ extension BottleStore {
         let game = Self.game(new, folderName: folderName)
         let engine = try engines.engine(new.engine)
         var settings = BottleSettings(name: try freeBottleName(for: new.name), engine: engine.id, games: [game])
-        settings.sandbox = true
+        settings.sandbox = new.isSandboxed
         let bottle = try await create(settings, engine: engine, progress: progress) { paths in
             // Nothing but Wine's own setup has run in here yet, so there are no links to fear.
             let games = paths.driveC.appending(path: Self.gamesFolder)

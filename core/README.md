@@ -7,7 +7,7 @@ engine=$(tools/fetch-prebuilt-engine.sh)
 swift build --package-path core
 bma=core/.build/debug/bma
 
-$bma bottle create "My game"
+$bma bottle create "My game"          # sandboxed; launchers need --no-sandbox, see "Limits of the isolation"
 $bma inspect ~/Games/MyGame/game.exe
 $bma run "My game" ~/Games/MyGame/game.exe --method wine -- -windowed
 $bma logs "My game"
@@ -17,7 +17,7 @@ The app's library is a list of games, each in a bottle. `bma` can add and play t
 
 ```sh
 $bma game add ~/Games/MyGame          # copies the folder into a new sandboxed bottle
-$bma game install ~/Discs/setup.exe   # runs an installer in a new bottle, then lists what it installed
+$bma game install ~/Discs/setup.exe   # runs an installer in a new sandboxed bottle, then lists what it installed
 $bma game list
 $bma game play "My Game"              # with the settings it has in the app
 $bma game settings "My Game" Reverb off
@@ -106,6 +106,7 @@ Things to know when you build on it:
 - **`ProgramRunner.changeEngine` works on a copy** and swaps it in when Windows has been updated, so a failure changes nothing. Saved games stay.
 - **Offer `forceMethod` only when `MethodAssessment.canBeForced` is true.**
 - **`LaunchRequest.isSandboxed` can turn the sandbox on, never off.** Check `RunningProgram.plan.isSandboxed` for what happened. `BottleStore.setSandboxed` is the off switch. Ask the person before calling it.
+- **A new bottle is sandboxed unless you say otherwise** (`isSandboxed` of `create`, `NewGame` and `NewInstallation`). Turning it off is the person's choice. Say in plain words what it means.
 - **Crashes show no window.** Wine's crash dialog is off, so it's up to the app to say that a program crashed. To get backtraces in the log, set `"winedbg.exe": "builtin"` in a bottle's `dllOverrides`.
 
 For tests and previews, make a `Workspace` with a `WineRuntime` of your own. The `BrokeMyArmTestSupport` library has one that needs no Wine.
@@ -186,7 +187,8 @@ Changing a setting keeps every other byte of the file. It only works while the b
 
 ## Limits of the isolation
 
-- **Without the sandbox, a program can reach every file you can.** A new bottle has no links to your Documents, Desktop and so on, but Wine's `Z:` drive is the whole Mac.
+- **New bottles use the sandbox**, unless they are made with `--no-sandbox`. It blocks all of the network, so launchers and installers that download something need it off.
+- **Without the sandbox, a program can use the internet, and read, change and delete every file you can.** A new bottle has no links to your Documents, Desktop and so on, but Wine's `Z:` drive is the whole Mac.
 - **In the sandbox, a program can read its whole folder**, so `bma` refuses to run one that sits directly in your home folder, Downloads or a similar place. It can't write there, only inside the bottle.
 - **The sandbox isn't perfect.** A program can still see which other programs are running, and use the clipboard. `tools/sandbox/sandboxed-wine` lists what's left.
 - **A bottle stays sandboxed after its first sandboxed run**, and so do copies of it. The program could have changed the bottle's Windows files, which a normal run would then load. If you trust everything that has run there, turn it off with `bma bottle sandbox NAME off`. No option of `bma run` does that.

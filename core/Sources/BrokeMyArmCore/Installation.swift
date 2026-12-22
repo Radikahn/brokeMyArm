@@ -17,11 +17,15 @@ public struct NewInstallation: Sendable {
     public var installer: URL
     /// Nil for the best one we have.
     public var engine: String?
+    /// Without the sandbox, the installer and everything it installs can reach the
+    /// person's files and the internet, so let them decide. Launchers need this.
+    public var isSandboxed: Bool
 
-    public init(name: String, installer: URL, engine: String? = nil) {
+    public init(name: String, installer: URL, engine: String? = nil, isSandboxed: Bool = true) {
         self.name = name
         self.installer = installer
         self.engine = engine
+        self.isSandboxed = isSandboxed
     }
 
     public static func isPackage(_ file: URL) -> Bool { file.pathExtension.lowercased() == "msi" }
@@ -62,7 +66,7 @@ public struct InstalledProgram: Identifiable, Hashable, Sendable {
 }
 
 extension ProgramRunner {
-    /// Makes a sandboxed bottle and starts an installer in it. Returns once it runs.
+    /// Makes a bottle and starts an installer in it. Returns once it runs.
     /// If it can't be started, the bottle is deleted again.
     @concurrent
     public func install(_ new: NewInstallation, progress: @Sendable (BottleProgress) -> Void = { _ in }) async throws -> RunningProgram {
@@ -73,13 +77,13 @@ extension ProgramRunner {
 
         // A sandboxed program sees the folder it's in, which mustn't be Downloads or
         // the like. So an installer that sits there is copied into the bottle.
-        let files = PersonalFolders(home: personalHome).holdsPersonalFiles(installer.deletingLastPathComponent()) ? try Self.parts(of: installer) : []
+        let files = new.isSandboxed && PersonalFolders(home: personalHome).holdsPersonalFiles(installer.deletingLastPathComponent()) ? try Self.parts(of: installer) : []
         let size = files.reduce(Int64(0)) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
         let estimate = CopyEstimate(from: installer, size: size, to: store.directory)
         guard estimate.fits else { throw CoreError.notEnoughSpace(needed: estimate.needed, available: estimate.available) }
 
         var settings = BottleSettings(name: try store.freeBottleName(for: new.name), engine: engine.id)
-        settings.sandbox = true
+        settings.sandbox = new.isSandboxed
         settings.installation = Installation(installer: files.isEmpty ? installer.path : "C:\\\(Self.installerFolder)\\\(installer.lastPathComponent)", started: .now)
         let bottle = try await store.create(settings, engine: engine, progress: progress) { paths in
             guard !files.isEmpty else { return }

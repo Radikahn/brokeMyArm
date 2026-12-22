@@ -50,15 +50,19 @@ struct Samples {
 
     func installer() throws -> URL { try test.directory.file("Disc/setup_marble_keep_1.4.exe", PEBuilder().build()) }
 
-    /// Leaves a game behind, as the installer would.
-    func endInstaller() async throws {
+    /// Ends the installer, with a game left behind as a real one would.
+    func endInstaller(leavesGame: Bool = true) async throws {
+        if leavesGame { try leaveGame() }
+        test.wine.state.withLock { $0.servers.removeAll() }
+        test.wine.state.withLock { $0.programs.last }?.end(.exited(0))
+        await model.refresh()
+    }
+
+    private func leaveGame() throws {
         let game = try folder("Marble Keep", program: "keep.exe", symbol: "building.columns.fill", colors: [.systemTeal, .systemBlue], is64: false, imports: ["d3d9.dll"])
         let programs = model.installations[0].paths.driveC.appending(path: "Program Files (x86)")
         try FileManager.default.createDirectory(at: programs, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: game, to: programs.appending(path: "Marble Keep"))
-        test.wine.state.withLock { $0.servers.removeAll() }
-        test.wine.state.withLock { $0.programs.last }?.end(.exited(0))
-        await model.refresh()
     }
 
     func addAll() async throws -> [GameRef] {

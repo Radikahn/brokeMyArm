@@ -13,7 +13,7 @@ struct LaunchTests {
     // MARK: Planning
 
     @Test func plan() async throws {
-        let bottle = try await store.create(name: "A")
+        let bottle = try await store.create(name: "A", isSandboxed: false)
         let program = try test.program()
         let plan = try runner.plan(LaunchRequest(program: program, arguments: ["-w", "a b"]), in: bottle.id)
         #expect(plan.method.id == .dxmt)
@@ -31,7 +31,7 @@ struct LaunchTests {
     }
 
     @Test func settingsWinOverTheMethod() async throws {
-        let bottle = try await store.create(name: "A")
+        let bottle = try await store.create(name: "A", isSandboxed: false)
         _ = try await store.updateSettings(bottle.id) {
             $0.dllOverrides = ["DXGI": .nativeThenBuiltin]
             $0.environment = ["WINE_D3D_CONFIG": "renderer=vulkan", "MY_FLAG": "1"]
@@ -43,7 +43,7 @@ struct LaunchTests {
     }
 
     @Test func methodChoice() async throws {
-        let bottle = try await store.create(name: "A", method: .method(.wine))
+        let bottle = try await store.create(name: "A", method: .method(.wine), isSandboxed: false)
         let program = try test.program()
         func plan(_ method: MethodChoice?, force: Bool = false) throws -> LaunchPlan {
             try runner.plan(LaunchRequest(program: program, method: method, forceMethod: force), in: bottle.id)
@@ -57,7 +57,7 @@ struct LaunchTests {
     }
 
     @Test func windowsPaths() async throws {
-        let bottle = try await store.create(name: "A")
+        let bottle = try await store.create(name: "A", isSandboxed: false)
         let game = bottle.paths.driveC.appending(path: "Games/x.exe")
         try FileManager.default.createDirectory(at: game.deletingLastPathComponent(), withIntermediateDirectories: true)
         try PEBuilder().build().write(to: game)
@@ -67,7 +67,7 @@ struct LaunchTests {
     }
 
     @Test func sandboxPlan() async throws {
-        let bottle = try await store.create(name: "A")
+        let bottle = try await store.create(name: "A", isSandboxed: false)
         _ = try await store.updateSettings(bottle.id) { $0.environment = ["MY_FLAG": "1", "DXMT_CONFIG": "x"] }
         let program = try test.program()
         let plan = try runner.plan(LaunchRequest(program: program, arguments: ["--read", "/"], isSandboxed: true), in: bottle.id)
@@ -80,7 +80,7 @@ struct LaunchTests {
     }
 
     @Test func sandboxRefusesPersonalFolders() async throws {
-        let bottle = try await store.create(name: "A")
+        let bottle = try await store.create(name: "A", isSandboxed: false)
         let runner = ProgramRunner(store: store, sandboxTool: runner.sandboxTool, personalHome: test.directory.path("me"))
         for path in ["me/x.exe", "x.exe", "me/Downloads/x.exe", "me/Documents/x.exe"] {
             let program = try test.program(path)
@@ -92,7 +92,7 @@ struct LaunchTests {
     }
 
     @Test func linksOutOfTheBottleAreRefused() async throws {
-        let bottle = try await store.create(name: "A")
+        let bottle = try await store.create(name: "A", isSandboxed: false)
         _ = try test.program("private/x.exe")
         try FileManager.default.createSymbolicLink(at: bottle.paths.driveC.appending(path: "game"), withDestinationURL: test.directory.path("private"))
         #expect(throws: CoreError.self) { try runner.plan(LaunchRequest(program: #"C:\game\x.exe"#, isSandboxed: true), in: bottle.id) }
@@ -104,7 +104,7 @@ struct LaunchTests {
     }
 
     @Test func missingSandboxToolStartsNothing() async throws {
-        let bottle = try await store.create(name: "A")
+        let bottle = try await store.create(name: "A", isSandboxed: false)
         let runner = ProgramRunner(store: store, sandboxTool: nil)
         let request = LaunchRequest(program: try test.program(), isSandboxed: true)
         await #expect(throws: CoreError.sandboxToolMissing) { try await runner.launch(request, in: bottle.id) }
@@ -114,7 +114,7 @@ struct LaunchTests {
     // MARK: Running
 
     @Test func launchAndEnd() async throws {
-        let bottle = try await store.create(name: "A")
+        let bottle = try await store.create(name: "A", isSandboxed: false)
         let running = try await runner.launch(LaunchRequest(program: test.program()), in: bottle.id)
         #expect(await running.state == .running)
         guard case .running(let session?) = store.activity(bottle.id) else { Issue.record("not running"); return }
@@ -135,7 +135,7 @@ struct LaunchTests {
     }
 
     @Test func stop() async throws {
-        let bottle = try await store.create(name: "A")
+        let bottle = try await store.create(name: "A", isSandboxed: false)
         #expect(try await runner.stop(bottle.id) == false)
         _ = try await runner.launch(LaunchRequest(program: test.program()), in: bottle.id)
         #expect(try await runner.stop(bottle.id))
@@ -144,7 +144,7 @@ struct LaunchTests {
 
     @Test(arguments: [true, false])
     func sandboxedAndNormalProgramsAreNotMixed(sandboxedFirst: Bool) async throws {
-        let bottle = try await store.create(name: "A")
+        let bottle = try await store.create(name: "A", isSandboxed: false)
         let program = try test.program()
         _ = try await runner.launch(LaunchRequest(program: program, isSandboxed: sandboxedFirst), in: bottle.id)
         _ = try await runner.launch(LaunchRequest(program: program, isSandboxed: sandboxedFirst), in: bottle.id)
@@ -162,7 +162,7 @@ struct LaunchTests {
     }
 
     @Test func sandboxedBottleStaysSandboxed() async throws {
-        let bottle = try await store.create(name: "A")
+        let bottle = try await store.create(name: "A", isSandboxed: false)
         let program = try test.program()
         func launchNormally(_ id: Bottle.ID) async throws -> Bool {
             let running = try await runner.launch(LaunchRequest(program: program), in: id)
@@ -193,14 +193,14 @@ struct LaunchTests {
     }
 
     @Test func refusedSandboxRunChangesNothing() async throws {
-        let bottle = try await store.create(name: "A")
+        let bottle = try await store.create(name: "A", isSandboxed: false)
         let request = LaunchRequest(program: test.directory.path("missing.exe").path, isSandboxed: true)
         await #expect(throws: CoreError.self) { try await runner.launch(request, in: bottle.id) }
         #expect(try store.bottle(bottle.id) == bottle)
     }
 
     @Test func oldLogsAreRemoved() async throws {
-        let bottle = try await store.create(name: "A")
+        let bottle = try await store.create(name: "A", isSandboxed: false)
         for _ in 0..<25 { _ = try LogStore(bottle.paths).create(for: "../a b.exe", header: "") }
         let logs = runner.logs(bottle.id)
         #expect(logs.count == 20)

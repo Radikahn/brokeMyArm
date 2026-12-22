@@ -49,7 +49,7 @@ struct PlayTests {
     }
 
     @Test func aProgramOutsideTheBottleInADesktop() async throws {
-        let bottle = try await store.create(name: "A")
+        let bottle = try await store.create(name: "A", isSandboxed: false)
         let program = try test.program("tools/mod tool.exe")
         let plan = try runner.plan(LaunchRequest(program: program, desktop: .standard), in: bottle.id)
         #expect(plan.process.arguments == ["explorer", "/desktop=mod-tool,1280x720", "Z:" + program.replacing("/", with: "\\")])

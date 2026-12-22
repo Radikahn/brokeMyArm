@@ -80,9 +80,9 @@ check() { # NAME COMMAND...
   shift
   if "$@"; then echo "PASS  $name"; else echo "FAIL  $name"; failed=1; fi
 }
-bottle_dir() { "$bma" bottle list | awk -v n="$1" 'index($0, n) == 1 { sub(/^.*  \//, "/"); print }'; }
+bottle_dir() { "$bma" bottle list | awk -v n="$1  " 'index($0, n) == 1 { sub(/^.*  \//, "/"); print }'; }
 no_outside_links() { # every link in the Windows user folders has to stay in the bottle
-  [ -z "$(find "$1/data/prefix/drive_c" -type l ! -lname "$1/*")" ]
+  [ -d "$1/data/prefix/drive_c/users" ] && [ -z "$(find "$1/data/prefix/drive_c" -type l ! -lname "$1/*")" ]
 }
 wait_for_state() { # BOTTLE STATE
   for _ in $(seq 100); do "$bma" bottle list | grep -q "^$1 .* $2  " && return 0; sleep 0.1; done
@@ -127,7 +127,7 @@ expect "engine is found" 0 "$(basename "$engine")" "$bma" engines
 check "closing the terminal interrupts create" interrupt_create HUP
 check "nothing is left of it" nothing_left
 check "create is killed" interrupt_create KILL
-expect "create a bottle" 0 'Created "First one"' "$bma" bottle create "First one"
+expect "create a bottle" 0 'Created "First one"' "$bma" bottle create "First one" --no-sandbox
 expect "second bottle with the same name" 1 "already a bottle" "$bma" bottle create "first ONE"
 check "the next create cleans up after a killed one" nothing_left
 first=$(bottle_dir "First one")
@@ -254,6 +254,28 @@ for bits in 32 64; do
 done
 rm "$work/disc-64/payload.bin"
 expect "a failed installer is reported" 1 "It installed no programs" "$bma" game install "$work/disc-64/setup.exe" --name "TEST failed" --engine "$(basename "$engine")"
+
+# The choice for a new bottle. The program run afterwards shows what everything in it can reach.
+reaches="read=1 list=1 write=1 connect=1" contained="read=0 list=0 write=0 connect=0"
+cp "$work/bin/sleep-64.exe" "$work/disc-64/payload.bin"
+expect "create a bottle with the sandbox" 0 'Created "TEST boxed"' "$bma" bottle create "TEST boxed" --engine "$(basename "$engine")"
+expect "a new bottle is contained" 0 "$contained" "$bma" run "TEST boxed" "$work/bin/sandbox-64.exe" "${reach[@]}"
+expect "a game is contained" 0 "$contained" "$bma" run "TEST do not play 64" "$work/bin/sandbox-64.exe" "${reach[@]}"
+expect "an installed game is contained" 0 "$contained" "$bma" run "TEST installed 64" "$work/bin/sandbox-64.exe" "${reach[@]}"
+expect "a game is added without the sandbox" 0 'Added "TEST open game"' "$bma" game add "$work/installed/TEST do not play 64" --name "TEST open game" --program "play me.exe" --no-sandbox --engine "$(basename "$engine")"
+expect "a game without the sandbox reaches files and network" 1 "$reaches" "$bma" run "TEST open game" "$work/bin/sandbox-64.exe" "${reach[@]}"
+expect "asking for the sandbox in a bottle that has it off is refused" 64 "keeps its sandbox setting" "$bma" game add "$work/installed/TEST do not play 64" --bottle "TEST open game" --program "play me.exe" --sandbox
+expect "an installer runs without the sandbox" 0 'bin\play.exe' "$bma" game install "$work/disc-64/setup.exe" --name "TEST open" --no-sandbox --engine "$(basename "$engine")"
+expect "what it installed reaches files and network" 1 "$reaches" "$bma" run "TEST open" "$work/bin/sandbox-64.exe" "${reach[@]}"
+open=$(bottle_dir "TEST open")
+check "a bottle without the sandbox has no links to personal folders" no_outside_links "$open"
+# A program that ran without the sandbox can leave links behind. They mustn't help a later one.
+ln -s "$work/canary" "$open/data/prefix/drive_c/outside"
+expect "turn the sandbox on later" 0 "now always run in the sandbox" "$bma" bottle sandbox "TEST open" on
+expect "a link doesn't lead out of the sandbox" 0 "$contained" "$bma" run "TEST open" "$work/bin/sandbox-64.exe" -- 'C:\outside\secret.txt' 'C:\outside' "$(cat "$work/port")"
+mv "$open/data/prefix/drive_c" "$open/data/prefix/moved"
+ln -s "$work/canary" "$open/data/prefix/drive_c"
+expect "a link in place of drive C is refused" 125 "it's a link" "$bma" run "TEST open" "$work/bin/sandbox-64.exe" "${reach[@]}"
 
 ln -s "$work/canary" "$first/data/prefix/drive_c/outside"
 expect "delete" 0 'Deleted "First one"' "$bma" bottle delete "First one" --yes

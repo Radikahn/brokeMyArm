@@ -104,8 +104,7 @@ struct LibraryTests {
         model.startAdding(try app.test.directory.file("disc/setup_tiny_orbit_1.0.2.exe", PEBuilder().build()))
         let sheet = try #require(model.newGame)
         await sheet.finishScanning()
-        #expect(sheet.name == "tiny orbit" && sheet.canAdd && sheet.result == nil)
-        sheet.name = "Tiny Orbit"
+        #expect(sheet.name == "Tiny Orbit" && sheet.canAdd && sheet.result == nil)
         model.install(try #require(sheet.installation), icon: nil)
         await model.additions.first?.task?.value
         let bottle = try #require(model.installations.first)

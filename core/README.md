@@ -17,6 +17,7 @@ The app's library is a list of games, each in a bottle. `bma` can add and play t
 
 ```sh
 $bma game add ~/Games/MyGame          # copies the folder into a new sandboxed bottle
+$bma game install ~/Discs/setup.exe   # runs an installer in a new bottle, then lists what it installed
 $bma game list
 $bma game play "My Game"              # with the settings it has in the app
 $bma game settings "My Game" Reverb off
@@ -90,6 +91,7 @@ report.isProblem                                    // then show .title, .messag
 | `GameScan`, `ProgramResources` | Find the program to play in a folder, with its name and icon |
 | `Game`, `NewGame`, `CopyEstimate` | A game in a bottle, and what adding one takes |
 | `GameRecipe`, `GameSettingValues` | Read and change a game's own settings, from `recipes/*/game.json` |
+| `NewInstallation`, `InstalledProgram` | Run an installer in a bottle of its own, and find what it installed |
 | `RunReport` | Say in plain words why a program ended, and what to try |
 | `ActivityMonitor` | Observable list of running bottles, including ones started with `bma` |
 | `CoreError` | Every error, with a message that can be shown as it is |
@@ -100,6 +102,7 @@ Things to know when you build on it:
 - **Programs outlive the app.** After a restart, `ActivityMonitor` shows what is still running, but there is no `RunningProgram` for it. `ProgramRunner.logs` still has its log.
 - **Creating a bottle is slow**, about 13 seconds on an M6. Cancel the task to stop it. Nothing is left behind.
 - **In a Windows desktop the exit status is always 0**, even after a crash. `RunReport` goes by the log.
+- **An installation outlives the app.** `installation` in `bottle.json` marks a bottle whose installer runs, or has ended without anyone picking the game. `finishInstallation` removes it.
 - **`ProgramRunner.changeEngine` works on a copy** and swaps it in when Windows has been updated, so a failure changes nothing. Saved games stay.
 - **Offer `forceMethod` only when `MethodAssessment.canBeForced` is true.**
 - **`LaunchRequest.isSandboxed` can turn the sandbox on, never off.** Check `RunningProgram.plan.isSandboxed` for what happened. `BottleStore.setSandboxed` is the off switch. Ask the person before calling it.

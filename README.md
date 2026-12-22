@@ -2,7 +2,7 @@
 
 An open source macOS app for running Windows games and programs on Apple silicon, built on Wine, DXMT and other open source tools.
 
-**Status:** early. The [app](app/README.md) can add games that are already installed and play them, but it can't run installers yet, and you have to build it yourself. The first game, Need for Speed: Most Wanted (2012), is playable, with an Xbox controller too. [Its recipe](recipes/nfs-most-wanted-2012/README.md) installs it.
+**Status:** early. The [app](app/README.md) can run a game's installer or add a game that is already installed, and play it. You have to build it yourself. The first game, Need for Speed: Most Wanted (2012), is playable, with an Xbox controller too. [Its recipe](recipes/nfs-most-wanted-2012/README.md) installs it.
 
 - [App](app/README.md): build it and what it can do
 - [Plan](docs/PLAN.md): how it works, decisions and stages

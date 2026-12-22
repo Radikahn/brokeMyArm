@@ -36,7 +36,8 @@ public struct NewInstallation: Sendable {
                 return !["setup", "install", "installer", "installation"].contains(word) && word.wholeMatch(of: /v?\d+(\.\d+)+/) == nil
             }
             let kept = words.joined(separator: " ").trimmingCharacters(in: CharacterSet(charactersIn: " -"))
-            if !ProgramNames.isGeneric(kept) { return kept }
+            // "setup_tiny_orbit.exe" is about "Tiny Orbit".
+            if !ProgramNames.isGeneric(kept) { return kept == kept.lowercased() ? kept.capitalized : kept }
         }
         // "setup.exe" says nothing, but its folder may.
         base = installer.deletingLastPathComponent().lastPathComponent

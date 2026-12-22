@@ -124,7 +124,7 @@ struct InstallationTests {
         #expect(try await store.installedPrograms(in: bottle.id).isEmpty)
     }
 
-    @Test(arguments: [("setup.exe", "disc", "disc"), ("setup_tiny_orbit_1.2.3.exe", "x", "tiny orbit"), ("Tiny Orbit Installer.exe", "x", "Tiny Orbit"), ("setup.exe", "Downloads", "New Game"), ("Orbit-Setup.msi", "x", "Orbit-Setup")])
+    @Test(arguments: [("setup.exe", "disc", "disc"), ("setup_tiny_orbit_1.2.3.exe", "x", "Tiny Orbit"), ("Tiny Orbit Installer.exe", "x", "Tiny Orbit"), ("setup.exe", "Downloads", "New Game"), ("Orbit-Setup.msi", "x", "Orbit-Setup")])
     func names(file: String, folder: String, name: String) throws {
         #expect(NewInstallation.suggestedName(for: try installer("names/\(folder)/\(file)")) == name)
     }

@@ -122,15 +122,33 @@ extension ProgramRunner {
         return try await launch(LaunchRequest(program: program, arguments: list, method: method, forceMethod: true), in: id)
     }
 
+    private func browser(in bottle: Bottle) throws -> LauncherBrowser {
+        // After a change to an engine that can't do it, the switches are still the best there is.
+        let isSeparate = try bottle.settings.launcher?.browser == .separateProcess && store.engines.engine(bottle.settings.engine).showsOtherProcesses
+        return isSeparate ? .separateProcess : .oneProcess
+    }
+
+    /// Wine adds the recipe's switches only to a browser that a Windows program starts.
+    /// Some launchers are the browser themselves, so add them to those we start.
+    func withBrowserSwitches(_ request: LaunchRequest, in bottle: Bottle) throws -> LaunchRequest {
+        let name = request.program.split { "\\/".contains($0) }.last.map(String.init) ?? ""
+        guard let recipe = try launcher(in: bottle.id),
+              let switches = recipe.browserArguments.first(where: { $0.key.caseInsensitiveCompare(name) == .orderedSame })?.value,
+              try browser(in: bottle) == .oneProcess else { return request }
+        func option(_ argument: String) -> Substring { argument.prefix { $0 != "=" } }
+        let given = Set(request.arguments.map(option))
+        var request = request
+        request.arguments += ArgumentText.split(switches).filter { !given.contains(option($0)) }
+        return request
+    }
+
     /// Gives a bottle what its launcher's recipe asks for, unless it has that already.
     func setUpLauncher(in id: Bottle.ID) async throws {
         guard let recipe = try launcher(in: id) else { return }
         let (handle, lock) = try await store.lock(id)
         defer { lock.release() }
         let bottle = try store.bottle(id)
-        // After a change to an engine that can't do it, the switches are still the best there is.
-        let isSeparate = try bottle.settings.launcher?.browser == .separateProcess && store.engines.engine(bottle.settings.engine).showsOtherProcesses
-        let browser = isSeparate ? LauncherBrowser.separateProcess : .oneProcess, version = recipe.setupVersion(browser)
+        let browser = try browser(in: bottle), version = recipe.setupVersion(browser)
         guard bottle.settings.launcher?.setUp != version else { return }
         try bottle.paths.checkFolders()
         if let registry = recipe.registryFile(browser) {

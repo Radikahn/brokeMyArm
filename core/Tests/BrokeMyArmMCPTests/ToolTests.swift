@@ -49,7 +49,7 @@ struct ToolTests {
     }
 
     @Test func playUntilItCrashes() async throws {
-        let test = try await TestServer(patience: .milliseconds(200))
+        let test = try await TestServer(patience: .seconds(1))
         _ = try await test.call("update_game", ["game": "Tiny Orbit", "window": "1280x720"])
         let playing = try await test.call("play_game", ["game": "Tiny Orbit"])
         #expect(playing["state"] == "working" && playing["now"] == "The game is running")

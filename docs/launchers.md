@@ -98,7 +98,7 @@ Known failures:
 | What happens | Cause and fix |
 |---|---|
 | Empty window, or none | See above |
-| The window flashes white, most of all its title bar | It mixes two ways of drawing in one window, which Wine's Mac driver handles badly since 11.16 ([Wine bug 60282](https://bugs.winehq.org/show_bug.cgi?id=60282)). It can still be used |
+| The window flashes white, most of all its title bar | Reported with other builds of Wine since 11.16: painting a part of a window with GDI hides its picture until the next frame ([Wine bug 60282](https://bugs.winehq.org/show_bug.cgi?id=60282)). Our engine doesn't do that to Direct3D 10 and 11, whether the app or its browser's own process draws. `engine/window-test/flash-test.sh` checks that. A picture that OpenGL draws into the painted window itself still flashes |
 | Black sign-in window with Wine Staging | A Staging patch we don't have ([Wine bug 59918](https://bugs.winehq.org/show_bug.cgi?id=59918)) |
 | A game doesn't start | With more than about 32,000 characters of environment variables ([Wine bug 56941](https://bugs.winehq.org/show_bug.cgi?id=56941)). We pass on very few |
 | Broken after an update of the EA app | CrossOver 25.0.1 and 26.1 and Proton 11.0 had to fix this. Look for their changes ([CrossOver](https://www.codeweavers.com/crossover/changelog), [Proton](https://github.com/ValveSoftware/Proton/releases)) |

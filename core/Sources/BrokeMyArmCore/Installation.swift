@@ -20,12 +20,15 @@ public struct NewInstallation: Sendable {
     /// Without the sandbox, the installer and everything it installs can reach the
     /// person's files and the internet, so let them decide. Launchers need this.
     public var isSandboxed: Bool
+    /// Set if the installer is a game launcher's. It can't be sandboxed then.
+    public var launcher: LauncherRecipe?
 
-    public init(name: String, installer: URL, engine: String? = nil, isSandboxed: Bool = true) {
+    public init(name: String, installer: URL, engine: String? = nil, isSandboxed: Bool = true, launcher: LauncherRecipe? = nil) {
         self.name = name
         self.installer = installer
         self.engine = engine
         self.isSandboxed = isSandboxed
+        self.launcher = launcher
     }
 
     public static func isPackage(_ file: URL) -> Bool { file.pathExtension.lowercased() == "msi" }
@@ -71,6 +74,7 @@ extension ProgramRunner {
     @concurrent
     public func install(_ new: NewInstallation, progress: @Sendable (BottleProgress) -> Void = { _ in }) async throws -> RunningProgram {
         try BottleSettings.validateName(new.name)
+        if let launcher = new.launcher, new.isSandboxed { throw CoreError.invalidSetting(reason: "\(launcher.name) needs the internet, so it can't run in the sandbox") }
         let installer = try LaunchPlan.realPath(new.installer.path)
         let program = NewInstallation.isPackage(installer) ? nil : try WindowsProgram(url: installer)
         let engine = try store.engines.engine(new.engine ?? program.flatMap { store.engines.recommended(for: $0)?.id })
@@ -84,6 +88,7 @@ extension ProgramRunner {
 
         var settings = BottleSettings(name: try store.freeBottleName(for: new.name), engine: engine.id)
         settings.sandbox = new.isSandboxed
+        settings.launcher = new.launcher.map { BottleLauncher(recipe: $0.id) }
         settings.installation = Installation(installer: files.isEmpty ? installer.path : "C:\\\(Self.installerFolder)\\\(installer.lastPathComponent)", started: .now)
         let bottle = try await store.create(settings, engine: engine, progress: progress) { paths in
             guard !files.isEmpty else { return }
@@ -98,6 +103,8 @@ extension ProgramRunner {
         }
         do {
             try Task.checkCancellation()
+            // Before the installer, because many start the launcher when they're done.
+            try await setUpLauncher(in: bottle.id)
             _ = try await store.updateSettings(bottle.id) { $0.installation?.started = .now }
             return try await launchInstaller(in: bottle.id)
         } catch {
@@ -113,7 +120,7 @@ extension ProgramRunner {
         let bottle = try store.bottle(id)
         guard let installation = bottle.settings.installation else { throw CoreError.invalidSetting(reason: "nothing is being installed in \"\(bottle.name)\"") }
         let file = try LaunchPlan.locate(installation.installer, paths: bottle.paths, folders: bottle.settings.folders)
-        guard NewInstallation.isPackage(file) else { return try await launch(LaunchRequest(program: installation.installer), in: id) }
+        guard NewInstallation.isPackage(file) else { return try await launch(LaunchRequest(program: installation.installer, arguments: launcher(in: id)?.installer.arguments ?? []), in: id) }
         // Windows' own installer opens packages. Working in the package's folder also
         // lets the sandbox read it.
         return try await launch(LaunchRequest(program: #"C:\windows\system32\msiexec.exe"#, arguments: ["/i", bottle.windowsPath(file)],

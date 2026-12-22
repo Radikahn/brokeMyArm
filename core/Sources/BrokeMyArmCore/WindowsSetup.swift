@@ -37,6 +37,12 @@ struct WindowsSetup {
         }
     }
 
+    /// Adds the values in a `.reg` file to the registry. Programs may be running.
+    func importRegistry(_ file: URL) async throws {
+        let status = try await start(["regedit", "/S", paths.windowsPath(file)])
+        guard status == .exited(0) else { throw failure("Windows couldn't add the launcher's settings") }
+    }
+
     private var environment: [String: String] {
         var environment = WineSupport.environment(paths: paths)
         var overrides = WineSupport.overrides(engine: engine)

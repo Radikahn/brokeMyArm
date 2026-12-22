@@ -28,6 +28,8 @@ public struct BottleSettings: Codable, Hashable, Sendable {
     public internal(set) var folders: [BottleFolder] = []
     /// Set while a game is being installed in this bottle.
     public internal(set) var installation: Installation?
+    /// Set if this bottle belongs to a game launcher.
+    public internal(set) var launcher: BottleLauncher?
 
     public init(name: String, created: Date = .now, engine: String? = nil, graphicsMethod: MethodChoice = .automatic,
                 environment: [String: String] = [:], dllOverrides: [String: DLLOverride] = [:], wineDebug: String = defaultWineDebug,
@@ -46,7 +48,7 @@ public struct BottleSettings: Codable, Hashable, Sendable {
     public static let defaultWineDebug = "fixme-all"
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case version, name, created, engine, graphicsMethod, sandbox, environment, dllOverrides, wineDebug, games, folders, installation
+        case version, name, created, engine, graphicsMethod, sandbox, environment, dllOverrides, wineDebug, games, folders, installation, launcher
     }
 
     public init(from decoder: Decoder) throws {
@@ -63,6 +65,7 @@ public struct BottleSettings: Codable, Hashable, Sendable {
         games = try c.decodeIfPresent([Game].self, forKey: .games) ?? []
         folders = try c.decodeIfPresent([BottleFolder].self, forKey: .folders) ?? []
         installation = try c.decodeIfPresent(Installation.self, forKey: .installation)
+        launcher = try c.decodeIfPresent(BottleLauncher.self, forKey: .launcher)
     }
 
     // MARK: Checking

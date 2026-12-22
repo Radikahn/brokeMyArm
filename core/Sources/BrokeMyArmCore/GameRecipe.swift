@@ -63,13 +63,18 @@ public struct GameRecipe: Decodable, Hashable, Sendable {
 
 public struct RecipeStore: Sendable {
     public let recipes: [GameRecipe]
+    public let launchers: [LauncherRecipe]
 
     /// - Parameter directory: Has one folder per game. A file that can't be read is left out.
     public init(directory: URL?) {
         let folders = directory.flatMap { try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) } ?? []
-        recipes = folders.sorted { $0.path < $1.path }.compactMap { folder in
-            (try? Data(contentsOf: folder.appending(path: "game.json"))).flatMap { try? GameRecipe(data: $0) }
+        func read<Recipe>(_ name: String, _ make: (Data) throws -> Recipe) -> [Recipe] {
+            folders.sorted { $0.path < $1.path }.compactMap { folder in
+                (try? Data(contentsOf: folder.appending(path: name))).flatMap { try? make($0) }
+            }
         }
+        recipes = read("game.json", GameRecipe.init(data:))
+        launchers = read("launcher.json", LauncherRecipe.init(data:))
     }
 
     public func recipe(for game: Game) -> GameRecipe? {

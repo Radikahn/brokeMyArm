@@ -1,0 +1,331 @@
+import Foundation
+
+/// A game that a launcher has installed or is downloading, as its own files say.
+/// It isn't saved anywhere of ours: the launcher's list is the only one.
+public struct LauncherGame: Identifiable, Hashable, Sendable {
+    /// What the launcher calls it, such as `1262560`.
+    public let id: String
+    public let name: String
+    /// A Windows path. It may not exist until something is downloaded.
+    public let folder: String
+    /// False while it's downloading for the first time.
+    public let isInstalled: Bool
+    /// Set while the launcher downloads or updates it, if the launcher says so.
+    public let download: Download?
+    /// In bytes, if the launcher says so.
+    public let size: Int64?
+
+    public struct Download: Hashable, Sendable {
+        public let done: Int64
+        public let total: Int64
+        public let isPaused: Bool
+        public var fraction: Double { total > 0 ? min(1, Double(done) / Double(total)) : 0 }
+    }
+}
+
+/// What a launcher's files say about its games.
+public struct LauncherLibrary: Hashable, Sendable {
+    /// By name.
+    public var games: [LauncherGame] = []
+    /// The folders that hold games, as Windows paths.
+    public var folders: [String] = []
+    /// Folders we can't read, such as those on a disk that isn't connected. Their
+    /// games aren't in the list, but they aren't gone.
+    public var missingFolders: [MissingFolder] = []
+
+    public struct MissingFolder: Hashable, Sendable {
+        /// A Windows path, also in `folders`.
+        public let path: String
+        /// What's wrong and what to do. Without a period at the end.
+        public let problem: String
+    }
+}
+
+/// Reads a launcher's list of games. Programs in the bottle can change every file
+/// here, so nothing is taken for granted and no link inside a drive is followed.
+struct LauncherLibraryReader {
+    let library: LauncherRecipe.Library
+    /// Where each drive is on the Mac, by its capital letter.
+    private var drives: [String: URL]
+    /// Why a drive can't be used, by its capital letter.
+    private var problems: [String: String] = [:]
+
+    /// Looks at each folder's disk, so don't call it on the main thread.
+    init(library: LauncherRecipe.Library, driveC: URL, folders: [BottleFolder] = []) {
+        self.library = library
+        drives = ["C": driveC]
+        for folder in folders {
+            let state = folder.state
+            if state.isUsable { drives[folder.letter] = folder.url } else { problems[folder.letter] = state.problem }
+        }
+    }
+
+    func read() throws -> LauncherLibrary {
+        var result = switch library.format {
+        case .steam: try steam()
+        case .ea: try ea()
+        }
+        var seen: Set<String> = []
+        result.games = result.games.filter { !library.hidden.contains($0.id) && seen.insert($0.id).inserted }
+            .sorted { ($0.name.localizedLowercase, $0.id) < ($1.name.localizedLowercase, $1.id) }
+        return result
+    }
+
+    // MARK: Steam
+
+    private func steam() throws -> LauncherLibrary {
+        var result = LauncherLibrary()
+        var folders = [library.folder]
+        if let own = try open(library.folder + #"\steamapps"#), let data = try own.read("libraryfolders.vdf", limit: Self.fileLimit),
+           let list = KeyValues(data)?["libraryfolders"] {
+            for (key, value) in list.entries where Int(key) != nil {
+                // Older versions had the path itself in place of the group.
+                let path = value["path"]?.text ?? value.text
+                if let path, !folders.contains(where: { Self.isSame($0, path) }) { folders.append(path) }
+            }
+        }
+        for path in folders.prefix(Self.folderLimit) {
+            result.folders.append(path)
+            guard let folder = try? open(path + #"\steamapps"#) else {
+                result.missingFolders.append(missing(path))
+                continue
+            }
+            for name in try folder.names().sorted() where name.wholeMatch(of: /appmanifest_\d+\.acf/) != nil {
+                guard let data = try? folder.read(name, limit: Self.fileLimit), let app = KeyValues(data)?["AppState"],
+                      let game = Self.steamGame(app, folder: path) else { continue }
+                result.games.append(game)
+            }
+        }
+        return result
+    }
+
+    private static func steamGame(_ app: KeyValues, folder: String) -> LauncherGame? {
+        guard let id = app["appid"]?.text, id.wholeMatch(of: /\d{1,20}/) != nil,
+              let directory = app["installdir"]?.text, isPlainName(directory) else { return nil }
+        func number(_ key: String) -> Int64 { max(0, app[key]?.text.flatMap { Int64($0) } ?? 0) }
+        let flags = number("StateFlags")
+        let isInstalled = flags & 4 != 0, isPaused = flags & 512 != 0
+        // "Update required" doesn't count: Steam may not have started yet.
+        let isBusy = flags & (256 | 1024 | 1 << 17 | 1 << 18 | 1 << 19 | 1 << 20 | 1 << 21) != 0
+        let done = number("BytesDownloaded"), total = number("BytesToDownload")
+        let download = isPaused || isBusy || (!isInstalled && total > 0) ? LauncherGame.Download(done: min(done, total), total: total, isPaused: isPaused) : nil
+        let size = number("SizeOnDisk")
+        return LauncherGame(id: id, name: cleanName(app["name"]?.text) ?? directory, folder: folder + #"\steamapps\common\"# + directory,
+                            isInstalled: isInstalled, download: download, size: size > 0 ? size : nil)
+    }
+
+    // MARK: EA app
+
+    private func ea() throws -> LauncherLibrary {
+        var result = LauncherLibrary()
+        var folders = [library.folder]
+        if let chosen = try chosenFolder(), !Self.isSame(chosen, library.folder) { folders.append(chosen) }
+        for path in folders {
+            guard let folder = try? open(path) else {
+                // The launcher makes its default folder with the first game.
+                if path != library.folder { result.missingFolders.append(missing(path)); result.folders.append(path) }
+                continue
+            }
+            result.folders.append(path)
+            for name in try folder.names().sorted().prefix(Self.folderLimit) where folder.info(name).map({ $0.st_mode & S_IFMT == S_IFDIR }) == true {
+                guard let installer = try? folder.open(name).open("__Installer"), let data = try? installer.read("installerdata.xml", limit: Self.fileLimit),
+                      let details = InstallerData(data), !details.ids.isEmpty else { continue }
+                // How long the EA app takes to write this file isn't known, so a game
+                // that is still downloading may already be listed.
+                result.games.append(LauncherGame(id: details.ids.joined(separator: ","), name: Self.cleanName(details.name) ?? name,
+                                                 folder: path + "\\" + name, isInstalled: true, download: nil, size: nil))
+            }
+        }
+        return result
+    }
+
+    /// The folder that someone chose for games in the launcher's settings.
+    private func chosenFolder() throws -> String? {
+        guard let setting = library.folderSetting, let users = try open(#"C:\users"#) else { return nil }
+        let parts = setting.file.split(separator: "/").map(String.init)
+        for user in try users.names().sorted() where user != "Public" {
+            guard var folder = try? users.open(user) else { continue }
+            var isMissing = false
+            for part in parts.dropLast() {
+                guard let next = try? folder.open(part) else { isMissing = true; break }
+                folder = next
+            }
+            guard !isMissing, let pattern = parts.last?.split(separator: "*", maxSplits: 1, omittingEmptySubsequences: false).map(String.init) else { continue }
+            for name in try folder.names().sorted() where pattern.count == 1 ? name == pattern[0] : name.hasPrefix(pattern[0]) && name.hasSuffix(pattern[1]) {
+                guard let data = try? folder.read(name, limit: Self.fileLimit) else { continue }
+                for line in String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline) {
+                    let sides = line.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+                    if sides.count == 2, sides[0] == setting.key, sides[1].wholeMatch(of: /[A-Za-z]:[\\\/].*/) != nil {
+                        return sides[1].replacing("/", with: "\\").replacing(/\\+$/, with: "")
+                    }
+                }
+            }
+        }
+        return nil
+    }
+
+    // MARK: Helpers
+
+    private static let fileLimit = 4 << 20, folderLimit = 1000
+
+    private func missing(_ path: String) -> LauncherLibrary.MissingFolder {
+        let drive = path.prefix(1).uppercased()
+        let problem = problems[drive] ?? (drives[drive] == nil ? "drive \(drive): isn't one of this bottle's folders" : "the folder isn't there")
+        return .init(path: path, problem: problem)
+    }
+
+    /// Opens a folder by its Windows path. Nil if it doesn't exist or its drive isn't known.
+    private func open(_ path: String) throws -> DirectoryHandle? {
+        guard let match = path.wholeMatch(of: /([A-Za-z]):[\\\/](.*)/), let root = drives[match.1.uppercased()] else { return nil }
+        let parts = match.2.split(whereSeparator: { "\\/".contains($0) }).map(String.init)
+        guard parts.allSatisfy(Self.isPlainName), var folder = try? DirectoryHandle.open(root.path) else { return nil }
+        for part in parts {
+            guard folder.info(part) != nil else { return nil }
+            folder = try folder.open(part)
+        }
+        return folder
+    }
+
+    /// Whether it's the name of one file or folder, and nothing more.
+    private static func isPlainName(_ name: String) -> Bool {
+        !name.isEmpty && name != "." && name != ".." && name.utf8.count < 256
+            && !name.unicodeScalars.contains { "\\/:".unicodeScalars.contains($0) || $0.properties.generalCategory == .control }
+    }
+
+    private static func cleanName(_ name: String?) -> String? {
+        let name = String((name ?? "").filter { !$0.unicodeScalars.contains { $0.properties.generalCategory == .control } }.prefix(100)).trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? nil : name
+    }
+
+    private static func isSame(_ a: String, _ b: String) -> Bool {
+        func plain(_ path: String) -> String { path.replacing("/", with: "\\").replacing(/\\+$/, with: "").lowercased() }
+        return plain(a) == plain(b)
+    }
+}
+
+/// Valve's text format: `"key" "value"` pairs, and groups in curly braces.
+struct KeyValues: Hashable {
+    enum Value: Hashable {
+        case text(String)
+        case group([Entry])
+    }
+    struct Entry: Hashable {
+        let key: String
+        let value: KeyValues
+    }
+    let value: Value
+
+    var text: String? { if case .text(let text) = value { text } else { nil } }
+    var entries: [(key: String, value: KeyValues)] { if case .group(let entries) = value { entries.map { ($0.key, $0.value) } } else { [] } }
+    /// Keys ignore case, as in Steam.
+    subscript(key: String) -> KeyValues? { entries.first { $0.key.caseInsensitiveCompare(key) == .orderedSame }?.value }
+
+    private init(_ value: Value) { self.value = value }
+
+    /// Nil for anything that isn't complete, such as a file that is being written.
+    init?(_ data: Data) {
+        let bytes = [UInt8](data)
+        var position = bytes.starts(with: [0xEF, 0xBB, 0xBF]) ? 3 : 0
+        // The groups that are open, each with the key it will get.
+        var stack: [(key: String, entries: [Entry])] = [("", [])]
+        var key: String?
+        while position < bytes.count {
+            let byte = bytes[position]
+            switch byte {
+            case 9, 10, 13, 32:
+                position += 1
+            case UInt8(ascii: "/") where position + 1 < bytes.count && bytes[position + 1] == UInt8(ascii: "/"):
+                while position < bytes.count, bytes[position] != 10 { position += 1 }
+            case UInt8(ascii: "{"):
+                guard let name = key, stack.count < 32 else { return nil }
+                stack.append((name, []))
+                key = nil
+                position += 1
+            case UInt8(ascii: "}"):
+                guard key == nil, stack.count > 1, let group = stack.popLast() else { return nil }
+                stack[stack.count - 1].entries.append(Entry(key: group.key, value: KeyValues(.group(group.entries))))
+                position += 1
+            default:
+                var text: [UInt8] = []
+                if byte == UInt8(ascii: "\"") {
+                    position += 1
+                    while true {
+                        guard position < bytes.count else { return nil }
+                        if bytes[position] == UInt8(ascii: "\"") { break }
+                        if bytes[position] == UInt8(ascii: "\\"), position + 1 < bytes.count {
+                            position += 1
+                            switch bytes[position] {
+                            case UInt8(ascii: "n"): text.append(10)
+                            case UInt8(ascii: "t"): text.append(9)
+                            default: text.append(bytes[position])
+                            }
+                        } else {
+                            text.append(bytes[position])
+                        }
+                        position += 1
+                    }
+                    position += 1
+                } else {
+                    while position < bytes.count, !" \t\r\n\"{}".utf8.contains(bytes[position]) {
+                        text.append(bytes[position])
+                        position += 1
+                    }
+                }
+                let word = String(decoding: text, as: UTF8.self)
+                if let name = key {
+                    stack[stack.count - 1].entries.append(Entry(key: name, value: KeyValues(.text(word))))
+                    key = nil
+                } else {
+                    key = word
+                }
+            }
+        }
+        guard stack.count == 1, key == nil else { return nil }
+        value = .group(stack[0].entries)
+    }
+}
+
+/// The part of `__Installer/installerdata.xml` that says which game a folder holds.
+private final class InstallerData: NSObject, XMLParserDelegate {
+    private(set) var ids: [String] = []
+    private var titles: [(language: String, text: String)] = []
+    private var element = "", language = "", text = ""
+
+    /// English if there is one, because that's what the file usually has.
+    var name: String? { (titles.first { $0.language.hasPrefix("en") } ?? titles.first)?.text }
+
+    init?(_ data: Data) {
+        super.init()
+        let parser = XMLParser(data: data)
+        // Never fetch anything that the file mentions.
+        parser.shouldResolveExternalEntities = false
+        parser.delegate = self
+        guard parser.parse() else { return nil }
+    }
+
+    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String]) {
+        element = name
+        text = ""
+        // `<gameTitle locale>` in new files, `<localeInfo locale><title>` in old ones.
+        if let locale = attributes["locale"] { language = locale }
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) { if text.count < 1000 { text += string } }
+
+    func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+        guard name == element else { return }
+        element = ""
+        let found = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !found.isEmpty else { return }
+        switch name {
+        case "contentID": if ids.count < 5, found.wholeMatch(of: /[A-Za-z0-9._:-]{1,50}/) != nil { ids.append(found) }
+        case "gameTitle", "title": if titles.count < 100 { titles.append((language, found)) }
+        default: break
+        }
+    }
+
+    func parser(_ parser: XMLParser, foundInternalEntityDeclarationWithName name: String, value: String?) {
+        // A small file can grow without end this way, and real ones have none.
+        parser.abortParsing()
+    }
+}

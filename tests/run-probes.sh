@@ -29,7 +29,7 @@ stop_wine() { # ends everything in the probes' prefix and waits until it's gone
   pkill -KILL -f "$(basename "$work")[^/]bin" || true
 }
 trap 'stop_wine; rm -rf "$work"' EXIT
-mkdir "$work/bin"
+mkdir "$work/bin" "$work/run"
 
 src=$root/tests/probes
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/d3d11-32.exe" "$src/probe_d3d11.c" -ld3d11 -ldxgi -ld3dcompiler -luuid
@@ -39,6 +39,8 @@ src=$root/tests/probes
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/d3d8-32.exe" "$src/probe_d3d8.c" -ld3d8 -lgdi32 -luser32
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/wow64-switch-32.exe" "$src/probe_wow64_switch.c" -lntdll
 "$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/priority-64.exe" "$src/probe_priority.c" -lwinmm
+"$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/quit-32.exe" "$src/probe_quit.c" -ld3d11 -ld3dcompiler -luuid
+"$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/quit-64.exe" "$src/probe_quit.c" -ld3d11 -ld3dcompiler -luuid
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/sandbox-32.exe" "$src/probe_sandbox.c" -lws2_32
 
 # Without winedbg, a probe that crashes just ends, instead of opening a dialog.
@@ -65,14 +67,15 @@ run_probe() { # name [seconds]
   # macOS has no timeout command, so let perl's alarm stop a hung probe. The
   # alarm only stops Wine's loader. The program itself keeps running, and would
   # keep a pipe open, so its output goes to files and the server is told to end it.
+  # They're in the run directory, because the sandbox lets it write only there.
   perl -e 'alarm shift; exec @ARGV' "${2:-180}" "$root/tools/sandbox/sandboxed-wine" --engine "$engine" \
-    --run-dir "$work/run" --read "$work/bin" -- "Z:$work/bin/$1.exe" > "$work/out" 2> "$work/err" || status=$?
+    --run-dir "$work/run" --read "$work/bin" -- "Z:$work/bin/$1.exe" > "$work/run/out" 2> "$work/run/err" || status=$?
   if [ "$status" -eq 142 ]; then
     stop_wine
-    echo "timed out after ${2:-180} seconds" >> "$work/out"
+    echo "timed out after ${2:-180} seconds" >> "$work/run/out"
   fi
-  cat "$work/out"
-  cat "$work/err" >&2
+  cat "$work/run/out"
+  cat "$work/run/err" >&2
   return "$status"
 }
 
@@ -107,6 +110,17 @@ if [ "$status" -ne 0 ] && [ "$(basename "$engine")" = prebuilt-wine-11.23-dxmt-0
 else
   report priority-64 "$status" "$out"
 fi
+
+# DXMT 0.81 freed shaders that were still being compiled when a program quit.
+for probe in quit-32 quit-64; do
+  status=0
+  out=$(run_probe "$probe" 2>"$work/$probe.err") || status=$?
+  if [ "$status" -ne 0 ] && [[ $(basename "$engine") == prebuilt-* ]]; then
+    echo "KNOWN $probe: a program that quits while its shaders are compiled can hang or crash with this DXMT"
+  else
+    report "$probe" "$status" "$out"
+  fi
+done
 
 # DXMT says why it can't open a window on stderr, so keep that and let it speak.
 for probe in d3d11-window-32 d3d11-window-64; do

@@ -205,6 +205,8 @@ struct LaunchTests {
         let logs = runner.logs(bottle.id)
         #expect(logs.count == 20)
         #expect(logs.allSatisfy { $0.url.lastPathComponent.hasSuffix(" .._a_b.exe.log") })
+        #expect(logs.allSatisfy { $0.belongs(to: "../a b.exe") && !$0.belongs(to: "b.exe") })
+        #expect(LogFile(url: bottle.paths.logs.appending(path: "0000 setup.log"), created: .now).programName == nil)
     }
 }
 

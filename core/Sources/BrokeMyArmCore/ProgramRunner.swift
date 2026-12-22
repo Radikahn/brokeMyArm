@@ -57,14 +57,12 @@ public struct ProgramRunner: Sendable {
         }
         try sessions.save(session, bottle.paths)
         let launched = try WineSupport.launch(process, engine: plan.engine, runtime: runtime)
-        if let identity = ProcessIdentity(pid: launched.processIdentifier) {
-            session.processes.append(StartedProgram(path: plan.program.url.path, process: identity))
-            do {
-                try sessions.save(session, bottle.paths)
-            } catch {
-                launched.send(signal: SIGKILL)
-                throw error
-            }
+        session.processes.append(StartedProgram(path: plan.program.url.path, process: ProcessIdentity(pid: launched.processIdentifier)))
+        do {
+            try sessions.save(session, bottle.paths)
+        } catch {
+            launched.send(signal: SIGKILL)
+            throw error
         }
         return await RunningProgram(bottle: id, plan: plan, log: log, headerLength: header.utf8.count, process: launched)
     }
@@ -146,7 +144,7 @@ public struct ProgramRunner: Sendable {
             ?? store.engines.engine(settings?.engine)
         // The programs we started go first. One that hasn't reached its server yet
         // would survive it, and one that loses its server claims to have succeeded.
-        for process in (session?.processes ?? []).map(\.process) where process.isAlive { kill(process.pid, SIGKILL) }
+        for process in (session?.processes ?? []).compactMap(\.process) where process.isAlive { kill(process.pid, SIGKILL) }
         await WineSupport.killServer(engine: engine, paths: paths, runtime: runtime)
         guard try await sessions.waitUntilStopped(paths, timeout: .seconds(10)) else {
             throw CoreError.bottleWouldNotStop(name: settings?.name ?? id.description)

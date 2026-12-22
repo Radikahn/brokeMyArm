@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key><string>org.brokemyarm.BrokeMyArm</string>
+	<key>CFBundleName</key><string>BrokeMyArm</string>
+	<key>CFBundleDisplayName</key><string>BrokeMyArm</string>
+	<key>CFBundleExecutable</key><string>BrokeMyArm</string>
+	<key>CFBundleIconFile</key><string>AppIcon</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
+	<key>CFBundleShortVersionString</key><string>0.1</string>
+	<key>CFBundleVersion</key><string>1</string>
+	<key>LSMinimumSystemVersion</key><string>15.0</string>
+	<key>LSApplicationCategoryType</key><string>public.app-category.games</string>
+	<key>NSPrincipalClass</key><string>NSApplication</string>
+	<key>NSHighResolutionCapable</key><true/>
+	<!-- Dropping a game on the icon in the Dock. -->
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key><string>Windows program</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>LSItemContentTypes</key><array><string>com.microsoft.windows-executable</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>Folder of a game</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>None</string>
+			<key>LSItemContentTypes</key><array><string>public.folder</string></array>
+		</dict>
+	</array>
+	<!-- macOS shows these when it asks. Games count as part of the app that starts them. -->
+	<key>NSRemovableVolumesUsageDescription</key><string>The game you chose is on another disk. BrokeMyArm reads it to copy the game into its library.</string>
+	<key>NSNetworkVolumesUsageDescription</key><string>The game you chose is on a network disk. BrokeMyArm reads it to copy the game into its library.</string>
+	<key>NSDownloadsFolderUsageDescription</key><string>The game you chose is in Downloads. BrokeMyArm reads it to copy the game into its library.</string>
+	<key>NSDocumentsFolderUsageDescription</key><string>The game you chose is in Documents. BrokeMyArm reads it to copy the game into its library.</string>
+	<key>NSDesktopFolderUsageDescription</key><string>The game you chose is on the desktop. BrokeMyArm reads it to copy the game into its library.</string>
+	<key>NSMicrophoneUsageDescription</key><string>A game wants to use the microphone, for example for voice chat. Most games work without it.</string>
+</dict>
+</plist>

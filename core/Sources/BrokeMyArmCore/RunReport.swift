@@ -7,8 +7,6 @@ public struct RunReport: Hashable, Sendable {
         case playAgain
         case useMethod(GraphicsMethod.ID)
         case useEngine(String)
-        case useDesktop
-        /// Turn off a DLL override or method the program can't work with, or read more.
         case readLog
     }
 
@@ -41,22 +39,61 @@ public struct RunReport: Hashable, Sendable {
         self.suggestions = suggestions
     }
 
-    /// - Parameters:
-    ///   - status: Nil when we didn't start the program ourselves, so only the log can tell.
-    ///   - alternatives: From `alternatives(to:engine:program:engines:)`.
-    public init(name: String, status: ExitStatus?, duration: TimeInterval, log: String, wasStopped: Bool, alternatives: [Suggestion] = []) {
+    /// What the program ran with, to work out what else to try.
+    public struct Context: Sendable {
+        public var program: WindowsProgram?
+        public var engine: Engine?
+        /// The method it used, or nil if it never got that far.
+        public var method: GraphicsMethod.ID?
+        /// Every installed engine, in the order of `EngineStore.all()`.
+        public var engines: [Engine]
+
+        public init(program: WindowsProgram? = nil, engine: Engine? = nil, method: GraphicsMethod.ID? = nil, engines: [Engine] = []) {
+            self.program = program
+            self.engine = engine
+            self.method = method
+            self.engines = engines
+        }
+
+        private var betterEngine: Engine? {
+            guard let program else { return nil }
+            let others = engines.filter { $0.id != engine?.id && MethodAdvice(program: program, engine: $0).recommended != nil }
+            return EngineStore.recommended(for: program, among: others)
+        }
+
+        /// Other methods that suit the program on its engine, then the best other engine.
+        var alternatives: [Suggestion] {
+            guard let program else { return [] }
+            let methods = engine.map { MethodAdvice(program: program, engine: $0).assessments.filter { $0.isSuitable && $0.id != method } } ?? []
+            return methods.map { .useMethod($0.id) } + (betterEngine.map { [.useEngine($0.id)] } ?? [])
+        }
+
+        /// Whether the engine has the fault that crashes 32-bit programs at random.
+        var hasModeSwitchFault: Bool {
+            guard let program else { return false }
+            return engine?.caution(for: program.bitness) != nil
+        }
+
+        /// An engine without that fault.
+        var soundEngine: Engine? { betterEngine.flatMap { $0.caution(for: program?.bitness ?? .bits32) == nil ? $0 : nil } }
+    }
+
+    /// - Parameter status: Nil when we didn't start the program ourselves, so only the log can tell.
+    public init(name: String, status: ExitStatus?, duration: TimeInterval, log: String, wasStopped: Bool, context: Context = Context()) {
         if wasStopped || status == .killed(signal: SIGKILL) || status == .killed(signal: SIGTERM) {
             self.init(outcome: .stopped, title: "\(name) was stopped", message: "")
             return
         }
-        let findings = LogFindings(log)
+        let findings = LogFindings(log), alternatives = context.alternatives
         if let (dll, line) = findings.missing {
             self.init(outcome: .missingFile(dll), title: "\(name) needs a file that isn't there",
                       message: "Windows couldn't find \(dll). \(Self.origin(of: dll))", evidence: line, suggestions: [.readLog])
-        } else if let line = findings.modeSwitch, status != .exited(0) || findings.crash != nil {
+        } else if let line = findings.modeSwitch, context.hasModeSwitchFault, status != .exited(0) || findings.crash != nil {
+            let sound = context.soundEngine
             self.init(outcome: .crashed, title: "\(name) crashed",
-                      message: "This is a known fault in the engine, not in the game. It strikes 32-bit programs at random, so playing again may be enough.",
-                      evidence: line, suggestions: [.playAgain] + alternatives.filter { if case .useEngine = $0 { true } else { false } } + [.readLog])
+                      message: "This is a known fault in the engine, not in the game. It strikes 32-bit programs at random. "
+                          + (sound.map { "\($0.displayName == context.engine?.displayName ? $0.id : $0.displayName) doesn't have it, so change to that engine. Your saved games stay." } ?? "Playing again may be enough."),
+                      evidence: line, suggestions: (sound.map { [.useEngine($0.id)] } ?? []) + [.playAgain, .readLog])
         } else if let line = findings.noView {
             self.init(outcome: .noPicture, title: "\(name) couldn't show a picture",
                       message: "The graphics method didn't get a window to draw in. Another engine may be able to.",
@@ -80,20 +117,13 @@ public struct RunReport: Hashable, Sendable {
     }
 
     /// For a program that couldn't be started.
-    public init(name: String, error: any Error, alternatives: [Suggestion] = []) {
-        self.init(outcome: .notStarted, title: "\(name) couldn't be started", message: (error as? CoreError)?.description ?? error.localizedDescription, suggestions: alternatives)
-    }
-
-    /// Other methods that suit the program on its engine, then the best other engine.
-    public static func alternatives(to method: GraphicsMethod.ID?, engine: Engine?, program: WindowsProgram, engines: [Engine]) -> [Suggestion] {
-        var result: [Suggestion] = []
-        if let engine {
-            result += MethodAdvice(program: program, engine: engine).assessments
-                .filter { $0.isSuitable && $0.id != method }.map { .useMethod($0.id) }
+    public init(name: String, error: any Error, context: Context = Context()) {
+        // Another method or engine only helps when that's what was wrong.
+        let suggestions: [Suggestion] = switch error as? CoreError {
+        case .engineNotFound, .engineCannotRun, .engineFailed, .methodUnavailable, .noSuitableMethod: context.alternatives
+        default: []
         }
-        let others = engines.filter { $0.id != engine?.id && MethodAdvice(program: program, engine: $0).recommended != nil }
-        if let best = EngineStore.recommended(for: program, among: others) { result.append(.useEngine(best.id)) }
-        return result
+        self.init(outcome: .notStarted, title: "\(name) couldn't be started", message: (error as? CoreError)?.description ?? error.localizedDescription, suggestions: suggestions)
     }
 
     /// Where a missing DLL usually comes from.
@@ -126,7 +156,8 @@ private struct LogFindings {
             let line = String(part)
             if line.contains("wine: Unhandled") { crash = line }
             // How it looks when Wine's 64-bit code runs in 32-bit mode. See docs/feasibility.md.
-            if line.contains("Exception frame is not in stack limits") || line.contains(/read access to (00002EC5|00002DC1)\b/) { modeSwitch = line }
+            if line.contains("Exception frame is not in stack limits") || line.contains("nested exception on signal stack")
+                || line.contains(/read access to 0000[0-9A-F]{4} at address [0-9A-F]*(1135|1239|1245)\b/) { modeSwitch = line }
             if line.contains("Failed to create metal view") { noView = line }
             if let match = line.firstMatch(of: /Library (\S+) \(which is needed by .*\) not found/) { notFound = (String(match.1), line) }
             // A missing library only stops the program when this follows.

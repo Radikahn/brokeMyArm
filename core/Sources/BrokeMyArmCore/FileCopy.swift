@@ -43,10 +43,15 @@ public struct CopyEstimate: Hashable, Sendable {
 enum FileCopy {
     /// Copies a file or folder, as a clone if the disk can do that. Links are copied
     /// as links. The task's cancellation stops it, leaving a part behind.
-    static func copy(_ source: String, to destination: String, total: Int64, progress: (CopyProgress) -> Void) throws {
-        if clonefile(source, destination, UInt32(CLONE_NOFOLLOW | CLONE_NOOWNERCOPY)) == 0 { return }
-        guard errno == ENOTSUP || errno == EXDEV else {
-            throw CoreError.fileProblem(action: "copy", path: source, reason: posixReason())
+    static func copy(_ source: String, to destination: String, total: Int64, clones: Bool = true, progress: (CopyProgress) -> Void) throws {
+        // `copyfile` would put the copy inside a folder that's already there.
+        var info = stat()
+        guard lstat(destination, &info) != 0 else { throw CoreError.fileProblem(action: "copy", path: source, reason: posixReason(EEXIST)) }
+        if clones {
+            if clonefile(source, destination, UInt32(CLONE_NOFOLLOW | CLONE_NOOWNERCOPY)) == 0 { return }
+            guard errno == ENOTSUP || errno == EXDEV else {
+                throw CoreError.fileProblem(action: "copy", path: source, reason: posixReason())
+            }
         }
         try withoutActuallyEscaping(progress) { progress in
             let tracker = Tracker(total: total, report: progress)

@@ -212,10 +212,11 @@ public final class FakeWine: ProcessLauncher, WineServerLocator {
             if spec.arguments == ["-k"] { state.withLock { _ = $0.servers.remove(prefix) } }
             return FakeProcess(status: .exited(0))
         }
-        if spec.arguments.first == "wineboot" {
+        if spec.arguments.contains("wineboot") {
             let (status, hangs) = state.withLock { ($0.setupStatus, $0.setupHangs) }
             if hangs { return FakeProcess() }
-            if status == .exited(0) { try makePrefix(prefix, home: spec.environment["HOME"]!) }
+            // An update finds the prefix in place.
+            if status == .exited(0) && !FileManager.default.fileExists(atPath: prefix + "/system.reg") { try makePrefix(prefix, home: spec.environment["HOME"]!) }
             return FakeProcess(status: status)
         }
         let process = FakeProcess()
@@ -239,7 +240,7 @@ public final class FakeWine: ProcessLauncher, WineServerLocator {
     }
 }
 
-/// A workspace in a temporary directory, with one fake engine.
+/// A workspace in a temporary directory, with fake engines.
 public struct TestWorkspace {
     public let directory = TemporaryDirectory()
     public let wine = FakeWine()
@@ -248,8 +249,8 @@ public struct TestWorkspace {
     public var bottles: BottleStore { workspace.bottles }
     public var runner: ProgramRunner { workspace.runner }
 
-    public init() throws {
-        try Self.addEngine("engine-1", in: directory)
+    public init(engines: [String] = ["engine-1"]) throws {
+        for engine in engines { try Self.addEngine(engine, in: directory) }
         try directory.file("sandboxed-wine", executable: true)
         workspace = Workspace(
             enginesDirectory: directory.path("engines"), bottlesDirectory: directory.path("bottles"),

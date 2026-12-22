@@ -17,14 +17,17 @@ public struct BottleSession: Hashable, Sendable, Codable {
     /// - Parameter path: The program's real path on the Mac.
     public func isRunning(_ path: String) -> Bool {
         let mine = processes.filter { $0.path == path }
-        if mine.contains(where: \.process.isAlive) { return true }
-        return !mine.isEmpty && !processes.contains(where: \.process.isAlive)
+        if mine.contains(where: \.isAlive) { return true }
+        return !mine.isEmpty && !processes.contains(where: \.isAlive)
     }
 }
 
 struct StartedProgram: Hashable, Sendable, Codable {
     let path: String
-    let process: ProcessIdentity
+    /// Nil when it ended before we could look at it.
+    let process: ProcessIdentity?
+
+    var isAlive: Bool { process?.isAlive == true }
 }
 
 public enum BottleActivity: Hashable, Sendable {
@@ -42,7 +45,7 @@ struct SessionTracker: Sendable {
     func activity(_ paths: BottlePaths) -> BottleActivity {
         let session = (try? Data(contentsOf: paths.session)).flatMap { try? JSONDecoder().decode(BottleSession.self, from: $0) }
         // A program needs a moment to start its server, so look at both.
-        if servers.isServerRunning(prefix: paths.prefix) || session?.processes.contains(where: \.process.isAlive) == true {
+        if servers.isServerRunning(prefix: paths.prefix) || session?.processes.contains(where: \.isAlive) == true {
             return .running(session)
         }
         return .stopped

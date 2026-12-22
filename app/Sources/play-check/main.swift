@@ -1,8 +1,9 @@
 // Adds a game and plays it through the app's own models, without anyone clicking.
 // app/play-check.sh runs this from inside a copy of the app.
 //
-//   play-check start FOLDER SECONDS    adds and plays it, then exits while it runs
-//   play-check finish                  does what the app does at its next start, then stops and removes it
+//   play-check start FOLDER SECONDS [ENGINE]   adds and plays it, then exits while it runs
+//   play-check finish [ENGINE]                 does what the app does at its next start, then stops and removes it.
+//                                              With an engine, changes to that and plays once more before that.
 //
 // Needs BMA_BOTTLES, so that it never touches someone's own games.
 import AppKit
@@ -23,7 +24,7 @@ func check(_ what: String, _ condition: Bool, _ model: AppModel) {
 }
 
 @MainActor
-func start(_ folder: URL, seconds: Int) async throws {
+func start(_ folder: URL, seconds: Int, engine: String?) async throws {
     let model = AppModel(workspace: .standard())
     check("the sandbox tool is the one in the app", model.workspace.runner.sandboxTool?.path == Bundle.main.url(forResource: "sandboxed-wine", withExtension: nil)?.path, model)
     await model.reloadEngines()
@@ -33,10 +34,14 @@ func start(_ folder: URL, seconds: Int) async throws {
     await sheet.finishScanning()
     // The name is the window's title, and the owner of this Mac plays the same games.
     sheet.name = "TEST do not play"
-    guard let new = sheet.result, let program = sheet.program else { fail("the game can't be added: \(sheet.obstacle ?? "\(sheet.phase)")") }
+    guard var new = sheet.result, let program = sheet.program else { fail("the game can't be added: \(sheet.obstacle ?? "\(sheet.phase)")") }
     print("      \(sheet.found?.suggestedName ?? ""), \(program.relativePath), \(program.program.bitness), icon: \(sheet.icon != nil)")
     print("      engine: \(sheet.engine?.id ?? "none"), method: \(sheet.advice?.recommended?.name ?? "none"), clone: \(sheet.estimate?.isClone == true)")
 
+    if let engine {
+        new.engine = engine
+        print("      using \(engine) instead")
+    }
     let began = Date.now
     model.add(new, icon: sheet.icon)
     while let addition = model.additions.first {
@@ -66,7 +71,7 @@ private func checkRunning(_ model: AppModel, _ ref: GameRef) {
 }
 
 @MainActor
-func finish() async throws {
+func finish(changingTo engine: String?) async throws {
     let model = AppModel(workspace: .standard())
     await model.reloadEngines()
     await model.refresh()
@@ -83,8 +88,28 @@ func finish() async throws {
     check("the log can be read, \(logs.text.utf8.count) bytes", !logs.text.isEmpty, model)
     print(logs.text.split(separator: "\n").suffix(12).map { "      | \($0.prefix(200))" }.joined(separator: "\n"))
     logs.stop()
+    if let engine { try await change(model, entry, to: engine) }
     await model.remove(entry.id)
     check("it's removed with its bottle", model.games.isEmpty && !FileManager.default.fileExists(atPath: entry.bottle.paths.directory.path), model)
+}
+
+@MainActor
+func change(_ model: AppModel, _ entry: GameEntry, to engine: String) async throws {
+    let save = entry.bottle.paths.driveC.appending(path: "users/play-check.sav")
+    try Data("progress".utf8).write(to: save)
+    let began = Date.now
+    let hasChanged = await model.changeEngine(entry.bottle.id, to: engine)
+    check("the engine changes to \(engine) in \(Int(Date.now.timeIntervalSince(began))) seconds", hasChanged && model.entry(entry.id)?.bottle.settings.engine == engine, model)
+    check("saved files are still there", try Data(contentsOf: save) == Data("progress".utf8), model)
+    await model.play(entry.id)
+    for _ in 0..<20 {
+        try await Task.sleep(for: .seconds(1))
+        await model.refresh()
+        checkRunning(model, entry.id)
+    }
+    print("PASS  it still runs after 20 seconds on the new engine")
+    await model.stop(entry.bottle.id)
+    check("it stops again", model.entry(entry.id).map(model.state) == .stopped, model)
 }
 
 setlinebuf(stdout)
@@ -93,9 +118,9 @@ let arguments = CommandLine.arguments
 Task { @MainActor in
     do {
         switch (arguments.dropFirst().first, arguments.count) {
-        case ("start", 4): try await start(URL(filePath: arguments[2]), seconds: Int(arguments[3]) ?? 10)
-        case ("finish", 2): try await finish()
-        default: fail("usage: play-check start FOLDER SECONDS | finish")
+        case ("start", 4), ("start", 5): try await start(URL(filePath: arguments[2]), seconds: Int(arguments[3]) ?? 10, engine: arguments.dropFirst(4).first)
+        case ("finish", 2), ("finish", 3): try await finish(changingTo: arguments.dropFirst(2).first)
+        default: fail("usage: play-check start FOLDER SECONDS [ENGINE] | finish [ENGINE]")
         }
         exit(0)
     } catch { fail("\(error)") }

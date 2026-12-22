@@ -22,7 +22,7 @@ let playingChecks = [
         try app.key("r")
         try app.see("Running")
         try app.checkLabels("the page of a running game")
-        try app.isDisabled("Run in the sandbox")
+        try app.isDisabled("Access")
         try app.menuIsDisabled("Game", "Play")
         try app.key(".")
         try app.see("This force quits everything")

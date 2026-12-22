@@ -54,16 +54,19 @@ let settingsChecks = [
         try app.see("Wine's own files in this bottle are replaced")
         try app.press("Change Engine")
         try app.expect("the engine to change") { bottle()?.engine == other.id }
-        try app.press("Run in the sandbox")
-        try app.see("Everything in this game's bottle will be able to")
+        try app.choose("Sandbox with internet", from: "Access")
+        try app.see("send away what is in the bottle")
         try app.press("Cancel")
-        try app.value(of: "Run in the sandbox", is: "1")
-        try app.press("Run in the sandbox")
+        try app.value(of: "Access", is: "Sandbox")
+        try app.choose("Sandbox with internet", from: "Access")
+        try app.press("Allow the Internet")
+        try app.expect("the internet") { bottle()?.sandboxLevel == .withInternet }
+        try app.choose("No sandbox", from: "Access")
         try app.press("Turn Off the Sandbox")
-        try app.value(of: "Run in the sandbox", is: "0")
+        try app.value(of: "Access", is: "No sandbox")
         try app.expect("no sandbox") { bottle()?.sandbox == false }
-        try app.press("Run in the sandbox")
-        try app.expect("the sandbox again") { bottle()?.sandbox == true }
+        try app.choose("Sandbox", from: "Access")
+        try app.expect("the sandbox again") { bottle()?.sandboxLevel == .on }
     },
     Check(name: "advanced", prepare: { samples in samples.model.selection = .game(try await samples.addAll()[1]) }) { app in
         let bottle = bottle(app)

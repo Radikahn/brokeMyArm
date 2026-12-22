@@ -6,7 +6,7 @@ struct InstallationPage: View {
     let bottle: Bottle
     let model: AppModel
     @State private var asksToDelete = false
-    @State private var asksToLeaveSandbox = false
+    @State private var asksForAccess = false
     @State private var chosen: InstalledProgram.ID?
     @State private var name: String
     @Environment(\.openWindow) private var openWindow
@@ -48,10 +48,11 @@ struct InstallationPage: View {
         } message: {
             Text("This stops the installer and deletes the bottle with everything it installed. The installer itself isn't touched.")
         }
-        .confirmationDialog("Run the installer without the sandbox?", isPresented: $asksToLeaveSandbox) {
-            Button("Turn Off the Sandbox", role: .destructive) { Task { await model.repeatInstaller(bottle.id, withoutSandbox: true) } }
+        .confirmationDialog("What may the installer reach?", isPresented: $asksForAccess) {
+            if bottle.settings.sandboxLevel == .on { Button("Allow the Internet") { Task { await model.repeatInstaller(bottle.id, sandbox: .withInternet) } } }
+            Button("Turn Off the Sandbox", role: .destructive) { Task { await model.repeatInstaller(bottle.id, sandbox: .off) } }
         } message: {
-            Text("The installer, and everything in its bottle, will be able to use the internet, and read, change and delete every file you can, not only the game's. Only do this if you trust it.")
+            Text((bottle.settings.sandboxLevel == .on ? "With the internet: \(SandboxLevel.withInternet.reach)\n\n" : "") + "Without the sandbox: \(SandboxLevel.off.reach)\n\nIt lasts, for everything in this bottle. Only do this if you trust it.")
         }
     }
 
@@ -68,9 +69,9 @@ struct InstallationPage: View {
     private var nothing: some View {
         let report = model.installerReports[bottle.id]
         return NoteBox(symbol: "exclamationmark.triangle.fill", tint: .orange, title: report?.title ?? "No game was installed",
-                       message: report?.message ?? "The installer ended without leaving a program behind. It may have been cancelled." + (bottle.settings.sandbox ? " Or it needs the internet, which it can't use in the sandbox." : "")) {
+                       message: report?.message ?? "The installer ended without leaving a program behind. It may have been cancelled." + (bottle.settings.sandboxLevel == .on ? " Or it needs the internet, which it can't use in the sandbox." : "")) {
             Button("Run Again") { Task { await model.repeatInstaller(bottle.id) } }
-            if bottle.settings.sandbox { Button("Run Without Sandbox…") { asksToLeaveSandbox = true } }
+            if bottle.settings.sandbox { Button("Run With More Access…") { asksForAccess = true } }
             Button("Show Log") { model.openLogs(LogTarget(bottle), openWindow) }
             Button("Delete…") { asksToDelete = true }
         }

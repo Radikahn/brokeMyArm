@@ -11,7 +11,7 @@ struct LauncherToolTests {
     private func install(_ test: TestServer) async throws -> Bottle.ID {
         let setup = try test.test.directory.file("downloads/MoonbaseSetup.exe", PEBuilder().build())
         let recipe = try #require(test.test.runner.recipes.launcher("moonbase"))
-        let id = try await test.test.runner.install(NewInstallation(name: "Moonbase", installer: setup, isSandboxed: false, launcher: recipe)).bottle
+        let id = try await test.test.runner.install(NewInstallation(name: "Moonbase", installer: setup, sandbox: .off, launcher: recipe)).bottle
         try TestLauncher.fill(test.store.paths(id))
         _ = try await test.test.runner.stop(id)
         return id

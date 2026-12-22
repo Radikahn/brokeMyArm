@@ -61,7 +61,7 @@ struct InstallationTests {
 
     @Test func withoutTheSandbox() async throws {
         let setup = try installer("home/Downloads/steam_setup.exe")
-        let running = try await runner.install(NewInstallation(name: "Launcher", installer: setup, isSandboxed: false))
+        let running = try await runner.install(NewInstallation(name: "Launcher", installer: setup, sandbox: .off))
         let bottle = try store.bottle(running.bottle), process = running.plan.process
         #expect(!running.plan.isSandboxed && !bottle.settings.sandbox)
         // It can read Downloads anyway, so it isn't copied.

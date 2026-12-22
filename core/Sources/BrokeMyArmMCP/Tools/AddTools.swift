@@ -16,16 +16,17 @@ extension Tool {
             .text("program", "Which program to play, relative to the folder. Defaults to the most likely one."),
             .text("bottle", "An existing bottle to add it to. Defaults to a new one."),
             .text("engine", "For a new bottle: an engine id from list_library. Defaults to the best one."),
-            .flag("sandbox", "For a new bottle, true by default. false lets it reach the internet and the person's files, for launchers and online games."),
+            .flag("sandbox", "For a new bottle, true by default. false lets it reach the internet and all of the person's files. Try internet first."),
+            .internet,
             .text("copy_to", "A folder on the Mac to copy the game to, instead of into the bottle. It becomes a drive of the bottle. Full path."),
             .flag("in_place", "true to play the game from the folder it's in, without a copy."),
         ]
     ) { call in
         let path = try call.macPath("path"), name = call.text("name"), program = call.text("program"), engine = call.text("engine")
         let bottle = try call.text("bottle").map { try call.workspace.bottles.bottle(named: $0) }
-        if bottle != nil && (engine != nil || call.flag("sandbox") != nil) { throw ToolError("An existing bottle keeps its engine and sandbox. Leave out engine and sandbox.") }
+        if bottle != nil && (engine != nil || call.flag("sandbox") != nil || call.flag("internet") != nil) { throw ToolError("An existing bottle keeps its engine and sandbox. Leave out engine, sandbox and internet.") }
         if let bottle, bottle.settings.launcher != nil { throw ToolError("\"\(PlainText.clean(bottle.name, limit: 100))\" belongs to a game launcher. Leave out bottle, so that the game gets one of its own.") }
-        let isSandboxed = call.flag("sandbox") ?? true
+        let level = try call.sandboxLevel() ?? .on
         if let name { try Game.validateName(name) }
         let scan = try await GameScan.scan(path)
         let wanted = program?.replacing("\\", with: "/")
@@ -39,7 +40,7 @@ extension Tool {
         var new = NewGame(scan, program: chosen)
         if let name { new.name = name }
         new.bottle = bottle?.id
-        new.isSandboxed = isSandboxed
+        new.sandbox = level
         new.engine = engine ?? call.workspace.engines.recommended(for: chosen.program)?.id
         // The folder that programs get, if the game doesn't go into the bottle.
         var shared: (folder: URL, drive: BottleFolder?, notes: [FolderNote])?
@@ -57,8 +58,8 @@ extension Tool {
             var message = inPlace ? "BrokeMyArm will add \(name) in \(source) to your library and play it where it is."
                 : "BrokeMyArm will copy \(source)\(shared.map { " to \(PlainText.visible($0.folder.path))" } ?? "") and add \(name) to your library, so that it can be played."
             if let shared { message += Tool.access(shared.folder, shared.drive, shared.notes) }
-            if bottle == nil && !isSandboxed { message += " It gets no sandbox, so it can read, change and delete your files, and use the internet." }
-            if let bottle, !bottle.settings.sandbox { message += " The bottle \"\(bottle.name)\" has no sandbox, so it can read, change and delete your files." }
+            let reaches = bottle?.settings.sandboxLevel ?? level
+            if reaches != .on { message += " " + reaches.warning + call.caution(reaches, engine: bottle?.settings.engine ?? new.engine) }
             let title = "Add \"\(new.name)\" to the library?"
             if let bottle { try await call.ask(job, about: bottle, title, message: message) } else { try await job.ask(title, message: message) }
             try asked.requireSame()
@@ -66,7 +67,7 @@ extension Tool {
             let ref = try await call.workspace.bottles.addGame(new) { job.report($0) }
             let added = try call.workspace.bottles.bottle(ref.bottle)
             return ["game": .string(ref.game.uuidString), "name": .name(new.name), "bottle": .string(ref.bottle.description),
-                    "bottle_name": .name(added.name), "sandbox": .bool(added.settings.sandbox)]
+                    "bottle_name": .name(added.name), "sandbox": .bool(added.settings.sandbox), "internet": .bool(added.settings.sandboxLevel.hasInternet)]
         }
     }
 
@@ -80,22 +81,23 @@ extension Tool {
             .text("installer", "The setup .exe or .msi on the Mac, as a full path.").required,
             .text("name", "What to call the game. Defaults to a name from the installer."),
             .text("engine", "An engine id from list_library. Defaults to the best one."),
-            .flag("sandbox", "true by default, with no internet. false for installers that download something, and launchers."),
+            .flag("sandbox", "true by default, with no internet. false lets the installer and the game reach the internet and all of the person's files. Try internet first."),
+            .internet,
             .text("folder", "A folder on the Mac, such as one on an external disk, that the new bottle sees as drive D:, to install into. Full path."),
         ]
     ) { call in
-        let asked = try AskedFile(call.macPath("installer")), file = asked.url, isSandboxed = call.flag("sandbox") ?? true
+        let asked = try AskedFile(call.macPath("installer")), file = asked.url, level = try call.sandboxLevel() ?? .on
         let name = call.text("name") ?? NewInstallation.suggestedName(for: file), engine = call.text("engine")
         try Game.validateName(name)
         let shared = try call.text("folder").map { _ in try call.shared(call.macPath("folder"), with: nil) }
         return try await call.job("Install \(name)") { job in
             var message = "BrokeMyArm will run \(PlainText.visible(file.path)) as an installer in a new bottle."
-            if !isSandboxed { message += " Without a sandbox it can read, change and delete your files, and use the internet." }
+            if level != .on { message += " " + level.warning + call.caution(level, engine: engine) }
             if let shared { message += Tool.access(shared.folder, nil, shared.notes) }
             try await job.ask("Run the installer for \"\(name)\"?", message: message)
             try asked.requireSame()
             if let shared { try Tool.requireSame(shared.folder) }
-            let new = NewInstallation(name: name, installer: file, engine: engine, isSandboxed: isSandboxed, folder: shared?.folder)
+            let new = NewInstallation(name: name, installer: file, engine: engine, sandbox: level, folder: shared?.folder)
             let running = try await call.workspace.runner.install(new) { job.report($0) }
             await call.server.started.note(running.bottle, call.workspace.bottles)
             return try await call.follow(installer: running, job)
@@ -121,7 +123,7 @@ extension Tool {
         let chosen = wanted.map { text in found.first { $0.path.caseInsensitiveCompare(text) == .orderedSame } } ?? found.first
         guard let chosen else {
             throw ToolError(found.isEmpty
-                ? "The installer left no programs. Run it again with run_installer, without the sandbox if it needed the internet, or delete_bottle."
+                ? "The installer left no programs. Run it again with run_installer, with internet if it needed that, or delete_bottle."
                 : "There is no such program. There are: \(found.map { PlainText.clean($0.path, limit: 200) }.joined(separator: ", ")).")
         }
         let ref = try await call.workspace.bottles.finishInstallation(bottle.id, with: chosen, name: name)
@@ -131,25 +133,25 @@ extension Tool {
     private static let runInstaller = Tool(
         "run_installer", title: "Run an installer again", .changes,
         """
-        Runs a bottle's installer once more, for example after it failed. without_sandbox turns the sandbox off for the whole bottle, \
-        which lasts. Without the sandbox, the person is asked each time.
+        Runs a bottle's installer once more, for example after it failed. If it needed the internet, set internet. without_sandbox is for \
+        what still fails then. Both count for the whole bottle and last, and with either the person is asked each time.
         """,
-        parameters: [.bottle, .flag("without_sandbox", "true if the installer needs the internet.")]
+        parameters: [.bottle, .internet, .flag("without_sandbox", "true to turn the sandbox off. Programs then reach all of the person's files.")]
     ) { call in
         let bottle = try call.bottle()
         guard bottle.settings.installation != nil else { throw ToolError("Nothing is being installed in \"\(bottle.name)\".") }
         if call.workspace.bottles.activity(bottle.id).isRunning { throw ToolError("\"\(bottle.name)\" is running. stop_bottle ends it first.") }
-        let leaves = call.flag("without_sandbox") == true && bottle.settings.sandbox, isOpen = !bottle.settings.sandbox
+        let now = bottle.settings.sandboxLevel
+        let level = max(now, call.flag("without_sandbox") == true ? .off : call.flag("internet") == true ? .withInternet : .on)
         return try await call.job("Run the installer in \(bottle.name)") { job in
-            if leaves || isOpen {
+            if level != .on {
                 let path = bottle.settings.installation?.installer ?? ""
                 let asked = try AskedFile(bottle.macURL(windowsPath: path) ?? URL(filePath: path))
-                try await call.ask(job, about: bottle, "Run the installer again without a sandbox?", message: (leaves
-                    ? "Everything in this bottle will be able to read, change and delete your files, and use the internet, also later."
-                    : "It can read, change and delete your files, and use the internet.")
+                try await call.ask(job, about: bottle, level == .off ? "Run the installer again without a sandbox?" : "Run the installer again with internet?", message:
+                    level.warning + (level > now ? " This lasts." : "") + call.caution(level, engine: bottle.settings.engine)
                     + "\n\nBrokeMyArm will run:\n\(PlainText.visible(path))" + ToolCall.startsWith(bottle))
                 try asked.requireSame()
-                if leaves { _ = try await call.workspace.bottles.setSandboxed(bottle.id, false) }
+                if level > now { _ = try await call.workspace.bottles.setSandbox(bottle.id, level) }
             }
             let running = try await call.server.started.start(in: bottle.id, call.workspace.bottles) { try await call.workspace.runner.launchInstaller(in: bottle.id) }
             return try await call.follow(installer: running, job)

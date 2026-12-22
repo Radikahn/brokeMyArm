@@ -7,7 +7,8 @@ struct LauncherCommand: AsyncParsableCommand {
         commandName: "launcher", abstract: "Install and use a game launcher such as Steam or the EA app.",
         discussion: """
             Download the launcher's installer from its official page yourself (bma launcher list shows it). A launcher runs without the sandbox, so
-            it and its games can use the internet, and read, change and delete your files.
+            it and its games can use the internet, and read, change and delete your files. With --internet it runs in the sandbox with internet, which
+            no real launcher has been tried in yet.
 
               bma launcher install steam ~/Downloads/SteamSetup.exe --games-folder ~/Games/Steam
               bma launcher games "Steam"
@@ -35,13 +36,15 @@ struct LauncherCommand: AsyncParsableCommand {
     }
 
     struct Install: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Run a launcher's installer in a bottle of its own, without the sandbox.")
+        static let configuration = CommandConfiguration(abstract: "Run a launcher's installer in a bottle of its own.")
         @Argument(help: "The launcher's ID, from bma launcher list.") var launcher: String
         @Argument(help: "The installer that you downloaded.") var installer: String
         @Option(help: "A folder for its games, which becomes drive D:. It's created if it isn't there.") var gamesFolder: String?
         @Option(help: "The engine to use. Defaults to the best one.") var engine: String?
+        @Flag(help: "Use the sandbox with internet, so that the launcher and its games can't reach your other files. No real launcher has been tried in it yet.") var internet = false
 
         func run() async throws {
+            let level: SandboxLevel = internet ? .withInternet : .off
             guard let recipe = workspace.recipes.launcher(launcher) else {
                 throw ValidationError("There is no launcher \"\(launcher)\". There are: \(workspace.recipes.launchers.map(\.id).joined(separator: ", "))")
             }
@@ -51,8 +54,9 @@ struct LauncherCommand: AsyncParsableCommand {
             for bottle in try workspace.bottles.list().bottles { names.insert(bottle.name.lowercased()) }
             var name = recipe.name, number = 2
             while names.contains(name.lowercased()) { (name, number) = ("\(recipe.name) \(number)", number + 1) }
-            printError("\(recipe.name) runs without the sandbox: it and its games can use the internet and your files.")
-            let new = NewInstallation(name: name, installer: URL(filePath: installer), engine: chosen.id, isSandboxed: false,
+            printError("\(recipe.name) and its games: \(level.name). \(level.reach)")
+            if internet && !chosen.checksCertificatesInSandbox { printError("Note: \(Engine.certificateCaution)") }
+            let new = NewInstallation(name: name, installer: URL(filePath: installer), engine: chosen.id, sandbox: level,
                                       launcher: recipe, folder: gamesFolder.map { URL(filePath: $0) })
             let running = try await workspace.runner.install(new) { printError($0.message) }
             print("The installer runs in the bottle \"\(name)\". Follow its windows. Then: bma launcher games \"\(name)\"")

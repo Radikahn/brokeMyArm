@@ -90,6 +90,19 @@ struct Inspect: AsyncParsableCommand {
 
 // MARK: - Bottles
 
+/// `--sandbox`, `--internet` and `--no-sandbox` for a new bottle.
+struct SandboxOptions: ParsableArguments {
+    @Flag(inversion: .prefixedNo, help: newBottleSandboxHelp) var sandbox: Bool?
+    @Flag(help: "Let programs in the sandbox use the internet and reach your home network. They still can't reach your other files.") var internet = false
+
+    var isGiven: Bool { sandbox != nil || internet }
+    var level: SandboxLevel { sandbox == false ? .off : internet ? .withInternet : .on }
+
+    func validate() throws {
+        if sandbox == false && internet { throw ValidationError("Programs without the sandbox always reach the internet, so leave out --internet or --no-sandbox.") }
+    }
+}
+
 /// For every command that makes a bottle.
 private let newBottleSandboxHelp: ArgumentHelp = """
     Whether everything in the new bottle runs in the sandbox. Without it, programs can use the internet, and read, \
@@ -106,11 +119,11 @@ struct BottleCommand: AsyncParsableCommand {
         @Argument(help: "A name for the bottle.") var name: String
         @Option(help: "The engine to use. See `bma engine list`.") var engine: String?
         @Option(help: "The graphics method for programs in this bottle.") var method: MethodChoice = .automatic
-        @Flag(inversion: .prefixedNo, help: newBottleSandboxHelp) var sandbox = true
+        @OptionGroup var access: SandboxOptions
 
         func run() async throws {
             let work = Task {
-                try await workspace.bottles.create(name: name, engine: engine, method: method, isSandboxed: sandbox) { printError("\($0.message)...") }
+                try await workspace.bottles.create(name: name, engine: engine, method: method, sandbox: access.level) { printError("\($0.message)...") }
             }
             let signals = onInterrupt { work.cancel() }
             defer { signals.forEach { $0.cancel() } }
@@ -136,9 +149,9 @@ struct BottleCommand: AsyncParsableCommand {
                 printTable([["NAME", "STATE", "SANDBOX", "METHOD", "ENGINE", "FOLDER"]] + listing.bottles.map { bottle in
                     let state = switch workspace.bottles.activity(bottle.id) {
                     case .stopped: "stopped"
-                    case .running(let session): session?.isSandboxed == true ? "running (sandbox)" : "running"
+                    case .running(let session): switch session?.sandbox { case .on: "running (sandbox)"; case .withInternet: "running (sandbox, internet)"; default: "running" }
                     }
-                    return [bottle.name, state, bottle.settings.sandbox ? "on" : "off", bottle.settings.graphicsMethod.text, bottle.settings.engine ?? "default", bottle.paths.directory.path]
+                    return [bottle.name, state, bottle.settings.sandboxLevel == .withInternet ? "internet" : bottle.settings.sandbox ? "on" : "off", bottle.settings.graphicsMethod.text, bottle.settings.engine ?? "default", bottle.paths.directory.path]
                 })
             }
             for damaged in listing.damaged { printError("\nBottle \(damaged.id): \(damaged.error)") }
@@ -170,23 +183,29 @@ struct BottleCommand: AsyncParsableCommand {
     }
 
     struct Sandbox: AsyncParsableCommand {
-        enum Setting: String, ExpressibleByArgument, CaseIterable { case on, off }
+        enum Setting: String, ExpressibleByArgument, CaseIterable {
+            case on, internet, off
+            var level: SandboxLevel { switch self { case .on: .on; case .internet: .withInternet; case .off: .off } }
+        }
 
         static let configuration = CommandConfiguration(
-            abstract: "Turn the sandbox on or off for everything in a bottle.",
+            abstract: "Choose what everything in a bottle can reach.",
             discussion: """
                 A new bottle uses the sandbox, unless it was made with --no-sandbox. A program that ran in it could have \
-                changed the bottle's Windows files. Only turn the sandbox off if you trust everything that has run in it.
+                changed the bottle's Windows files. Only let it reach more if you trust everything that has run in it.
+
+                  on        \(SandboxLevel.on.reach)
+                  internet  \(SandboxLevel.withInternet.reach)
+                  off       \(SandboxLevel.off.reach)
                 """)
         @Argument(help: "The bottle's name.") var bottle: String
-        @Argument(help: "on or off.") var setting: Setting
+        @Argument(help: "on, internet or off.") var setting: Setting
 
         func run() async throws {
             let bottle = try workspace.bottles.bottle(named: bottle)
-            _ = try await workspace.bottles.setSandboxed(bottle.id, setting == .on)
-            print(setting == .on
-                ? "Programs in \"\(bottle.name)\" now always run in the sandbox."
-                : "Programs in \"\(bottle.name)\" now run without the sandbox. They can reach your files and the network, and so can anything that earlier programs left in the bottle.")
+            _ = try await workspace.bottles.setSandbox(bottle.id, setting.level)
+            print("\"\(bottle.name)\": \(setting.level.name). \(setting.level.reach)" + (setting == .on ? "" : " So can anything that earlier programs left in the bottle."))
+            if setting == .internet, try !workspace.engines.engine(bottle.settings.engine).checksCertificatesInSandbox { printError("Note: \(Engine.certificateCaution)") }
         }
     }
 
@@ -225,13 +244,13 @@ struct GameCommand: AsyncParsableCommand {
     struct Add: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Copy an installed game into a bottle and list it.",
-            discussion: "The original isn't changed. A new bottle runs in the sandbox, unless you add --no-sandbox.")
+            discussion: "The original isn't changed. A new bottle runs in the sandbox, without internet, unless you add --internet or --no-sandbox.")
         @Argument(help: "The game's folder, or its .exe file.") var path: String
         @Option(help: "What to call the game. Defaults to the name in its program.") var name: String?
         @Option(help: ArgumentHelp("The program to play, relative to the folder. Defaults to the most likely one.", valueName: "file.exe")) var program: String?
         @Option(help: "Add it to this bottle instead of a new one.") var bottle: String?
         @Option(help: "The engine for a new bottle. Defaults to the best one for the program. See `bma engine list`.") var engine: String?
-        @Flag(inversion: .prefixedNo, help: newBottleSandboxHelp) var sandbox: Bool?
+        @OptionGroup var access: SandboxOptions
         @Option(help: ArgumentHelp("Copy the game into this folder instead of the bottle. The folder becomes a drive of the bottle.", valueName: "folder")) var copyTo: String?
         @Flag(help: "Play the game from its own folder without a copy. The folder becomes a drive of the bottle, and programs there can change it.") var inPlace = false
         @Option(help: "The graphics method.") var method: MethodChoice = .automatic
@@ -242,7 +261,7 @@ struct GameCommand: AsyncParsableCommand {
             if window != "game" && DesktopSize(window)?.isValid != true { throw ValidationError("\"\(window)\" isn't a size such as 1280x720, or \"game\".") }
             if inPlace && copyTo != nil { throw ValidationError("--in-place and --copy-to can't be used together.") }
             if bottle != nil && engine != nil { throw ValidationError("An existing bottle keeps its engine, so --engine and --bottle can't be used together.") }
-            if bottle != nil && sandbox != nil { throw ValidationError("An existing bottle keeps its sandbox setting, so --bottle can't be used with --sandbox or --no-sandbox. See: bma help bottle sandbox") }
+            if bottle != nil && access.isGiven { throw ValidationError("An existing bottle keeps its sandbox setting, so --bottle can't be used with --sandbox, --internet or --no-sandbox. See: bma help bottle sandbox") }
         }
 
         func run() async throws {
@@ -264,7 +283,7 @@ struct GameCommand: AsyncParsableCommand {
             new.desktop = DesktopSize(window)
             new.arguments = arguments
             new.bottle = try bottle.map { try workspace.bottles.bottle(named: $0).id }
-            new.isSandboxed = sandbox ?? true
+            new.sandbox = access.level
             new.engine = engine ?? workspace.engines.recommended(for: chosen.program)?.id
             if bottle == nil, let id = new.engine { printError("Engine: \(id)") }
 
@@ -291,17 +310,17 @@ struct GameCommand: AsyncParsableCommand {
     struct Install: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Run an installer in a new bottle and list the game it installs.",
-            discussion: "The bottle uses the sandbox, which has no internet. An installer that downloads something, or a launcher, needs --no-sandbox.")
+            discussion: "The bottle uses the sandbox, which has no internet. An installer that downloads something needs --internet. If that isn't enough, --no-sandbox lets it reach all your files too.")
         @Argument(help: "The installer, a .exe or .msi file.") var installer: String
         @Option(help: "What to call the game. Defaults to a name from the installer.") var name: String?
         @Option(help: ArgumentHelp("The installed program to play. Defaults to the most likely one.", valueName: "file.exe")) var program: String?
         @Option(help: "The engine. Defaults to the best one for the installer. See `bma engine list`.") var engine: String?
         @Option(help: ArgumentHelp("A folder that the new bottle sees as drive D:, to install into.", valueName: "folder")) var folder: String?
-        @Flag(inversion: .prefixedNo, help: newBottleSandboxHelp) var sandbox = true
+        @OptionGroup var access: SandboxOptions
 
         func run() async throws {
             let file = fileURL(installer)
-            var new = NewInstallation(name: name ?? NewInstallation.suggestedName(for: file), installer: file, engine: engine, isSandboxed: sandbox)
+            var new = NewInstallation(name: name ?? NewInstallation.suggestedName(for: file), installer: file, engine: engine, sandbox: access.level)
             if let folder {
                 for note in try workspace.bottles.folderNotes(fileURL(folder)) { printError("Note: \(note.message)") }
                 new.folder = fileURL(folder)
@@ -457,9 +476,9 @@ private func start(_ launch: () async throws -> RunningProgram) async throws -> 
 /// Shows what a program prints until it ends. Control-C ends it.
 private func follow(_ running: RunningProgram) async -> ExitStatus {
     let plan = running.plan
-    printError("Running \(plan.program.name) with \(plan.method.name)\(plan.isSandboxed ? " in the sandbox" : ""). \(plan.methodReason)")
+    printError("Running \(plan.program.name) with \(plan.method.name)\(plan.sandbox == .withInternet ? " in the sandbox with internet" : plan.isSandboxed ? " in the sandbox" : ""). \(plan.methodReason)")
     for note in plan.notes { printError(note) }
-    if plan.isSandboxed { printError("To turn the sandbox off, see: bma help bottle sandbox") }
+    if plan.isSandboxed { printError("To let its programs reach more, see: bma help bottle sandbox") }
     printError("Log: \(running.log.url.path)\n")
 
     let signals = onInterrupt { Task { await running.terminate() } }

@@ -216,9 +216,9 @@ public final class AppModel {
         save { _ = try await $0.updateSettings(id, change) }
     }
 
-    /// Ask the person before turning it off.
-    public func setSandboxed(_ id: Bottle.ID, _ isOn: Bool) {
-        save { _ = try await $0.setSandboxed(id, isOn) }
+    /// Ask the person before giving a bottle more than it has.
+    public func setSandbox(_ id: Bottle.ID, _ level: SandboxLevel) {
+        save { _ = try await $0.setSandbox(id, level) }
     }
 
     /// One save after the other, in the order they were made.
@@ -448,7 +448,7 @@ public final class AppModel {
                     followInstaller(running)
                     result = new.launcher == nil ? .installation(running.bottle) : .launcher(running.bottle)
                 case .bottle(let new):
-                    _ = try await store.create(name: new.name, engine: new.engine, isSandboxed: new.isSandboxed) { step in Task { @MainActor in addition.progress = step } }
+                    _ = try await store.create(name: new.name, engine: new.engine, sandbox: new.sandbox) { step in Task { @MainActor in addition.progress = step } }
                     result = .bottles
                 case .duplicate(let id, let name):
                     _ = try await store.duplicate(id, as: name) { step in Task { @MainActor in addition.progress = step } }
@@ -501,11 +501,11 @@ public final class AppModel {
         }
     }
 
-    /// Runs a bottle's installer once more. Turning the sandbox off lasts, for
-    /// everything in the bottle, so ask the person first.
-    public func repeatInstaller(_ id: Bottle.ID, withoutSandbox: Bool = false) async {
+    /// Runs a bottle's installer once more. More access lasts, for everything
+    /// in the bottle, so ask the person first.
+    public func repeatInstaller(_ id: Bottle.ID, sandbox: SandboxLevel? = nil) async {
         do {
-            if withoutSandbox { _ = try await workspace.bottles.setSandboxed(id, false) }
+            if let sandbox { _ = try await workspace.bottles.setSandbox(id, sandbox) }
             followInstaller(try await workspace.runner.launchInstaller(in: id))
         } catch {
             show(error, title: "The installer couldn't be started")

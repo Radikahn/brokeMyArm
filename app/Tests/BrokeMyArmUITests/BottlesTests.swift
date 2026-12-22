@@ -13,7 +13,7 @@ struct BottlesTests {
     @Test func createRenameDuplicateDelete() async throws {
         let app = try await TestApp(), model = app.model
         model.selection = .bottles
-        model.create(NewBottle(name: "Tools", isSandboxed: false))
+        model.create(NewBottle(name: "Tools", sandbox: .off))
         #expect(model.additions.count == 1)
         await finish(model)
         var bottle = try #require(model.bottles.first)

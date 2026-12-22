@@ -5,6 +5,8 @@ public struct BottleSession: Hashable, Sendable, Codable {
     /// The engine's directory.
     public let engine: String
     public let isSandboxed: Bool
+    /// Nil in the record of an older version, which had no such choice.
+    private let hasInternet: Bool?
     public let started: Date
     /// The most recently started program.
     public var program: String
@@ -13,6 +15,18 @@ public struct BottleSession: Hashable, Sendable, Codable {
 
     /// How many programs were started from outside the bottle, by the app, `bma` or a tool.
     public var startedCount: Int { processes.count }
+
+    init(engine: String, sandbox: SandboxLevel, started: Date, program: String, processes: [StartedProgram]) {
+        self.engine = engine
+        isSandboxed = sandbox.isSandboxed
+        hasInternet = sandbox == .withInternet
+        self.started = started
+        self.program = program
+        self.processes = processes
+    }
+
+    /// What Wine's server was started with, which counts for all that runs now.
+    public var sandbox: SandboxLevel { SandboxLevel(isSandboxed: isSandboxed, hasInternet: hasInternet == true) }
 
     enum ProgramState { case notStarted, running, ended }
 

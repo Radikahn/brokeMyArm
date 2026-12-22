@@ -189,7 +189,7 @@ expect "stop" 0 "Stopped" "$bma" stop "First one"
 wait "$sleeper" && status=0 || status=$?
 check "bma run ends when the bottle is stopped (exit $status)" test "$status" -ne 0
 expect "stop again" 0 "wasn't running" "$bma" stop "First one"
-expect "turn the sandbox off" 0 "now run without the sandbox" "$bma" bottle sandbox "First one" off
+expect "turn the sandbox off" 0 '"First one": No sandbox.' "$bma" bottle sandbox "First one" off
 expect "sandbox is off" 1 "read=1 list=1 write=1 connect=1" "$bma" run "First one" "$work/bin/sandbox-64.exe" "${reach[@]}"
 
 "$bma" run "First one" "$work/bin/sleep-32.exe" > /dev/null 2>&1 &
@@ -260,6 +260,10 @@ reaches="read=1 list=1 write=1 connect=1" contained="read=0 list=0 write=0 conne
 cp "$work/bin/sleep-64.exe" "$work/disc-64/payload.bin"
 expect "create a bottle with the sandbox" 0 'Created "TEST boxed"' "$bma" bottle create "TEST boxed" --engine "$(basename "$engine")"
 expect "a new bottle is contained" 0 "$contained" "$bma" run "TEST boxed" "$work/bin/sandbox-64.exe" "${reach[@]}"
+expect "give it the internet" 0 '"TEST boxed": Sandbox with internet.' "$bma" bottle sandbox "TEST boxed" internet
+expect "with internet, it reaches the network but no files" 1 "read=0 list=0 write=0 connect=1" "$bma" run "TEST boxed" "$work/bin/sandbox-64.exe" "${reach[@]}"
+expect "take the internet away" 0 '"TEST boxed": Sandbox.' "$bma" bottle sandbox "TEST boxed" on
+expect "it's contained again" 0 "$contained" "$bma" run "TEST boxed" "$work/bin/sandbox-64.exe" "${reach[@]}"
 expect "a game is contained" 0 "$contained" "$bma" run "TEST do not play 64" "$work/bin/sandbox-64.exe" "${reach[@]}"
 expect "an installed game is contained" 0 "$contained" "$bma" run "TEST installed 64" "$work/bin/sandbox-64.exe" "${reach[@]}"
 expect "a game is added without the sandbox" 0 'Added "TEST open game"' "$bma" game add "$work/installed/TEST do not play 64" --name "TEST open game" --program "play me.exe" --no-sandbox --engine "$(basename "$engine")"
@@ -271,7 +275,7 @@ open=$(bottle_dir "TEST open")
 check "a bottle without the sandbox has no links to personal folders" no_outside_links "$open"
 # A program that ran without the sandbox can leave links behind. They mustn't help a later one.
 ln -s "$work/canary" "$open/data/prefix/drive_c/outside"
-expect "turn the sandbox on later" 0 "now always run in the sandbox" "$bma" bottle sandbox "TEST open" on
+expect "turn the sandbox on later" 0 '"TEST open": Sandbox.' "$bma" bottle sandbox "TEST open" on
 expect "a link doesn't lead out of the sandbox" 0 "$contained" "$bma" run "TEST open" "$work/bin/sandbox-64.exe" -- 'C:\outside\secret.txt' 'C:\outside' "$(cat "$work/port")"
 mv "$open/data/prefix/drive_c" "$open/data/prefix/moved"
 ln -s "$work/canary" "$open/data/prefix/drive_c"

@@ -58,7 +58,8 @@ games=$("$root/tools/sandbox/sandboxed-wine" --engine "$engine" --run-dir "$work
 
 WINEPREFIX=$work/boxed/prefix "$engine/bin/wineserver" -w
 args[1]="Z:$work/canary/secret.txt" args[2]="Z:$work/canary"
-internet=$("$root/tools/sandbox/sandboxed-wine" --engine "$engine" --run-dir "$work/boxed" --read "$probe_dir" --internet -- "${args[@]}" 2>"$work/internet.err" | tr -d '\r') || true
+# With the short PATH that the app starts it with.
+internet=$(PATH=/usr/bin:/bin "$root/tools/sandbox/sandboxed-wine" --engine "$engine" --run-dir "$work/boxed" --read "$probe_dir" --internet -- "${args[@]}" 2>"$work/internet.err" | tr -d '\r') || true
 
 echo "outside: $(echo "$open" | tr '\n' ' ')"
 echo "inside:  $(echo "$boxed" | tr '\n' ' ')"

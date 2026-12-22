@@ -15,7 +15,7 @@ People install Steam or the EA app in a bottle, sign in there and download the g
 | Plays games without anti-cheat | Depends on the game | Depends on the game |
 | Plays games with kernel anti-cheat | No | No: this rules out recent Battlefield and EA Sports FC games |
 
-A launcher needs the internet, so its bottle can't use the sandbox. Everything in that bottle can then reach the person's files.
+A launcher needs the internet. Without the sandbox, which is the default, everything in its bottle can also reach the person's files. In the **sandbox with internet** it can't. Our pretend launcher works there, but nobody has tried a real one: see [Trying it in the sandbox](#trying-it-in-the-sandbox).
 
 ## The biggest obstacle: the window stays black
 
@@ -140,7 +140,7 @@ Do Steam first, then the EA app. You need an engine whose `engine.json` lists `b
 ### Steam
 
 1. In the app, **File > Install a Launcher**, choose Steam, **Open Page** and download `SteamSetup.exe`.
-2. **Choose…** the file, leave the games in a folder on this Mac (`~/Games/Steam`, drive D:), **Install Without the Sandbox**. If it warns that the engine can't show a launcher's pages, stop and get a newer engine.
+2. **Choose…** the file, leave the games in a folder on this Mac (`~/Games/Steam`, drive D:), leave **What it can reach** on **No sandbox**, **Install Without the Sandbox**. If it warns that the engine can't show a launcher's pages, stop and get a newer engine.
 3. Click through the installer. Steam then updates itself for a few minutes and shows its sign-in window. Sign in.
 4. In Steam, **Settings > Storage**, add drive D: and make it the default. Install a small game you own that has no anti-cheat.
 5. The game appears on the Steam page and in All Games. Press **Play**. Quit it from its own menu, then check that Steam still runs.
@@ -160,7 +160,7 @@ When something fails, the Steam page has **Show Logs**, the engine and **Advance
 ### EA app
 
 1. **File > Install a Launcher**, choose EA app, **Open Page**, download `EAappInstaller.exe`.
-2. **Choose…** the file, keep the games folder (`~/Games/EA app`), **Install Without the Sandbox**.
+2. **Choose…** the file, keep the games folder (`~/Games/EA app`) and **No sandbox**, **Install Without the Sandbox**.
 3. Click through. It downloads about 2.5 GB, then shows its sign-in window. Sign in.
 4. In its settings, set the download location to a folder on drive D:. Install a small game without kernel anti-cheat.
 5. The game appears on the EA app page. Press **Play**. Quit it from its own menu, then check that the EA app still runs. It has no known way to be asked to quit: use its own menu, or **Stop Everything**.
@@ -176,3 +176,25 @@ A game that is still downloading may already look ready in our list, because the
 | Window can't connect, or sign-in fails | Log lines with `winhttp`, `bcrypt`, `secur32` | Quit Tailscale, **Stop Everything**, open again |
 | Download stalls | Free space on the page's Drives | Pause and resume; quit Tailscale; **Stop Everything** |
 | Play does nothing | The log | Start the game in the EA app itself |
+
+### Trying it in the sandbox
+
+Do this once the launcher works without the sandbox, so that you know which of the two is to blame when something fails.
+
+1. Quit the launcher, and **Stop Everything** if something still runs.
+2. On its page, under **Safety**, set **Access** to **Sandbox with internet**. If it warns that the engine's Wine is too old for secure connections, change the engine first. If the games folder is also used by another bottle, both need the same setting.
+3. Open the launcher. Look at the sign-in, a download, a game, and whether the launcher sees the game end.
+4. To go back, stop it and choose **No sandbox**. That asks first, because everything that ran there can then reach your files.
+
+What ran without the sandbox could already reach everything, so this only protects you from then on. For a clean start, install the launcher again and choose **Sandbox with internet** before you install.
+
+Our own logs don't show what macOS refused, so the app can't tell you. The Mac's log does. Run these right after a failure:
+
+```sh
+# Services of the Mac that the sandbox keeps closed:
+log show --last 5m --predicate 'process == "launchd" AND eventMessage CONTAINS "denied lookup"'
+# Files, ports and the rest:
+log show --last 5m --predicate 'process == "kernel" AND eventMessage CONTAINS "Sandbox:" AND eventMessage CONTAINS "deny"'
+```
+
+Some refusals are normal, and Wine works without what it asked for. Compare with the same minutes of a start that worked. The keychain (`com.apple.SecurityServer`) stays closed on purpose. Before anyone opens another service in `tools/sandbox/sandboxed-wine`, find out what else it gives away.

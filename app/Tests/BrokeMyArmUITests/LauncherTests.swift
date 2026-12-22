@@ -14,7 +14,7 @@ struct LauncherTests {
     private func installed(_ app: TestApp, icons: [String: Data] = [:]) async throws -> Bottle.ID {
         let setup = try app.test.directory.file("downloads/MoonbaseSetup.exe", PEBuilder().build())
         let recipe = try #require(app.test.runner.recipes.launcher("moonbase"))
-        let id = try await app.test.runner.install(NewInstallation(name: "Moonbase", installer: setup, isSandboxed: false, launcher: recipe)).bottle
+        let id = try await app.test.runner.install(NewInstallation(name: "Moonbase", installer: setup, sandbox: .off, launcher: recipe)).bottle
         try TestLauncher.fill(app.test.bottles.paths(id), icons: icons)
         _ = try await app.test.runner.stop(id)
         await app.model.refresh()

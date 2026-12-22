@@ -7,7 +7,7 @@ engine=$(tools/fetch-prebuilt-engine.sh)
 swift build --package-path core
 bma=core/.build/debug/bma
 
-$bma bottle create "My game"          # sandboxed; launchers need --no-sandbox, see "Limits of the isolation"
+$bma bottle create "My game"          # sandboxed, without internet: see "Limits of the isolation"
 $bma inspect ~/Games/MyGame/game.exe
 $bma run "My game" ~/Games/MyGame/game.exe --method wine -- -windowed
 $bma logs "My game"
@@ -161,8 +161,8 @@ Things to know when you build on it:
 - **An installation outlives the app.** `installation` in `bottle.json` marks a bottle whose installer runs, or has ended without anyone picking the game. `finishInstallation` removes it.
 - **`ProgramRunner.changeEngine` works on a copy** and swaps it in when Windows has been updated, so a failure changes nothing. Saved games stay.
 - **Offer `forceMethod` only when `MethodAssessment.canBeForced` is true.**
-- **`LaunchRequest.isSandboxed` can turn the sandbox on, never off.** Check `RunningProgram.plan.isSandboxed` for what happened. `BottleStore.setSandboxed` is the off switch. Ask the person before calling it.
-- **A new bottle is sandboxed unless you say otherwise** (`isSandboxed` of `create`, `NewGame` and `NewInstallation`). Turning it off is the person's choice. Say in plain words what it means.
+- **`LaunchRequest.isSandboxed` can turn the strict sandbox on, never off.** Check `RunningProgram.plan.sandbox` for what happened. `BottleStore.setSandbox` changes the level. Ask the person before giving a bottle more, with `SandboxLevel.warning`.
+- **A new bottle is sandboxed unless you say otherwise** (`sandbox` of `create`, `NewGame` and `NewInstallation`). It's a `SandboxLevel`: `.on`, `.withInternet` or `.off`. More than `.on` is the person's choice. `SandboxLevel.reach` says in one line what programs can reach.
 - **Ask before you add a folder, with `folderNotes` in front of the person.** Programs may change everything in it. `BottleFolder.state` and `freeSpace` look at the disk, so call them off the main thread.
 - **Use `Bottle.macURL` and `Bottle.windowsPath` to translate paths.** They know the bottle's folders.
 - **Crashes show no window.** Wine's crash dialog is off, so it's up to the app to say that a program crashed. To get backtraces in the log, set `"winedbg.exe": "builtin"` in a bottle's `dllOverrides`.
@@ -317,7 +317,7 @@ A mistake in the file is an error that names the problem, and so is a setting th
 - **Some folders can't be a drive:** a whole disk, your home folder, Documents and the like, `Library`, hidden folders in your home folder, apps and system folders, and anything with bottles or engines in it. A folder *in* Documents is fine. Neither can two folders of one bottle overlap.
 - **If the disk isn't connected,** programs on it don't start and the message says why. Everything else in the bottle still starts, and the letter stays reserved.
 - **A link is never followed.** If something replaced the folder with one, it counts as unusable until you choose the folder again.
-- **Several bottles can share a folder,** and a duplicate shares its original's. All of them have to have the same sandbox setting. Otherwise a sandboxed program could change a game that then runs without the sandbox.
+- **Several bottles can share a folder,** and a duplicate shares its original's. All of them have to have the same sandbox setting. Otherwise a sandboxed program could change a game that then runs with more access.
 - **Deleting a bottle or removing a drive never touches the folder.** A drive can't be removed while a game on the list is on it.
 - **A game can live on a drive.** `NewGame.destination` copies it to a folder or plays it where it is, and the folder becomes a drive of its bottle. A single program file can't be played where it is, because its folder usually holds other things.
 - **Removing a game can delete only a folder that BrokeMyArm made for it** (`Game.madeFolder`, `BottleStore.files(of:in:)`). It refuses if another game's program is inside, if the folder was moved or replaced, or if any part of the way to it is a link. A game played where it is is never deleted.
@@ -413,7 +413,7 @@ Changing a setting keeps every other byte of the file. It only works while the b
 ```swift
 let steam = workspace.recipes.launcher("steam")!
 let installing = try await workspace.runner.install(
-    NewInstallation(name: steam.name, installer: downloaded, isSandboxed: false, launcher: steam))
+    NewInstallation(name: steam.name, installer: downloaded, sandbox: .off, launcher: steam))
 workspace.bottles.launcherProgram(steam, in: bottle)               // nil until it's installed
 try await workspace.runner.openLauncher(in: bottle)
 let library = try await workspace.bottles.launcherLibrary(steam, in: bottle)   // .games, .folders, .missingFolders
@@ -431,13 +431,15 @@ The list of games is the launcher's own, read each time from its files. Nothing 
 
 Games can also be in one of the bottle's folders, such as `D:`. When a disk isn't connected, `missingFolders` says so for each folder of games on it. Its games aren't in the list then, but don't tell anyone that they are gone.
 
-A launcher needs the internet, so its bottle has no sandbox, and `NewInstallation` refuses to make one that has. It can't use a folder that a sandboxed bottle uses. Give it a folder of its own, and add it before the installer starts, because the bottle has to be stopped for that.
+A launcher needs the internet, so `NewInstallation` refuses the sandbox without it. `.off` is the default everywhere, because nobody has tried a real launcher in `.withInternet` yet. Our pretend one works in it. A launcher can't use a folder that a bottle with another sandbox setting uses. Give it a folder of its own, and add it before the installer starts, because the bottle has to be stopped for that.
 
 ## Limits of the isolation
 
-- **New bottles use the sandbox**, unless they are made with `--no-sandbox`. It blocks all of the network, so launchers and installers that download something need it off.
+- **New bottles use the sandbox**, unless they are made with `--internet` or `--no-sandbox`. It blocks all of the network.
+- **The sandbox with internet** (`bma bottle sandbox NAME internet`) is for online games, launchers and installers that download something. Programs still can't reach your other files. They can reach your home network, and send away what is in the bottle and its folders, and what you copy. In `bottle.json` it's `"sandboxInternet": true` next to `"sandbox": true`. An older version of the app refuses to open such a bottle.
+- **Secure connections in the sandbox need a newer Wine.** `Engine.checksCertificatesInSandbox` says whether an engine has it.
 - **Without the sandbox, a program can use the internet, and read, change and delete every file you can.** A new bottle has no links to your Documents, Desktop and so on, but Wine's `Z:` drive is the whole Mac.
 - **In the sandbox, a program can read its whole folder**, so `bma` refuses to run one that sits directly in your home folder, Downloads or a similar place. It can't write there, only inside the bottle and [the bottle's folders](#folders-as-drives), where it can change everything.
 - **The sandbox isn't perfect.** A program can still see which other programs are running, and use the clipboard. `tools/sandbox/sandboxed-wine` lists what's left.
-- **A bottle stays sandboxed after its first sandboxed run**, and so do copies of it. The program could have changed the bottle's Windows files, which a normal run would then load. If you trust everything that has run there, turn it off with `bma bottle sandbox NAME off`. No option of `bma run` does that.
-- **Sandboxed and normal programs never run in the same bottle at once.** Wine's server opens files for all of them, so the sandboxed one could get out through it.
+- **A bottle stays in the strict sandbox after its first run with `--sandbox`**, and so do copies of it. The program could have changed the bottle's Windows files, which a normal run would then load. If you trust everything that has run there, change it with `bma bottle sandbox NAME internet` or `off`. No option of `bma run` does that.
+- **All programs in a bottle run with the same access.** Wine's server opens files and connections for all of them, so one could reach more through another. That's why a bottle has to be stopped before it gets more.

@@ -284,30 +284,31 @@ extension BottleStore {
             throw CoreError.folderNotAllowed(path: path, reason: other.path == path ? "it's already drive \(other.letter): of \"\(bottle.name)\""
                 : "it overlaps with \(other.path), which is drive \(other.letter): of \"\(bottle.name)\"")
         }
-        try checkSharing([path], isSandboxed: bottle.settings.sandbox, except: bottle.id)
+        try checkSharing([path], sandbox: bottle.settings.sandboxLevel, except: bottle.id)
     }
 
     /// A sandboxed program could change a game in a shared folder, and a bottle without
-    /// the sandbox would then run it with access to everything.
-    func checkSharing(_ paths: [String], isSandboxed: Bool, except id: Bottle.ID?) throws {
+    /// the sandbox would then run it with access to everything. One with internet could
+    /// send away what a bottle without it keeps there.
+    func checkSharing(_ paths: [String], sandbox: SandboxLevel, except id: Bottle.ID?) throws {
         guard !paths.isEmpty else { return }
-        for other in try list().bottles where other.id != id && other.settings.sandbox != isSandboxed {
+        for other in try list().bottles where other.id != id && other.settings.sandboxLevel != sandbox {
             for folder in other.settings.folders {
                 guard let path = paths.first(where: { FolderRules.overlap($0, folder.path) }) else { continue }
-                throw CoreError.folderSharedAcrossSandbox(path: path, bottle: other.name, isSandboxed: other.settings.sandbox)
+                throw CoreError.folderSharedAcrossSandbox(path: path, bottle: other.name, sandbox: other.settings.sandboxLevel)
             }
         }
     }
 }
 
 extension BottleStore {
-    /// Nothing that a sandboxed program could have made or changed may run without the
-    /// sandbox: not from its bottle, and not from a folder that it may write to.
-    func checkOrigin(_ files: [URL], except id: Bottle.ID) throws {
-        for other in try list().bottles where other.id != id && other.settings.sandbox {
+    /// Nothing that a sandboxed program could have made or changed may run with access to
+    /// more than it had: not from its bottle, and not from a folder that it may write to.
+    func checkOrigin(_ files: [URL], sandbox: SandboxLevel, except id: Bottle.ID) throws {
+        for other in try list().bottles where other.id != id && other.settings.sandboxLevel < sandbox {
             for folder in [other.paths.directory.path] + other.settings.folders.map(\.path) {
                 guard let file = files.first(where: { FolderRules.contains(folder, $0.path) }) else { continue }
-                throw CoreError.folderSharedAcrossSandbox(path: file.path, bottle: other.name, isSandboxed: true)
+                throw CoreError.folderSharedAcrossSandbox(path: file.path, bottle: other.name, sandbox: other.settings.sandboxLevel)
             }
         }
     }

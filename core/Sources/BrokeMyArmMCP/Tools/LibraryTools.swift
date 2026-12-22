@@ -67,7 +67,7 @@ extension Tool {
                 var program: String?
                 if case .running(let session?) = activity { program = session.program }
                 return .fields([
-                    "id": .string(bottle.id.description), "name": .name(bottle.name), "sandbox": .bool(bottle.settings.sandbox),
+                    "id": .string(bottle.id.description), "name": .name(bottle.name), "sandbox": .bool(bottle.settings.sandbox), "internet": .bool(bottle.settings.sandboxLevel.hasInternet),
                     "state": activity.isRunning ? "running" : "stopped", "last_started_program": program.map(JSON.name),
                     "installing": bottle.settings.installation.map { .name($0.installer) },
                     "launcher": launchers.first { $0.id == bottle.id }.map(JSON.launcher),

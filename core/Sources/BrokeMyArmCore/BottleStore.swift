@@ -100,12 +100,12 @@ public struct BottleStore: Sendable {
     /// Without the sandbox, programs can reach the person's files and the internet,
     /// so let them decide.
     @concurrent
-    public func create(name: String, engine engineID: String? = nil, method: MethodChoice = .automatic, isSandboxed: Bool = true,
+    public func create(name: String, engine engineID: String? = nil, method: MethodChoice = .automatic, sandbox: SandboxLevel = .on,
                        progress: @Sendable (BottleProgress) -> Void = { _ in }) async throws -> Bottle {
         try BottleSettings.validateName(name)
         let engine = try engines.engine(engineID)
         var settings = BottleSettings(name: name, engine: engine.id, graphicsMethod: method)
-        settings.sandbox = isSandboxed
+        settings.sandboxLevel = sandbox
         return try await create(settings, engine: engine, progress: progress)
     }
 
@@ -144,21 +144,21 @@ public struct BottleStore: Sendable {
         }
     }
 
-    /// Turns the sandbox on or off for everything that runs in the bottle from now on.
+    /// Changes what everything that runs in the bottle from now on can reach.
     ///
-    /// Turning it off trusts whatever ran there before, so ask the person first.
+    /// Giving it more trusts whatever ran there before, so ask the person first.
     /// It's the only way to run a normal program in a bottle that has used the sandbox.
     @concurrent
-    public func setSandboxed(_ id: Bottle.ID, _ isSandboxed: Bool) async throws -> Bottle {
+    public func setSandbox(_ id: Bottle.ID, _ sandbox: SandboxLevel) async throws -> Bottle {
         let (_, lock) = try await lock(id)
         defer { lock.release() }
-        if !isSandboxed {
+        if try sandbox > bottle(id).settings.sandboxLevel {
             // Wine's server stays for a few seconds after the last program ends.
             _ = try await sessions.waitUntilStopped(paths(id), timeout: .seconds(6))
-            try requireStopped(id, name: bottle(id).name, action: "turn off the sandbox for")
+            try requireStopped(id, name: bottle(id).name, action: "change the sandbox of")
         }
-        try checkSharing(bottle(id).settings.folders.map(\.path), isSandboxed: isSandboxed, except: id)
-        return try save(id) { $0.sandbox = isSandboxed }
+        try checkSharing(bottle(id).settings.folders.map(\.path), sandbox: sandbox, except: id)
+        return try save(id) { $0.sandboxLevel = sandbox }
     }
 
     /// Copies a bottle. On APFS the copy is instant and takes no space until

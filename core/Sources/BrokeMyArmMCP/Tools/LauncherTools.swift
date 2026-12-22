@@ -8,7 +8,7 @@ extension Tool {
         "install_launcher", title: "Install a game launcher", .changes,
         """
         Installs a game launcher such as Steam or the EA app, from an installer that the person downloaded from the official page. list_library gives the launchers we know \
-        with those pages; never download the installer yourself. It runs without a sandbox, so the person is asked first and then clicks through its windows. \
+        with those pages; never download the installer yourself. It runs without a sandbox unless you set internet, so the person is asked first and then clicks through its windows. \
         After that they sign in and install a game in the launcher, and list_library shows it.
         """,
         parameters: [
@@ -16,8 +16,10 @@ extension Tool {
             .text("installer", "The downloaded setup file on the Mac, as a full path.").required,
             .text("games_folder", "A folder on the Mac for its games, which becomes drive D: of its bottle. Without it, games go inside the bottle."),
             .text("engine", "An engine id from list_library. Defaults to the best one."),
+            .flag("internet", "true for the sandbox with internet, which keeps the launcher and its games away from the person's other files. No real launcher has been tried in it yet, so it may not work."),
         ]
     ) { call in
+        let level: SandboxLevel = call.flag("internet") == true ? .withInternet : .off
         let id = try call.required("launcher"), asked = try AskedFile(call.macPath("installer")), file = asked.url, engine = call.text("engine")
         guard let recipe = call.workspace.recipes.launcher(id) else {
             throw ToolError("There is no launcher \"\(PlainText.clean(id, limit: 100))\". There are: \(call.workspace.recipes.launchers.map(\.id).joined(separator: ", ")).")
@@ -31,13 +33,14 @@ extension Tool {
             let names = try call.workspace.bottles.list().bottles.map { $0.name.lowercased() }
             var name = recipe.name, number = 2
             while names.contains(name.lowercased()) { (name, number) = ("\(recipe.name) \(number)", number + 1) }
-            var message = "BrokeMyArm will run \(PlainText.visible(file.path)) to install \(recipe.name). \(recipe.name) and every game it installs run without a sandbox: they can use the internet, and read, change and delete your files."
+            var message = "BrokeMyArm will run \(PlainText.visible(file.path)) to install \(recipe.name). \(recipe.name) and every game it installs " + (level == .off ? "run without a sandbox: they can use the internet, and read, change and delete your files."
+                : "run in the sandbox with internet. They can't reach your other files, but can send away what is in their bottle and its folders, and what you copy. No real launcher has been tried this way yet.") + call.caution(level, engine: chosen.id)
             if let shared { message += Tool.access(shared.folder, nil, shared.notes) } else if let folder { message += " It gets a new folder for its games: \(PlainText.visible(folder.path))" }
             if !chosen.showsLaunchers { message += " \(Engine.launcherCaution)" }
             try await job.ask("Install \(recipe.name)?", message: message)
             try asked.requireSame()
             if let shared { try Tool.requireSame(shared.folder) }
-            let new = NewInstallation(name: name, installer: file, engine: chosen.id, isSandboxed: false, launcher: recipe, folder: shared?.folder ?? folder)
+            let new = NewInstallation(name: name, installer: file, engine: chosen.id, sandbox: level, launcher: recipe, folder: shared?.folder ?? folder)
             let running = try await call.workspace.runner.install(new) { job.report($0) }
             let bottle = running.bottle
             await call.server.started.note(bottle, call.workspace.bottles)

@@ -10,17 +10,18 @@ extension Tool {
         parameters: [
             .text("name", "The bottle's name.").required,
             .text("engine", "An engine id from list_library. Defaults to the best one."),
-            .flag("sandbox", "true by default. false lets programs in it reach the internet and the person's files, so they are asked."),
+            .flag("sandbox", "true by default. false lets programs in it reach the internet and all of the person's files, so they are asked."),
+            .internet,
         ]
     ) { call in
-        let name = try call.required("name"), isSandboxed = call.flag("sandbox") ?? true, engine = call.text("engine")
+        let name = try call.required("name"), level = try call.sandboxLevel() ?? .on, engine = call.text("engine")
         try BottleSettings.validateName(name)
         return try await call.job("Create the bottle \(name)") { job in
-            if !isSandboxed {
-                try await job.ask("Make the bottle \"\(name)\" without a sandbox?", message: "Programs in it will be able to read, change and delete your files, and use the internet.")
+            if level != .on {
+                try await job.ask("Make the bottle \"\(name)\" \(level == .off ? "without a sandbox" : "with internet")?", message: level.warning + call.caution(level, engine: engine))
             }
-            let bottle = try await call.workspace.bottles.create(name: name, engine: engine, isSandboxed: isSandboxed) { job.report($0) }
-            return ["bottle": .string(bottle.id.description), "name": .name(bottle.name), "sandbox": .bool(isSandboxed)]
+            let bottle = try await call.workspace.bottles.create(name: name, engine: engine, sandbox: level) { job.report($0) }
+            return ["bottle": .string(bottle.id.description), "name": .name(bottle.name), "sandbox": .bool(level.isSandboxed), "internet": .bool(level.hasInternet)]
         }
     }
 
@@ -75,9 +76,9 @@ extension Tool {
                 parsed[dll] = .some(nil)
             }
         }
-        // Without a sandbox, any of these can make a program load code that reaches the
-        // person's files. DYLD_ and LD_ load it into Wine itself, on the Mac.
-        let isOpen = !bottle.settings.sandbox
+        // Outside the full sandbox, any of these can make a program load code that gets at
+        // the person's files, or sends away what's in the bottle. DYLD_ and LD_ load it into Wine itself, on the Mac.
+        let level = bottle.settings.sandboxLevel, isOpen = level != .on
         let newVariables = (variables ?? [:]).filter { key, value in
             bottle.settings.environment[key] != value && (isOpen || value != nil && (key.hasPrefix("DYLD_") || key.hasPrefix("LD_")))
         }
@@ -86,7 +87,7 @@ extension Tool {
             + newOverrides.sorted { $0.key < $1.key }.map { "\($0.key).dll: \($0.value?.rawValue ?? "removed")" }
         return try await call.job("Change the bottle \(bottle.name)") { [parsed] job in
             if !lines.isEmpty {
-                try await call.ask(job, about: bottle, "Change what programs in \"\(bottle.name)\" start with?", message: (isOpen ? "The bottle has no sandbox, so a program that loads other code because of this can read, change and delete your files." : "This makes macOS load code into everything that runs in the bottle.")
+                try await call.ask(job, about: bottle, "Change what programs in \"\(bottle.name)\" start with?", message: (level == .off ? "The bottle has no sandbox, so a program that loads other code because of this can read, change and delete your files." : level == .withInternet ? "Programs in the bottle can use the internet, so one that loads other code because of this can send away what is in the bottle and its folders." : "This makes macOS load code into everything that runs in the bottle.")
                     + "\n\n" + lines.map { PlainText.visible($0) }.joined(separator: "\n"))
             }
             var changed = bottle

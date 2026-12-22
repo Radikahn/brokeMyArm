@@ -123,19 +123,19 @@ struct FolderTests {
     }
 
     @Test func sharingBetweenBottles() async throws {
-        let boxed = try await store.create(name: "Boxed"), open = try await store.create(name: "Open", isSandboxed: false)
+        let boxed = try await store.create(name: "Boxed"), open = try await store.create(name: "Open", sandbox: .off)
         try await store.addFolder(folder(), to: boxed.id)
         // A sandboxed program could leave something there that then runs without the sandbox.
         for name in ["disk/Games", "disk", "disk/Games/Sub"] {
-            await #expect(throws: CoreError.folderSharedAcrossSandbox(path: test.directory.path(name).path, bottle: "Boxed", isSandboxed: true)) {
+            await #expect(throws: CoreError.folderSharedAcrossSandbox(path: test.directory.path(name).path, bottle: "Boxed", sandbox: .on)) {
                 try await store.addFolder(folder(name), to: open.id)
             }
         }
         let copy = try await store.duplicate(boxed.id, as: "Copy")
         #expect(copy.settings.folders == (try store.bottle(boxed.id).settings.folders))
-        await #expect(throws: CoreError.self) { try await store.setSandboxed(copy.id, false) }
+        await #expect(throws: CoreError.self) { try await store.setSandbox(copy.id, .off) }
         try await store.removeFolder("D", from: boxed.id)
-        _ = try await store.setSandboxed(copy.id, false)
+        _ = try await store.setSandbox(copy.id, .off)
         // The first sandboxed run would turn the sandbox on for good.
         try await store.addFolder(folder(), to: open.id)
         await #expect(throws: CoreError.self) { try await runner.launch(LaunchRequest(program: test.program(), isSandboxed: true), in: open.id) }
@@ -172,7 +172,7 @@ struct FolderTests {
     // MARK: Starting
 
     @Test func launchInAFolder() async throws {
-        let bottle = try await store.create(name: "A", isSandboxed: false)
+        let bottle = try await store.create(name: "A", sandbox: .off)
         let program = try test.program("disk/Games/X/x.exe")
         try await store.addFolder(folder(), to: bottle.id)
         for given in [#"D:\X\x.exe"#, "d:/X/x.exe", program] {

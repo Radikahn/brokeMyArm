@@ -93,7 +93,7 @@ func drawAll() async throws {
     await installing.model.newGame?.finishScanning()
     if let sheet = installing.model.newGame, let new = sheet.installation {
         try await draw("8-installer", size: nil, NewGameSheet(sheet: sheet, model: installing.model))
-        sheet.isSandboxed = false
+        sheet.sandbox = .off
         try await draw("8-installer-no-sandbox", size: nil, NewGameSheet(sheet: sheet, model: installing.model))
         installing.model.install(new, icon: nil)
         while installing.model.installations.isEmpty { try await Task.sleep(for: .milliseconds(50)) }

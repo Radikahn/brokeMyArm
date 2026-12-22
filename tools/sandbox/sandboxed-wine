@@ -212,7 +212,7 @@ EOF
   # An IPv4 address written as one of IPv6 (::ffff:0.0.0.0) doesn't count as
   # "localhost", so close the port for all of IPv6. Not for the web's two ports: if
   # this Mac has a web server, a program can reach it that way.
-  netstat -anp tcp | awk '$6 == "LISTEN" { sub(/.*[.]/, "", $4); if ($4 < 49152) print $4 }' | sort -un |
+  /usr/sbin/netstat -anp tcp | awk '$6 == "LISTEN" { sub(/.*[.]/, "", $4); if ($4 < 49152) print $4 }' | sort -un |
     while read -r port; do
       echo "(deny network-outbound (remote ip4 \"localhost:$port\"))"
       case $port in 80|443) host=localhost ;; *) host='*' ;; esac

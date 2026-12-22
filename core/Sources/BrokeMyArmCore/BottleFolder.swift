@@ -202,6 +202,10 @@ extension BottleStore {
         FolderRules(home: FileManager.default.homeDirectoryForCurrentUser, bottles: directory, engines: [engines.directory] + engines.all().map(\.directory))
     }
 
+    /// The path that macOS itself uses for a folder, without links in it. Throws if
+    /// there's no folder to open.
+    public static func realFolderPath(_ folder: URL) throws -> String { try FolderRules.realFolder(folder) }
+
     /// Things worth telling the person about a folder before they use it for a bottle.
     /// Throws if it can't be a drive at all.
     /// - Parameter id: Nil for a bottle that doesn't exist yet.

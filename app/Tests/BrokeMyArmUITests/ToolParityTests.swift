@@ -25,6 +25,8 @@ struct ToolParityTests {
         "repeatInstaller": .tool("run_installer"), "run": .tool("run_program"), "setGameSetting": .tool("update_game"),
         "setSandboxed": .tool("set_sandbox"), "show": .tool("show_in_app"), "startAdding": .tool("add_game"), "state": .tool("list_library"),
         "stop": .tool("stop_bottle"), "update": .tool("update_game"), "updateBottle": .tool("update_bottle"),
+        "addFolder": .tool("add_folder"), "files": .tool("remove_game"), "folderNotes": .tool("add_folder"), "folderStatus": .tool("get_bottle"),
+        "moveFolder": .tool("move_folder"), "removeFolder": .tool("remove_folder"),
         "adoptRunningGames": .none("The app's own bookkeeping when it starts."),
         "answer": .none("Only the person answers an assistant's question."),
         "cancelAdditions": .none("For quitting the app."),
@@ -41,6 +43,7 @@ struct ToolParityTests {
 
     /// What views and models call in `core/` themselves, without `AppModel`.
     static let core: [String: Reach] = [
+        "files": .tool("remove_game"), "folderNotes": .tool("add_folder"), "removeGame": .tool("remove_game"),
         "activity": .tool("list_library"), "addGame": .tool("add_game"), "all": .tool("list_library"), "changeEngine": .tool("change_engine"),
         "create": .tool("create_bottle"), "delete": .tool("delete_bottle"), "duplicate": .tool("duplicate_bottle"), "estimate": .tool("add_game"),
         "finishInstallation": .tool("finish_installation"), "forgetGame": .tool("remove_game"), "gameSettings": .tool("get_game"),

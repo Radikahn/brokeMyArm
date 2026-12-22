@@ -20,6 +20,10 @@ work=$(mktemp -d "$cache/probes.XXXXXX")
 stop_wine() { # ends everything in the probes' prefix and waits until it's gone
   WINEPREFIX=$work/run/prefix "$engine/bin/wineserver" -k 2>/dev/null || true
   WINEPREFIX=$work/run/prefix "$engine/bin/wineserver" -w 2>/dev/null || true
+  # A probe that hangs without our wow64cpu fix outlives the server, and Rosetta
+  # keeps a processor core busy in it. [^/] stands for a backslash, which only the
+  # Windows programs themselves have there.
+  pkill -KILL -f "$(basename "$work")[^/]bin" || true
 }
 trap 'stop_wine; rm -rf "$work"' EXIT
 mkdir "$work/bin"

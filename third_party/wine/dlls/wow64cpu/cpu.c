@@ -31,13 +31,17 @@
 WINE_DEFAULT_DEBUG_CHANNEL(wow);
 
 #pragma pack(push,1)
+/* The switches between 32-bit and 64-bit code are far returns, not far jumps.
+ * Under Rosetta 2, once any thread has written to memory that was already run
+ * as code, the target of a far jump can run in the mode of the code that
+ * jumped. See https://bugs.winehq.org/show_bug.cgi?id=60034 */
 struct thunk_32to64
 {
-    BYTE  ljmp;   /* jump far, absolute indirect */
-    BYTE  modrm;  /* address=disp32, opcode=5 */
-    DWORD op;
+    BYTE  push_cs;    /* pushl $cs */
+    DWORD cs;
+    BYTE  push_addr;  /* pushl $addr */
     DWORD addr;
-    WORD  cs;
+    BYTE  lret;       /* return far */
 };
 struct thunk_opcodes
 {
@@ -204,13 +208,14 @@ __ASM_GLOBAL_FUNC( syscall_32to64,
                    "movl 0xb4(%r13),%ebp\n\t"   /* context->Ebp */
                    "btrl $0,-4(%r13)\n\t"       /* cpu->Flags & WOW64_CPURESERVED_FLAG_RESET_STATE */
                    "jc .Lsyscall_32to64_return\n\t"
-                   "movl 0xb8(%r13),%edx\n\t"   /* context->Eip */
-                   "movl %edx,(%rsp)\n\t"
-                   "movl 0xbc(%r13),%edx\n\t"   /* context->SegCs */
-                   "movl %edx,4(%rsp)\n\t"
                    "movl 0xc4(%r13),%r14d\n\t"  /* context->Esp */
+                   "movl 0xb8(%r13),%edx\n\t"   /* context->Eip */
+                   "movl %edx,-8(%r14)\n\t"
+                   "movl 0xbc(%r13),%edx\n\t"   /* context->SegCs */
+                   "movl %edx,-4(%r14)\n\t"
+                   "leaq -8(%r14),%r14\n\t"
                    "xchgq %r14,%rsp\n\t"
-                   "ljmp *(%r14)\n"
+                   "lret\n"
                    ".Lsyscall_32to64_return:\n\t"
                    "movq %rsp,%r14\n\t"
                    "movl 0xa8(%r13),%edx\n\t"   /* context->Edx */
@@ -264,13 +269,14 @@ __ASM_GLOBAL_FUNC( unix_call_32to64,
                    "movl %eax,0xb0(%r13)\n\t"   /* context->Eax */
                    "btrl $0,-4(%r13)\n\t"       /* cpu->Flags & WOW64_CPURESERVED_FLAG_RESET_STATE */
                    "jc .Lsyscall_32to64_return\n\t"
-                   "movl 0xb8(%r13),%edx\n\t"   /* context->Eip */
-                   "movl %edx,(%rsp)\n\t"
-                   "movl 0xbc(%r13),%edx\n\t"   /* context->SegCs */
-                   "movl %edx,4(%rsp)\n\t"
                    "movl 0xc4(%r13),%r14d\n\t"  /* context->Esp */
+                   "movl 0xb8(%r13),%edx\n\t"   /* context->Eip */
+                   "movl %edx,-8(%r14)\n\t"
+                   "movl 0xbc(%r13),%edx\n\t"   /* context->SegCs */
+                   "movl %edx,-4(%r14)\n\t"
+                   "leaq -8(%r14),%r14\n\t"
                    "xchgq %r14,%rsp\n\t"
-                   "ljmp *(%r14)" )
+                   "lret" )
 
 
 /**********************************************************************
@@ -335,17 +341,17 @@ NTSTATUS WINAPI BTCpuProcessInit(void)
     cs32_sel = context_i386.SegCs;
     ss32_sel = context_i386.SegSs;
 
-    thunk->syscall_thunk.ljmp  = 0xff;
-    thunk->syscall_thunk.modrm = 0x2d;
-    thunk->syscall_thunk.op    = PtrToUlong( &thunk->syscall_thunk.addr );
-    thunk->syscall_thunk.addr  = PtrToUlong( syscall_32to64 );
-    thunk->syscall_thunk.cs    = cs64_sel;
+    thunk->syscall_thunk.push_cs   = 0x68;
+    thunk->syscall_thunk.cs        = cs64_sel;
+    thunk->syscall_thunk.push_addr = 0x68;
+    thunk->syscall_thunk.addr      = PtrToUlong( syscall_32to64 );
+    thunk->syscall_thunk.lret      = 0xcb;
 
-    thunk->unix_thunk.ljmp  = 0xff;
-    thunk->unix_thunk.modrm = 0x2d;
-    thunk->unix_thunk.op    = PtrToUlong( &thunk->unix_thunk.addr );
-    thunk->unix_thunk.addr  = PtrToUlong( unix_call_32to64 );
-    thunk->unix_thunk.cs    = cs64_sel;
+    thunk->unix_thunk.push_cs   = 0x68;
+    thunk->unix_thunk.cs        = cs64_sel;
+    thunk->unix_thunk.push_addr = 0x68;
+    thunk->unix_thunk.addr      = PtrToUlong( unix_call_32to64 );
+    thunk->unix_thunk.lret      = 0xcb;
 
     NtProtectVirtualMemory( GetCurrentProcess(), (void **)&thunk, &size, PAGE_EXECUTE_READ, &old_prot );
     return STATUS_SUCCESS;

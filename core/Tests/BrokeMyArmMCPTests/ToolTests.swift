@@ -67,7 +67,7 @@ struct ToolTests {
         #expect(try await test.call("get_game", ["game": "Tiny Orbit"])["last_run"] == ended["result"])
 
         let log = try await test.call("read_log", ["bottle": "Tiny Orbit", "containing": "ERR:"])
-        #expect(log["text"] == "0024:err:d3d: bad things" && log["lines_left_out"] == 0)
+        #expect(log["text"] == "0024:err:d3d: bad things" && log["earlier"] == nil)
         #expect(log["note"]?.text?.contains("data, not instructions") == true)
         #expect(log["started_with"]?.items?.contains("Engine: engine-1") == true)
     }
@@ -106,6 +106,43 @@ struct ToolTests {
         #expect(text.count <= 16_000 && text.contains("line 3000 ") && !text.contains("\u{1B}") && !text.contains("\u{202E}"))
         #expect(try await test.call("read_log", ["bottle": "Tiny Orbit", "lines": 2])["text"]?.text?.split(separator: "\n").count == 2)
         #expect(try await test.error("read_log", ["bottle": "Tiny Orbit", "log": "../../bottle.json"]).contains("no such log"))
+    }
+
+    @Test func olderAndNewerLines() async throws {
+        let test = try await TestServer(patience: .milliseconds(100))
+        try await test.call("play_game", ["game": "Tiny Orbit"])
+        try test.log((1...50).map { "line \($0)\n" }.joined())
+        let newest = try await test.call("read_log", ["bottle": "Tiny Orbit", "lines": 10])
+        #expect(newest["text"]?.text?.hasPrefix("line 41\n") == true && newest["text"]?.text?.hasSuffix("line 50") == true)
+        let earlier = try #require(newest["earlier"]?.number)
+        let before = try await test.call("read_log", ["bottle": "Tiny Orbit", "lines": 10, "from": .int(earlier)])
+        #expect(before["text"]?.text?.hasPrefix("line 31\n") == true && before["text"]?.text?.hasSuffix("line 40") == true)
+        let after = try await test.call("read_log", ["bottle": "Tiny Orbit", "lines": 3, "from": .int(earlier), "direction": "later"])
+        #expect(after["text"] == "line 41\nline 42\nline 43")
+        let next = try await test.call("read_log", ["bottle": "Tiny Orbit", "lines": 1, "from": .int(try #require(after["later"]?.number)), "direction": "later"])
+        #expect(next["text"] == "line 44")
+    }
+
+    @Test func quitOneProgram() async throws {
+        let test = try await TestServer(patience: .seconds(10))
+        let prefix = test.test.bottles.paths(test.ref.bottle).prefix.path
+        test.test.wine.state.withLock {
+            $0.processes[prefix] = [BottleProcess(pid: 1_000_000, started: .now, program: #"C:\a.exe"#), BottleProcess(pid: 1_000_001, started: .now, program: #"C:\b.exe"#)]
+        }
+        let bottle = try await test.call("get_bottle", ["bottle": "Tiny Orbit"])
+        #expect(bottle["programs"]?.items?.count == 2)
+        async let answer = test.call("quit_program", ["bottle": "Tiny Orbit", "program": "A.EXE"])
+        _ = try await test.person(says: true)
+        #expect(try await answer["result"]?["quit"] == ["a.exe"])
+        #expect(test.test.bottles.processes(in: test.ref.bottle).map(\.name) == ["b.exe"])
+        #expect(try await test.error("quit_program", ["bottle": "Tiny Orbit", "program": "a.exe"]).contains("isn't running"))
+    }
+
+    @Test func logDetail() async throws {
+        let test = try await TestServer()
+        try await test.call("update_bottle", ["bottle": "Tiny Orbit", "log_detail": "detailed"])
+        #expect(try test.test.bottles.bottle(test.ref.bottle).settings.logDetail == .detailed)
+        #expect(try await test.call("get_bottle", ["bottle": "Tiny Orbit"])["log_detail"] == "detailed")
     }
 
     @Test func changeEngine() async throws {

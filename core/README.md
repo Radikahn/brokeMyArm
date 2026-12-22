@@ -11,6 +11,7 @@ $bma bottle create "My game"          # sandboxed; launchers need --no-sandbox, 
 $bma inspect ~/Games/MyGame/game.exe
 $bma run "My game" ~/Games/MyGame/game.exe --method wine -- -windowed
 $bma logs "My game"
+$bma logs "My game" --severity warning --times   # also --search, --program, --list
 $bma ps                               # what runs in any bottle, whatever started it
 $bma quit "My game" game.exe          # one program; `bma stop` ends the whole bottle
 ```

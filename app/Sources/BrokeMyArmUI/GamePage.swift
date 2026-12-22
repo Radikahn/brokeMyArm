@@ -184,7 +184,7 @@ struct GamePage: View {
     private var fileSection: some View {
         Section("Files") {
             LabeledContent("Game folder") { Button("Show in Finder") { Finder.showFiles(of: entry) } }
-            LabeledContent("Logs") { Button("Show Logs") { openWindow(value: LogTarget(entry)) } }
+            LabeledContent("Logs") { Button("Show Logs") { model.openLogs(LogTarget(entry), openWindow) } }
             LabeledContent("Other programs") {
                 Menu("Run Another Program") { OtherPrograms(entry: entry, model: model, details: details) }.fixedSize()
             }
@@ -195,7 +195,7 @@ struct GamePage: View {
         ToolbarItem {
             Menu("More", systemImage: "ellipsis.circle") {
                 Button("Show in Finder") { Finder.showFiles(of: entry) }
-                Button("Show Logs") { openWindow(value: LogTarget(entry)) }
+                Button("Show Logs") { model.openLogs(LogTarget(entry), openWindow) }
                 Menu("Run Another Program") { OtherPrograms(entry: entry, model: model, details: details) }
                 Divider()
                 Button("Remove…", role: .destructive) {
@@ -277,7 +277,7 @@ private struct ReportView: View {
         NoteBox(symbol: "exclamationmark.triangle.fill", tint: .orange, title: report.title, message: report.message) {
             ForEach(report.suggestions, id: \.self) { suggestion in
                 Button(title(suggestion)) {
-                    if suggestion == .readLog { openWindow(value: LogTarget(entry)) } else { Task { await model.follow(suggestion, for: entry.id) } }
+                    if suggestion == .readLog { model.openLogs(LogTarget(entry), openWindow) } else { Task { await model.follow(suggestion, for: entry.id) } }
                 }
                 .help(help(suggestion))
             }

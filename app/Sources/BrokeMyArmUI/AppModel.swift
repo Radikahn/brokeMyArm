@@ -67,6 +67,8 @@ public final class AppModel {
     public internal(set) var assistantSettings = AssistantSettings()
 
     private let monitor: ActivityMonitor
+    /// What the log window shows. See `openLogs`.
+    @ObservationIgnored public private(set) lazy var logWindow = LogModel(workspace: workspace)
     private var starting: Set<GameRef> = []
     private var stopping: Set<Bottle.ID> = []
     /// Games whose end is still to be explained, including ones that an earlier

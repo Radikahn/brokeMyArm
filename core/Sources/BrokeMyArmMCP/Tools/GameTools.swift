@@ -75,17 +75,18 @@ extension Tool {
         If it ended, the result says why and what to try. wait_for_job tells how it ends later, read_log shows its messages meanwhile. \
         It opens a window on the person's screen.
         """,
-        parameters: Parameter.game + [.number("watch_seconds", "How long to watch for a crash before answering. Defaults to 10.", in: 0...30)]
+        parameters: Parameter.game + [.number("watch_seconds", "How long to watch for a crash before answering. Defaults to 10.", in: 0...30), .flag("detailed_log", "true to log much more for this run, to find out why it fails. It can slow the game a lot.")]
     ) { call in
         let found = try call.game()
         let isOurs = await call.server.runs.isFollowing(found.ref)
         if !isOurs && call.isRunning(found) {
             throw ToolError("\(found.game.name) is already running. read_log shows its messages, and stop_bottle ends it.")
         }
+        let isDetailed = call.flag("detailed_log") == true
         let patience = call.number("watch_seconds").map { Duration.seconds($0) } ?? min(.seconds(10), call.server.patience)
         // Whatever else it was called with, the same game is the same job.
         return try await call.job("Play \(found.game.name)", key: "play \(found.ref)", patience: patience, canCancel: false) { job in
-            try await call.server.runs.play(found, call.workspace, job)
+            try await call.server.runs.play(found, call.workspace, job, logDetail: isDetailed ? .detailed : nil)
         }
     }
 
@@ -218,12 +219,12 @@ actor Runs {
     func willStop(_ id: Bottle.ID) { stopped.insert(id) }
 
     /// Plays a game until it ends, and says how that went.
-    func play(_ found: FoundGame, _ workspace: Workspace, _ job: Job) async throws -> JSON {
+    func play(_ found: FoundGame, _ workspace: Workspace, _ job: Job, logDetail: LogDetail? = nil) async throws -> JSON {
         following.insert(found.ref)
         defer { following.remove(found.ref) }
         stopped.remove(found.bottle.id)
         let started = Date.now, id = found.bottle.id
-        let running = try await workspace.runner.launch(game: found.game.id, in: id)
+        let running = try await workspace.runner.launch(game: found.game.id, in: id, logDetail: logDetail)
         job.report("The game is running", advice: "read_log shows its messages, wait_for_job tells when and how it ends, and stop_bottle ends it.")
         var status: ExitStatus? = await running.waitUntilEnded()
         let duration = Date.now.timeIntervalSince(started)

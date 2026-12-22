@@ -37,7 +37,7 @@ public struct MainView: View {
             if url.isFileURL {
                 model.startAdding(url)
             } else if let page = AppPage(url: url) {
-                Task { if let logs = await model.show(page) { openWindow(value: logs) } }
+                Task { if let logs = await model.show(page) { model.openLogs(logs, openWindow) } }
             }
         }
         .frame(minWidth: 720, minHeight: 460)

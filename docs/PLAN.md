@@ -91,7 +91,7 @@ Still open:
 
 - **Needs a person or the display:** see [What to check in person](#what-to-check-in-person).
 - **Real launchers** haven't been tried. Only pretend ones of our own have. See [launchers.md](launchers.md#the-first-real-try).
-- **The real launchers' installers** haven't been run. The tools they are made with have (see [launchers.md](launchers.md#the-tools-that-installers-are-made-with)); a WiX bundle's .NET window is still unclicked and unseen.
+- **The real launchers' installers** haven't been run. The tools they are made with have (see [launchers.md](launchers.md#the-tools-that-installers-are-made-with)); a WiX bundle's .NET window draws correctly but hasn't been seen on a screen or clicked.
 - **`tools/game-test`** doesn't measure speed over time, send input, record sound or test full screen. Nobody has needed it enough to build it.
 - **Keys sent into Wine** during a `tools/game-test` run with the screen locked didn't reach the game, and we don't know why.
 

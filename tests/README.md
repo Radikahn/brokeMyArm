@@ -83,7 +83,7 @@ that needs Mono wants `--env WINEDLLOVERRIDES=mscoree=b`.
 | `events.log` | What the harness saw, one JSON object per line |
 
 A picture with `"source": "frame"` is the back buffer the program was about to
-present. `"source": "window"` is what GDI holds for the window, taken when the
+present. `"source": "layered"` is what a program handed to Windows for a layered window, such as a WPF installer's. `"source": "window"` is what GDI holds for the window, taken when the
 program hasn't presented for two seconds: that's how you see a message box or a
 launcher.
 

@@ -12,7 +12,7 @@ cache=${BMA_CACHE:-$HOME/Library/Caches/brokemyarm}
 cc=$(echo "$cache"/toolchains/llvm-mingw-*/bin)
 work=$(mktemp -d "$cache/window-test.XXXXXX")
 export WINEPREFIX=$work/prefix
-trap '"$engine/bin/wineserver" -k 2>/dev/null || true; rm -rf "$work"' EXIT
+trap '"$engine/bin/wineserver" -k 2>/dev/null || true; "$engine/bin/wineserver" -w || true; rm -rf "$work"' EXIT
 mkdir "$work/home"
 
 clang -arch x86_64 -fobjc-arc -Wno-deprecated-declarations -dynamiclib -framework Cocoa \
@@ -21,7 +21,7 @@ clang -arch x86_64 -fobjc-arc -Wno-deprecated-declarations -dynamiclib -framewor
 "$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/window-64.exe" "$here/window.c" -ld3d11 -ldxgi -lgdi32 -luser32 -luuid
 
 # A scratch HOME keeps the new prefix from linking to your real folders.
-export HOME=$work/home WINEDEBUG=${WINEDEBUG:--all} WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d"
+export HOME=$work/home WINEDEBUG=${WINEDEBUG:--all} WINEDLLOVERRIDES="mscoree,mshtml,appwiz.cpl=;winemenubuilder.exe=d"
 export DXMT_LOG_LEVEL=${DXMT_LOG_LEVEL:-none} DXMT_LOG_PATH=none DXMT_SHADER_CACHE_PATH=$work
 "$engine/bin/wine" wineboot -i > /dev/null 2>&1
 "$engine/bin/wineserver" -w

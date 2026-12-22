@@ -198,7 +198,7 @@ struct MethodOptions: View {
     let advice: MethodAdvice?
 
     var body: some View {
-        Text(advice?.recommended.map { "Automatic (\($0.name))" } ?? "Automatic").tag(MethodChoice.automatic)
+        Text(advice?.recommended.map { "Automatic: \($0.name)" } ?? "Automatic").tag(MethodChoice.automatic)
         Divider()
         ForEach(advice?.assessments ?? MethodAdvice(program: nil, engine: nil).assessments) { assessment in
             Text(assessment.method.name).tag(MethodChoice.method(assessment.id)).selectionDisabled(!assessment.canBeForced)

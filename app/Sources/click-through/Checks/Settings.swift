@@ -10,17 +10,19 @@ let settingsChecks = [
     Check(name: "game-settings", prepare: { samples in samples.model.selection = .game(try await samples.addAll()[1]) }) { app in
         let game = game(app)
         try app.checkLabels("a game's page")
+        try app.press("Graphics method")
+        try app.checkLabels("the graphics methods")
         try app.expect("the methods") { Driver.elements.contains { $0.name?.hasPrefix("Wine built-in (OpenGL)") == true } }
         let wine = try app.main { try require(Driver.elements.compactMap(\.name).first { $0.hasPrefix("Wine built-in (OpenGL)") }, "Wine method") }
         try app.press(wine)
         try app.expect("the method to change") { game()?.graphicsMethod == .method(.wine) }
-        try app.choose("1920 × 1080", from: "Size")
+        try app.choose("1920 × 1080", from: "Window size")
         try app.expect("the size to change") { game()?.desktop == DesktopSize(width: 1920, height: 1080) }
         // The samples' engine can't scale a window, and the page says so.
         try app.see(Engine.windowCaution)
-        try app.choose("Let the game decide", from: "Size")
+        try app.choose("Let the game decide", from: "Window size")
         try app.expect("no size") { game() != nil && game()?.desktop == nil }
-        try app.choose("Custom…", from: "Size")
+        try app.choose("Custom…", from: "Window size")
         try app.type("1400", into: "Width", thenReturn: true)
         try app.expect("a width of its own") { game()?.desktop?.width == 1400 }
         // What makes no sense isn't taken.
@@ -28,6 +30,7 @@ let settingsChecks = [
         try app.value(of: "Width", is: "1400")
         // Going elsewhere saves too.
         try app.type("800", into: "Height")
+        try app.press("Advanced")
         try app.type("-window  -skip", into: "Arguments")
         try app.expect("a height of its own") { game()?.desktop?.height == 800 }
         try app.type("Signal", into: "Name", thenReturn: true)
@@ -49,6 +52,7 @@ let settingsChecks = [
         samples.model.selection = .game(ref)
     }) { app in
         let game = game(app)
+        try app.seeNo(Engine.windowCaution)
         try app.choose("Full Screen", from: "Starts as")
         try app.expect("full screen") { game()?.startsInFullScreen == true }
         try app.choose("Window", from: "Starts as")
@@ -65,6 +69,7 @@ let settingsChecks = [
     Check(name: "engine-and-sandbox", prepare: { samples in samples.model.selection = .game(try await samples.addAll()[1]) }) { app in
         let bottle = bottle(app)
         let other = try app.main { try require(app.model.engines.first { $0.id != app.model.selectedGame?.bottle.settings.engine }, "second engine") }
+        try app.press("Advanced")
         try app.choose(other.displayName, from: "Engine")
         try app.see("Wine's own files in this bottle are replaced")
         try app.press("Change Engine")

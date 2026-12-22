@@ -3,19 +3,23 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// One game: play it, change how it runs, and find out what went wrong.
-struct GamePage: View {
+public struct GamePage: View {
     let entry: GameEntry
     let model: AppModel
     @State private var asksToRemove = false
     @State private var files: GameFiles?
     @State private var newEngine: Engine?
+    @State private var missingDrives: [FolderStatus] = []
+    @State private var showsMethods: Bool
     @State private var showsAdvanced: Bool
     @Environment(\.openWindow) private var openWindow
 
-    init(entry: GameEntry, model: AppModel) {
+    /// - Parameter isExpanded: Whether the graphics methods and the advanced settings show from the start.
+    public init(entry: GameEntry, model: AppModel, isExpanded: Bool = false) {
         self.entry = entry
         self.model = model
-        _showsAdvanced = State(initialValue: !entry.bottle.settings.dllOverrides.isEmpty || !entry.bottle.settings.environment.isEmpty)
+        _showsMethods = State(initialValue: isExpanded)
+        _showsAdvanced = State(initialValue: isExpanded)
     }
 
     private var details: GameDetails? { model.details[entry.id] }
@@ -23,46 +27,24 @@ struct GamePage: View {
     private var state: GameState { model.state(of: entry) }
     private var engine: Engine? { model.engine(for: entry.bottle) }
 
-    var body: some View {
+    public var body: some View {
         Form {
             Section {
-                GameHeader(entry: entry, model: model, details: details)
-                if let report = model.reports[entry.id] { ReportView(report: report, entry: entry, model: model) }
-                if let problem = details?.problem { FootNote(text: problem, isWarning: true) }
-                if let step = model.engineChanges[entry.bottle.id] {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text("\(step.message)…").foregroundStyle(.secondary)
-                    }
-                }
+                header
+                problems
             }
-            graphics
-            window
-            launch
+            display
             if let recipe = model.recipe(for: entry), !recipe.settings.isEmpty { GameSettingsSection(recipe: recipe, entry: entry, model: model) }
-            safety
-            fileSection
-            FoldersSection(bottle: entry.bottle, model: model, isBusy: state.isActive)
-            Section {
-                // Not a DisclosureGroup: VoiceOver can't open those.
-                Button { showsAdvanced.toggle() } label: {
-                    HStack {
-                        Text("Advanced")
-                        Spacer()
-                        Image(systemName: "chevron.right").foregroundStyle(.secondary).rotationEffect(.degrees(showsAdvanced ? 90 : 0)).accessibilityHidden(true)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityValue(showsAdvanced ? "Expanded" : "Collapsed")
-                if showsAdvanced { AdvancedSettings(bottle: entry.bottle, sharedWith: hasOwnBottle ? "" : " These settings apply to every game in this bottle.", model: model) }
-            }
+            game
+            advanced
+            if showsAdvanced { FoldersSection(bottle: entry.bottle, model: model, isBusy: state.isActive) }
         }
         .formStyle(.grouped)
         .navigationTitle(entry.name)
         .navigationSubtitle(state == .running ? "Running" : "")
         // Again when the game ends, because it saves its settings then.
         .task(id: "\(entry.game.program) \(entry.bottle.settings.engine ?? "") \(state.isActive)") { await model.loadDetails(entry.id) }
+        .task(id: "\(entry.bottle.settings.folders) \(state.isActive)") { missingDrives = await model.folderStatus(entry.bottle).filter { $0.state.problem != nil } }
         .toolbar { toolbar }
         .confirmationDialog("Change the engine to \(newEngine?.displayName ?? "")?", isPresented: Binding { newEngine != nil } set: { if !$0 { newEngine = nil } }, presenting: newEngine) { engine in
             Button("Change Engine") { Task { await model.changeEngine(entry.bottle.id, to: engine.id) } }
@@ -110,68 +92,143 @@ struct GamePage: View {
 
     // MARK: Sections
 
-    private var graphics: some View {
-        Section {
-            MethodRow(title: advice?.recommended.map { "Automatic: \($0.name)" } ?? "Automatic", detail: advice?.explanation ?? "Picks the method that fits the game.",
-                      isWarning: advice.map { $0.recommended == nil } ?? false, isSelected: entry.game.graphicsMethod == .automatic, isEnabled: true) { choose(.automatic) }
+    private var header: some View {
+        PageHeader(name: entry.name, icon: model.icons.icon(for: entry.programURL)) {
+            if let program = details?.program { ProgramFacts(program: program) }
+            switch state {
+            case .running: StatusLabel.running
+            case .bottleBusy: StatusLabel.plain("Another program is running in this bottle")
+            default: StatusLabel.plain(LastPlayed.text(entry.game.lastPlayed))
+            }
+        } actions: {
+            PlayButton(entry: entry, model: model, size: .large)
+        }
+    }
+
+    @ViewBuilder private var problems: some View {
+        let report = model.reports[entry.id]
+        if let report { ReportView(report: report, entry: entry, model: model) }
+        if let problem = details?.problem { FootNote(text: problem, isWarning: true) }
+        if let step = model.engineChanges[entry.bottle.id] {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("\(step.message)…").foregroundStyle(.secondary)
+            }
+        }
+        // A report has its own advice about the engine.
+        if report == nil, !state.isActive, let program = details?.program, let caution = engine?.caution(for: program.bitness) {
+            let better = EngineStore.recommended(for: program, among: model.engines).flatMap { $0.caution(for: program.bitness) == nil ? $0 : nil }
+            note(caution, isWarning: true, better: better, label: "Change to an engine without this problem")
+        }
+        if state == .running { FootNote(text: "What you change here applies the next time you play.") }
+    }
+
+    /// A note about the engine, with a way to change to one that doesn't need it.
+    private func note(_ text: String, isWarning: Bool = false, better: Engine?, label: String) -> some View {
+        HStack(spacing: 12) {
+            FootNote(text: text, isWarning: isWarning)
+            if let better {
+                Button("Change Engine…") { newEngine = better }
+                    .disabled(isEngineLocked)
+                    .help(state.isActive ? "Quit the game first" : "Change to \(EngineNames.name(of: better, among: model.engines))")
+                    .accessibilityLabel(label)
+            }
+        }
+    }
+
+    private var isEngineLocked: Bool { state.isActive || model.engineChanges[entry.bottle.id] != nil }
+
+    /// What the picture looks like: the window, and what draws in it.
+    private var display: some View {
+        Section("Display") {
+            let isScaled = engine?.showsDesktopsAtAnySize ?? false
+            DesktopPicker(desktop: entry.game.desktop) { size in model.update(entry.id) { $0.desktop = size } }
+            if entry.game.desktop == nil {
+                FootNote(text: "The game makes its own windows and may switch to full screen. This hasn't been tested much, so go back to a fixed size if the picture goes wrong.")
+            } else if isScaled {
+                Picker("Starts as", selection: Binding { entry.game.startsInFullScreen } set: { new in model.update(entry.id) { $0.startsInFullScreen = new } }) {
+                    Text("Window").tag(false)
+                    Text("Full Screen").tag(true)
+                }
+                FootNote(text: "Set the same resolution in the game's own settings. You can drag its window to any size, or use the green button for full screen.")
+            } else {
+                note("Set the same resolution in the game's own settings. \(Engine.windowCaution)", better: model.engines.first(where: \.showsDesktopsAtAnySize),
+                     label: "Change to an engine with full screen")
+            }
+            methods
+        }
+    }
+
+    @ViewBuilder private var methods: some View {
+        let chosen: MethodAssessment? = if case .method(let id) = entry.game.graphicsMethod { advice?[id] } else { nil }
+        let problems = chosen?.problems.map(\.message).joined(separator: " ") ?? ""
+        let automatic = advice?.recommended.map { "Automatic: \($0.name)" } ?? "Automatic"
+        DisclosureRow(title: "Graphics method", value: chosen?.method.name ?? automatic,
+                      detail: chosen == nil ? advice?.explanation : problems.isEmpty ? chosen?.method.summary : problems,
+                      isWarning: chosen == nil ? advice.map { $0.recommended == nil } ?? false : !problems.isEmpty, isExpanded: $showsMethods)
+        if showsMethods {
+            MethodRow(title: automatic, detail: "Picks the one that fits the game. Right for almost every game.",
+                      isWarning: false, isSelected: entry.game.graphicsMethod == .automatic, isEnabled: true) { choose(.automatic) }
             ForEach(advice?.assessments ?? []) { assessment in
                 MethodRow(title: assessment.method.name,
                           detail: assessment.problems.isEmpty ? assessment.method.summary : assessment.problems.map(\.message).joined(separator: " "),
                           isWarning: !assessment.problems.isEmpty && assessment.canBeForced,
                           isSelected: entry.game.graphicsMethod == .method(assessment.id), isEnabled: assessment.canBeForced) { choose(.method(assessment.id)) }
             }
-        } header: {
-            Text("Graphics method")
-        } footer: {
-            if state == .running { Text("Changes apply the next time you play.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
         }
     }
 
     private func choose(_ method: MethodChoice) { model.update(entry.id) { $0.graphicsMethod = method } }
 
-    private var window: some View {
-        Section("Window") {
-            let isScaled = engine?.showsDesktopsAtAnySize ?? false
-            DesktopPicker(desktop: entry.game.desktop, isScaled: isScaled) { size in model.update(entry.id) { $0.desktop = size } }
-            if entry.game.desktop != nil {
-                Picker("Starts as", selection: Binding { entry.game.startsInFullScreen } set: { new in model.update(entry.id) { $0.startsInFullScreen = new } }) {
-                    Text("Window").tag(false)
-                    Text("Full Screen").tag(true)
-                }
-                .disabled(!isScaled)
-                if !isScaled {
-                    FootNote(text: Engine.windowCaution)
-                    if let better = model.engines.first(where: \.showsDesktopsAtAnySize) {
-                        Button("Use \(EngineNames.name(of: better, among: model.engines))…") { newEngine = better }
-                    }
-                }
-            }
-        }
-    }
-
-    private var launch: some View {
+    private var game: some View {
         Section("Game") {
             CommitField(title: "Name", prompt: "Name", value: entry.name) { text in
                 let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !name.isEmpty { model.update(entry.id) { $0.name = name } }
             }
-            if let choices = details?.choices, !choices.isEmpty {
-                Picker("Program to play", selection: Binding { entry.game.program } set: { new in model.update(entry.id) { $0.program = new } }) {
-                    ForEach([entry.game.program] + choices.filter { $0 != entry.game.program }, id: \.self) { Text(shortName($0)).tag($0) }
-                }
-            } else {
-                LabeledContent("Program to play", value: entry.game.programName)
-            }
-            CommitField(title: "Arguments", prompt: "None", value: ArgumentText.join(entry.game.arguments)) { text in
-                model.update(entry.id) { $0.arguments = ArgumentText.split(text) }
-            }
-            Picker("Engine", selection: Binding { engine?.id ?? "" } set: { id in if id != engine?.id { newEngine = model.engines.first { $0.id == id } } }) {
-                if engine == nil { Text("\(entry.bottle.settings.engine ?? "None") (missing)").tag("") }
-                ForEach(model.engines) { Text(EngineNames.name(of: $0, among: model.engines)).tag($0.id) }
-            }
-            .disabled(state.isActive || model.engineChanges[entry.bottle.id] != nil)
-            if let caution = details?.program.flatMap({ engine?.caution(for: $0.bitness) }) { FootNote(text: caution, isWarning: true) }
+            FilesRow(entry: entry, model: model, isBusy: state.isActive)
+            SandboxSetting(bottle: entry.bottle, name: entry.name, model: model, isDisabled: state.isActive)
         }
+    }
+
+    /// What few people need. The row says what is set there, so that nobody has to open it to find out.
+    private var advanced: some View {
+        Section {
+            DisclosureRow(title: "Advanced", detail: advancedSummary, isWarning: !missingDrives.isEmpty || engine == nil, isExpanded: $showsAdvanced)
+            if showsAdvanced {
+                launch
+                AdvancedSettings(bottle: entry.bottle, sharedWith: entry.bottle.settings.games.count > 1 ? " These settings apply to every game in this bottle." : "", model: model)
+            }
+        }
+    }
+
+    private var advancedSummary: String {
+        let settings = entry.bottle.settings
+        func count(_ number: Int, _ one: String, _ many: String) -> String? { number == 0 ? nil : number == 1 ? "1 \(one)" : "\(number) \(many)" }
+        let missing = missingDrives.map { "\($0.folder.letter):" }
+        return [missing.isEmpty ? nil : "Drive \(missing.formatted(.list(type: .and))) can't be used", engine.map { EngineNames.name(of: $0, among: model.engines) } ?? "Its engine is missing",
+                entry.game.arguments.isEmpty ? nil : "arguments",
+                count(settings.dllOverrides.count, "DLL", "DLLs"), count(settings.environment.count, "variable", "variables"),
+                count(settings.folders.count, "drive", "drives"), settings.logDetail == .normal ? nil : "log detail"]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    @ViewBuilder private var launch: some View {
+        if let choices = details?.choices, !choices.isEmpty {
+            Picker("Program to play", selection: Binding { entry.game.program } set: { new in model.update(entry.id) { $0.program = new } }) {
+                ForEach([entry.game.program] + choices.filter { $0 != entry.game.program }, id: \.self) { Text(shortName($0)).tag($0) }
+            }
+        } else {
+            LabeledContent("Program to play", value: entry.game.programName)
+        }
+        CommitField(title: "Arguments", prompt: "None", value: ArgumentText.join(entry.game.arguments)) { text in
+            model.update(entry.id) { $0.arguments = ArgumentText.split(text) }
+        }
+        Picker("Engine", selection: Binding { engine?.id ?? "" } set: { id in if id != engine?.id { newEngine = model.engines.first { $0.id == id } } }) {
+            if engine == nil { Text("\(entry.bottle.settings.engine ?? "None") (missing)").tag("") }
+            ForEach(model.engines) { Text(EngineNames.name(of: $0, among: model.engines)).tag($0.id) }
+        }
+        .disabled(isEngineLocked)
     }
 
     /// A program's path without the game's folder in front.
@@ -179,23 +236,6 @@ struct GamePage: View {
         let folder = entry.folderPath
         guard path.hasPrefix(folder + "\\") else { return path }
         return String(path.dropFirst(folder.count + 1))
-    }
-
-    private var safety: some View {
-        Section("Safety") {
-            SandboxSetting(bottle: entry.bottle, name: entry.name, model: model, isDisabled: state.isActive)
-        }
-    }
-
-    private var fileSection: some View {
-        Section("Files") {
-            LabeledContent("Game folder") { Button("Show in Finder") { Finder.showFiles(of: entry) } }
-            MoveRow(entry: entry, model: model, isBusy: state.isActive)
-            LabeledContent("Logs") { Button("Show Logs") { model.openLogs(LogTarget(entry), openWindow) } }
-            LabeledContent("Other programs") {
-                Menu("Run Another Program") { OtherPrograms(entry: entry, model: model, details: details) }.fixedSize()
-            }
-        }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -242,34 +282,6 @@ enum RunProgramPanel {
         panel.allowedContentTypes = [UTType(filenameExtension: "exe") ?? .exe]
         panel.begin { response in
             if response == .OK, let url = panel.url { Task { await model.run(url, with: entry.id) } }
-        }
-    }
-}
-
-private struct GameHeader: View {
-    let entry: GameEntry
-    let model: AppModel
-    let details: GameDetails?
-
-    var body: some View {
-        HStack(spacing: 18) {
-            GameIcon(image: model.icons.icon(for: entry.programURL), size: 88)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(entry.name).font(.title2.weight(.semibold)).lineLimit(3).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                if let program = details?.program { ProgramFacts(program: program) }
-                Text(status).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 12)
-            PlayButton(entry: entry, model: model, size: .large)
-        }
-        .padding(.vertical, 6)
-    }
-
-    private var status: String {
-        switch model.state(of: entry) {
-        case .running: "Running"
-        case .bottleBusy: "Another program is running in this bottle"
-        default: LastPlayed.text(entry.game.lastPlayed)
         }
     }
 }
@@ -345,8 +357,6 @@ private struct MethodRow: View {
 
 private struct DesktopPicker: View {
     let desktop: DesktopSize?
-    /// The engine can give the window any size and scale the picture.
-    let isScaled: Bool
     let change: (DesktopSize?) -> Void
     @State private var isCustom = false
 
@@ -354,7 +364,7 @@ private struct DesktopPicker: View {
     private enum Choice: Hashable { case size(DesktopSize), game, custom }
 
     var body: some View {
-        Picker("Size", selection: Binding(get: { choice }, set: choose)) {
+        Picker("Window size", selection: Binding(get: { choice }, set: choose)) {
             ForEach(Self.sizes, id: \.self) { Text("\(String($0.width)) × \(String($0.height))").tag(Choice.size($0)) }
             Text("Custom…").tag(Choice.custom)
             Divider()
@@ -364,9 +374,6 @@ private struct DesktopPicker: View {
             CommitField(title: "Width", prompt: "1280", value: String(desktop.width)) { resize(width: Int($0)) }
             CommitField(title: "Height", prompt: "720", value: String(desktop.height)) { resize(height: Int($0)) }
         }
-        FootNote(text: desktop == nil ? "The game makes its own windows and may switch to full screen. This hasn't been tested much, so go back to a fixed size if the picture goes wrong."
-            : isScaled ? "The game sees a screen of this size, so set the same resolution in the game's own settings. Drag its window to any size, or use the green button for full screen. The next start puts the window back where you left it."
-            : "The game runs in one Mac window of this size. Set the same resolution in the game's own settings.")
     }
 
     private var choice: Choice {

@@ -192,7 +192,7 @@ public struct LaunchPlan: Sendable, Hashable {
             throw CoreError.fileProblem(action: "open", path: path.filter { !$0.isNewline }, reason: "its path contains characters that can't be shown")
         }
         var macPath = path
-        if let match = path.wholeMatch(of: /([A-Za-z]):[\\\/](.*)/) {
+        if let match = WindowsLink.follow(path, root: { paths.root($0, folders: folders) }).wholeMatch(of: /([A-Za-z]):[\\\/](.*)/) {
             var root = paths.driveC.path
             let letter = match.1.uppercased()
             if letter != "C" {

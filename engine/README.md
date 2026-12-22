@@ -57,6 +57,8 @@ A window is presented when it covers the whole screen of a Wine desktop, and sta
 
 BrokeMyArm chooses for each game instead, with two variables that a game inherits, and that the sandbox passes on. `WINE_PRESENTED_FULLSCREEN` = `y` is the same as the second registry value. `WINE_PRESENTED_NAME` names the file `window-NAME` in the prefix, where the driver writes where the person leaves the window. The next start puts it there, or as close as the screens allow.
 
+A game that a launcher starts is a child of the launcher, so BrokeMyArm can't wrap it in a desktop or give it variables. Instead it writes `HKCU\Software\Wine\AppDefaults\game.exe\Explorer` `Desktop` for the programs in the game's folder, with `PresentedFullScreen` and `PresentedName` under `Mac Driver` next to it. Upstream Wine ignores that `Desktop` value in a program whose parent already has a desktop. Our `win32u` doesn't (`get_app_desktop` in `winstation.c`). Window messages don't cross desktops, so a game that talks to its launcher that way would not work with a window of its own, which is why it's off until someone turns it on.
+
 ```sh
 tools/test-turn engine/window-test/scale-test.sh "$engine"   # no FAIL lines, exit status 0
 ```

@@ -7,8 +7,8 @@ extension Tool {
     private static let addGame = Tool(
         "add_game", title: "Add an installed game", .changes,
         """
-        Copies a game that is already installed, given as its folder or .exe, into a bottle and lists it in the library. The original isn't changed. \
-        With copy_to the copy goes to a folder such as one on an external disk, and with in_place nothing is copied. The person is asked first. For a setup program use install_game. Copying can take minutes.
+        Adds a game that is already installed on the Mac, given as its folder or .exe, to the library. It's copied into a bottle, or to copy_to, or played \
+        where it is with in_place. The original isn't changed. The person is asked first. For a setup program use install_game.
         """,
         parameters: [
             .text("path", "The game's folder or .exe on the Mac, as a full path.").required,
@@ -16,7 +16,7 @@ extension Tool {
             .text("program", "Which program to play, relative to the folder. Defaults to the most likely one."),
             .text("bottle", "An existing bottle to add it to. Defaults to a new one."),
             .text("engine", "For a new bottle: an engine id from list_library. Defaults to the best one."),
-            .flag("sandbox", "For a new bottle, true by default. false lets it reach the internet and all of the person's files. Try internet first."),
+            .flag("sandbox", "For a new bottle, true by default. Try internet before false."),
             .internet,
             .text("copy_to", "A folder on the Mac to copy the game to, instead of into the bottle. It becomes a drive of the bottle. Full path."),
             .flag("in_place", "true to play the game from the folder it's in, without a copy."),
@@ -81,7 +81,7 @@ extension Tool {
             .text("installer", "The setup .exe or .msi on the Mac, as a full path.").required,
             .text("name", "What to call the game. Defaults to a name from the installer."),
             .text("engine", "An engine id from list_library. Defaults to the best one."),
-            .flag("sandbox", "true by default, with no internet. false lets the installer and the game reach the internet and all of the person's files. Try internet first."),
+            .flag("sandbox", "true by default, with no internet. Try internet before false."),
             .internet,
             .text("folder", "A folder on the Mac, such as one on an external disk, that the new bottle sees as drive D:, to install into. Full path."),
         ]
@@ -133,8 +133,8 @@ extension Tool {
     private static let runInstaller = Tool(
         "run_installer", title: "Run an installer again", .changes,
         """
-        Runs a bottle's installer once more, for example after it failed. If it needed the internet, set internet. without_sandbox is for \
-        what still fails then. Both count for the whole bottle and last, and with either the person is asked each time.
+        Runs a bottle's installer once more, for example after it failed. internet and without_sandbox count for the whole bottle and last. The person is \
+        asked for either.
         """,
         parameters: [.bottle, .internet, .flag("without_sandbox", "true to turn the sandbox off. Programs then reach all of the person's files.")]
     ) { call in
@@ -161,8 +161,8 @@ extension Tool {
     private static let removeGame = Tool(
         "remove_game", title: "Remove a game", .destroys,
         """
-        Takes a game out of the library. If nothing else is in its bottle, the bottle is deleted with the copy of the game and its saved games. \
-        Otherwise the files stay. delete_files also deletes the game's folder, which works only for one that BrokeMyArm made. The person is asked first.
+        Takes a game out of the library. If its bottle has nothing else, the bottle is deleted with the copy of the game and its saved games. Otherwise the \
+        files stay, unless delete_files is set. The person is asked first.
         """,
         parameters: Parameter.game + [.flag("delete_files", "true to also delete the game's folder, on a drive or in a shared bottle.")]
     ) { call in

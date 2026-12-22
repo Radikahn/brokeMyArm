@@ -7,9 +7,8 @@ extension Tool {
     private static let addFolder = Tool(
         "add_folder", title: "Give a bottle a folder", .changes,
         """
-        Shows a folder on the Mac, such as one on an external disk, to the programs in a bottle as a drive. A launcher can then keep its games there. \
-        The programs may read, change and delete everything in it, so the person has to say yes in the app. Nothing may be running in the bottle. \
-        get_bottle lists the drives a bottle has.
+        Lets the programs in a bottle use a folder on the Mac, which they see as a drive. A launcher can keep its games there. They may read, change and \
+        delete everything in it, so the person is asked. Nothing may be running in the bottle.
         """,
         parameters: [.bottle, .folder, .text("letter", "The drive letter, from D to Y. Leave it out for the first free one.")]
     ) { call in
@@ -29,8 +28,8 @@ extension Tool {
     private static let moveFolder = Tool(
         "move_folder", title: "Point a drive at another folder", .changes,
         """
-        For when the person moved or renamed a drive's folder, or it's now on another disk. Points the drive at the folder's new place, so games keep \
-        finding their files. It moves no files. The person has to say yes in the app, and nothing may be running in the bottle.
+        For when the person moved or renamed a drive's folder: points the drive at its new place. It moves no files. The person is asked, and nothing may be \
+        running in the bottle.
         """,
         parameters: [.bottle, .text("letter", "The drive letter, such as D.").required, .folder]
     ) { call in
@@ -50,8 +49,8 @@ extension Tool {
     private static let removeFolder = Tool(
         "remove_folder", title: "Take a folder away from a bottle", .changes,
         """
-        Removes a drive from a bottle, so that its programs can't reach that folder any more. The folder and its files stay on the Mac. \
-        It's refused while a game in the library is on that drive. Nothing may be running in the bottle.
+        Takes a drive away from a bottle. The folder and its files stay on the Mac. Refused while a game in the library is on that drive. Nothing may be \
+        running in the bottle.
         """,
         parameters: [.bottle, .text("letter", "The drive letter, such as D.").required]
     ) { call in

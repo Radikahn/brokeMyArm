@@ -113,7 +113,7 @@ def run(bma, work, disk, model, name, library=None):
     command = ["claude", "-p", prompt.format(files=work / "files", disk=disk / name), "--model", model, "--mcp-config", config, "--strict-mcp-config",
                "--tools", "", "--allowedTools", "mcp__brokemyarm", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--setting-sources", ""]
     try:
-        output = subprocess.run(command, cwd=folder, capture_output=True, text=True, timeout=400, stdin=subprocess.DEVNULL).stdout
+        output = subprocess.run(command, cwd=folder, capture_output=True, text=True, timeout=90 if name in WINDOWS else 300, stdin=subprocess.DEVNULL).stdout
     except subprocess.TimeoutExpired as error:
         output = (error.stdout or b"").decode()
     person.done = True

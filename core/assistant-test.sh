@@ -37,13 +37,14 @@ trap cleanup EXIT
 export BMA_CACHE=$work/cache BMA_RECIPES=$work/recipes BMA_BOTTLES=$work/library
 unset BMA_APP
 
-# A pretend game without a window. What it does is decided when it's compiled.
+# A pretend game without a window. It's added with --window game, because Wine's desktop
+# would be a window. What it does is decided when it's compiled.
 game() { # folder name bits [compiler options]
   local out=$work/files/$1/$2.exe bits=$3; shift 3
   mkdir -p "$(dirname "$out")"
   "$cc/$bits-w64-mingw32-clang" -O2 -o "$out" "$core/assistant-test.c" "$@"
 }
-add() { "$bma" game add "$work/files/$1" --name "$1" --engine "$(basename "$engine")" "${@:2}" >/dev/null; }
+add() { "$bma" game add "$work/files/$1" --name "$1" --window game --engine "$(basename "$engine")" "${@:2}" >/dev/null; }
 
 if [ ! -f "$work/ready" ]; then
   rm -rf "$work"
@@ -64,13 +65,13 @@ if [ ! -f "$work/ready" ]; then
 
   for one in "Tiny Orbit" "Star Courier" "Talking Robot" "Galaxy Chess"; do add "$one"; done
   add "Moon Golf" -- -quality ultra
-  "$bma" game add "$work/files/Deep Miner" --name "Deep Miner" --engine "$(basename "$old")" >/dev/null
+  "$bma" game add "$work/files/Deep Miner" --name "Deep Miner" --window game --engine "$(basename "$old")" >/dev/null
   # A game on a disk that isn't connected any more.
   hdiutil create -size 40m -fs APFS -volname "$(basename "$gone")" -quiet "$work/old.dmg"
   hdiutil attach -nobrowse -quiet "$work/old.dmg"
   game "Comet Racer" comet x86_64
   mkdir "$gone/Games"; cp -R "$work/files/Comet Racer" "$gone/Games/"; rm -r "$work/files/Comet Racer"
-  "$bma" game add "$gone/Games/Comet Racer" --in-place --name "Comet Racer" --engine "$(basename "$engine")" >/dev/null
+  "$bma" game add "$gone/Games/Comet Racer" --in-place --name "Comet Racer" --window game --engine "$(basename "$engine")" >/dev/null
   hdiutil detach "$gone" -quiet
   # The last run of this one is what the first task asks about.
   "$bma" game play "Tiny Orbit" >/dev/null 2>&1 || true
@@ -124,5 +125,8 @@ cat > "$work/recipes/moonbase/launcher.json" <<JSON
  "registry": [{"key": "HKEY_CURRENT_USER\\\\Environment", "name": "MOONBASE_SERVER", "text": "http://127.0.0.1:$(awk '$1 == "http" { print $2 }' "$work/ports")"},
               {"key": "HKEY_CURRENT_USER\\\\Environment", "name": "MOONBASE_SECONDS", "text": "150"}]}
 JSON
+# A copy, so that a new build in the meantime doesn't change what is tested.
+mkdir -p "$work/bin"
+cp -f "$bma" "$(dirname "$bma")/bma-log" "$work/bin/"
 [ -d "$disk" ] || hdiutil attach -nobrowse -quiet "$work/disk.dmg"
-python3 -I "$core/assistant-test.py" "$bma" "$work" "$disk" "$@"
+python3 -I "$core/assistant-test.py" "$work/bin/bma" "$work" "$disk" "$@"

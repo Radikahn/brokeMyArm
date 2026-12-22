@@ -7,8 +7,8 @@ extension Tool {
     private static let getBottle = Tool(
         "get_bottle", title: "Show a bottle", .reads,
         """
-        Everything about one bottle: its engine, sandbox, environment variables and DLL overrides, its folder on the Mac, the other folders it sees as drives with their free space, what runs in it, its snapshots and its logs, newest first. \
-        While something is being installed, what the installer left.
+        A bottle's engine, sandbox, environment variables, DLL overrides, folders that it sees as drives, what runs in it, its snapshots and its logs, newest first. During \
+        an installation, also what the installer left.
         """,
         parameters: [.bottle, .flag("size", "true to also measure how much disk space it takes, which can take a few seconds.")]
     ) { call in
@@ -53,8 +53,8 @@ extension Tool {
     private static let stopBottle = Tool(
         "stop_bottle", title: "Stop everything in a bottle", .destroys,
         """
-        Force quits every program in a bottle, including a running game. Unsaved progress in the game is lost, so ask the person first if they may be playing. \
-        If something runs that you didn't start, the person is also asked in the app.
+        Force quits everything in a bottle, including a game. Unsaved progress is lost, so ask the person first if they may be playing. If something runs that \
+        you didn't start, the app asks them too.
         """,
         parameters: [.bottle]
     ) { call in
@@ -74,8 +74,8 @@ extension Tool {
     private static let changeEngine = Tool(
         "change_engine", title: "Change a bottle's engine", .changes,
         """
-        Moves a bottle, with every game in it, to another engine, which is a build of Wine. get_game lists the engines and which one is recommended. \
-        Games, saved games and settings stay. Takes about 15 seconds, and nothing may be running in the bottle.
+        Moves a bottle with all its games to another engine, a build of Wine. get_game says which one is recommended. Games, saved games and settings stay. \
+        Nothing may be running in the bottle.
         """,
         parameters: [.bottle, .text("engine", "The engine's id.").required]
     ) { call in
@@ -89,9 +89,9 @@ extension Tool {
     private static let setSandbox = Tool(
         "set_sandbox", title: "Choose what a bottle's programs can reach", .changes,
         """
-        The sandbox keeps programs in a bottle away from the internet and from the person's files. With internet, they also reach the internet and the home network. \
-        Online games and most programs that download something get by with that. Without the sandbox they reach everything, which is how launchers are installed, because no real one has been tried in it yet. \
-        Giving a bottle more needs a yes from the person, in the app, and nothing may be running in it. Give it no more than it needs.
+        Chooses what programs in a bottle can reach. The sandbox alone: no internet, and none of the person's files. With internet: also the internet and the \
+        home network, which is enough for online games and most downloads. Without the sandbox: everything. Give no more than needed. The person is asked \
+        before a bottle gets more, and nothing may be running in it.
         """,
         parameters: [.bottle, .flag("on", "true for the sandbox, false to turn it off.").required, .internet]
     ) { call in

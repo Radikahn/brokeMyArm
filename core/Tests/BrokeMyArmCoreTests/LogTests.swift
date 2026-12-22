@@ -179,6 +179,12 @@ struct LogTests {
         #expect(first.time.map { Calendar.current.component(.second, from: $0) } == 7)
     }
 
+    @Test func errorsOfEveryStartAreNotErrors() {
+        #expect(LogReader.isUsual(#"0028:002c:err:wineboot:process_run_key Error running cmd L"C:\\windows\\system32\\winemenubuilder.exe -a -r" (126)."#))
+        #expect(LogReader.isUsual(#"00ac:00bc:err:ntoskrnl:ZwLoadDriver failed to create driver L"\\Registry\\Machine\\System\\CurrentControlSet\\Services\\winebth": c00000e5"#))
+        #expect(!LogReader.isUsual(#"00ac:00bc:err:ntoskrnl:ZwLoadDriver failed to create driver L"\\Registry\\Machine\\System\\CurrentControlSet\\Services\\other": c00000e5"#))
+    }
+
     @Test func aSearchReturnsNowAndThen() throws {
         let text = String(repeating: String(repeating: "x", count: 99) + "\n", count: 3000) + "needle\n"
         var reader = LogReader(LogFile(url: try directory.file("a.log", Data(text.utf8)), created: .now))

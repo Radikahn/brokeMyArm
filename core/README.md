@@ -202,7 +202,7 @@ _ = try await test.person(says: true)
 
 ### How it works
 
-- **The protocol is our own code,** `MCPServer.swift` and `StandardIO.swift`, about 250 lines. We only need tools over standard input and output. The official Swift SDK would bring four more packages into `bma`, and its first stable version came out in December 2026. It would be worth it for a server over HTTP.
+- **The protocol is our own code,** about 200 lines in `MCPServer.swift` and `StandardIO.swift`. We only need tools over standard input and output. The official Swift SDK would bring four more packages into `bma`, and its first stable version came out in December 2026. It would be worth it for a server over HTTP.
 - **It speaks 2026-07-28,** where every request stands alone, and the older versions that start with `initialize`. Claude Code tries the new one first.
 - **Questions for the person are files** in `.assistants` in the bottles folder, because the app is another program. `AssistantStore` writes and reads them. The app shows `pending()` and calls `answer`, and an answer only counts for exactly the text that was asked. A question goes away after five minutes, or with the server.
 - **This protects against a confused or misled assistant, not against a hostile program on the Mac.** One that runs without a sandbox under your account can change these files, and the bottles too.

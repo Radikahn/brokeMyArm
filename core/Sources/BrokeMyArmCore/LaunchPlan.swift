@@ -120,9 +120,8 @@ public struct LaunchPlan: Sendable, Hashable {
             if !readable.isEmpty {
                 notes.append("In the sandbox, the program can read but not change \(readable.map(\.path).joined(separator: " and ")).")
             }
-            let kept = ["WINE", "DXMT_", "DXVK_", "MTL_", "MVK_", "LC_"]
-            let dropped = bottle.settings.environment.keys.filter { key in key != "LANG" && !kept.contains(where: key.hasPrefix) }
-            if !dropped.isEmpty { notes.append("The sandbox doesn't pass on these variables from the bottle's settings: \(dropped.sorted().joined(separator: ", ")).") }
+            let dropped = Self.variablesTheSandboxDrops(bottle.settings.environment.keys)
+            if !dropped.isEmpty { notes.append("The sandbox doesn't pass on these variables from the bottle's settings: \(dropped.joined(separator: ", ")).") }
         } else {
             process = ProcessSpec(executable: engine.wine, arguments: command,
                                   environment: environment, workingDirectory: working, log: nil)
@@ -132,6 +131,12 @@ public struct LaunchPlan: Sendable, Hashable {
         self.isSandboxed = isSandboxed
         self.desktop = request.desktop
         self.notes = notes
+    }
+
+    /// The variables among these that a program in the sandbox doesn't get.
+    public static func variablesTheSandboxDrops(_ names: some Sequence<String>) -> [String] {
+        let kept = ["WINE", "DXMT_", "DXVK_", "MTL_", "MVK_", "LC_"]
+        return names.filter { name in name != "LANG" && !kept.contains(where: name.hasPrefix) }.sorted()
     }
 
     /// Wine reads a desktop's name up to a comma or space, so keep plain letters and

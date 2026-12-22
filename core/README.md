@@ -223,6 +223,24 @@ _ = try await test.person(says: true)
 #expect(try await answer["result"]?["sandbox"] == false)
 ```
 
+### Trying it with an assistant
+
+The tests can't tell whether a model understands the answers. To see that, give Claude Code only this server and a library of its own, and ask for what a person would ask:
+
+```sh
+export BMA_BOTTLES=$(mktemp -d)
+echo '{"mcpServers":{"brokemyarm":{"command":"/path/to/bma","args":["mcp"],"env":{"BMA_BOTTLES":"'$BMA_BOTTLES'"}}}}' > /tmp/mcp.json
+claude -p "Install /path/to/setup.exe, find out why it crashes and fix it." \
+  --mcp-config /tmp/mcp.json --strict-mcp-config --tools "" --allowedTools mcp__brokemyarm
+```
+
+With `BMA_BOTTLES` set, the app isn't opened, so something else has to answer the questions in `$BMA_BOTTLES/.assistants/questions`.
+
+Two things that a model can't guess, and that answers therefore say:
+
+- A game with a window size runs in Wine's desktop, and its log misses what the program itself prints.
+- A sandboxed program only gets the environment variables of Wine and the graphics layers.
+
 ### How it works
 
 - **The protocol is our own code,** about 200 lines in `MCPServer.swift` and `StandardIO.swift`. We only need tools over standard input and output. The official Swift SDK would bring four more packages into `bma`, and its first stable version came out in December 2026. It would be worth it for a server over HTTP.

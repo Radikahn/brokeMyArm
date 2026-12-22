@@ -50,6 +50,7 @@ struct ToolTests {
 
     @Test func playUntilItCrashes() async throws {
         let test = try await TestServer(patience: .milliseconds(200))
+        _ = try await test.call("update_game", ["game": "Tiny Orbit", "window": "1280x720"])
         let playing = try await test.call("play_game", ["game": "Tiny Orbit"])
         #expect(playing["state"] == "working" && playing["now"] == "The game is running")
         #expect(try await test.call("list_library")["bottles"]?.items?.first?["games"]?.items?.first?["state"] == "running")
@@ -64,6 +65,9 @@ struct ToolTests {
         let ended = try await test.call("wait_for_job", ["job": playing["job"]!, "seconds": 5])
         #expect(ended["state"] == "done" && ended["result"]?["ended"] == "crashed")
         #expect(ended["result"]?["ideas"]?.items?.contains("read_log") == true)
+        // A window size hides what the program prints, so that's the first thing to undo.
+        #expect(ended["result"]?["ideas"]?.items?.first?.text?.contains("window \"game\"") == true)
+        #expect(ended["result"]?["last_lines"]?.items?.contains("0024:err:d3d: bad things") == true)
         #expect(try await test.call("get_game", ["game": "Tiny Orbit"])["last_run"] == ended["result"])
 
         let log = try await test.call("read_log", ["bottle": "Tiny Orbit", "containing": "ERR:"])

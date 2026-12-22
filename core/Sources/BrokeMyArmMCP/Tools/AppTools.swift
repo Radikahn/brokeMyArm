@@ -30,7 +30,7 @@ extension Tool {
             let status = await running.waitUntilEnded()
             try await Task.sleep(for: .milliseconds(200))
             let report = RunReport(name: file.lastPathComponent, status: status, duration: .infinity, log: running.log.text(), wasStopped: false)
-            return RunReport.json(report, log: running.log, started: .now)
+            return RunReport.json(report, log: running.log, started: .now, text: running.log.text())
         }
     }
 

@@ -91,6 +91,10 @@ struct LibraryChangeTests {
         let changed = try await test.call("update_bottle", ["bottle": "Spare 2", "new_name": "Other", "method": "wine",
                                                             "dll_overrides": ["d3d9": "native,builtin"], "environment": ["DXMT_LOG_LEVEL": "info"]])
         #expect(changed["result"]?["dll_overrides"] == ["d3d9": "native,builtin"] && changed["result"]?["name"] == "Other")
+        #expect(changed["result"]?["warning"] == nil)
+        let ignored = try await test.call("update_bottle", ["bottle": "Other", "environment": ["GAME_MODE": "1"]])
+        #expect(ignored["result"]?["warning"]?.text?.contains("GAME_MODE") == true)
+        _ = try await test.call("update_bottle", ["bottle": "Other", "environment": ["GAME_MODE": .null]])
         let cleared = try await test.call("update_bottle", ["bottle": "Other", "dll_overrides": ["d3d9": .null], "environment": ["DXMT_LOG_LEVEL": .null]])
         #expect(cleared["result"]?["dll_overrides"] == [:] && cleared["result"]?["environment"] == [:])
         #expect(try await test.error("update_bottle", ["bottle": "Other", "dll_overrides": ["d3d9": "both"]]).contains("native"))

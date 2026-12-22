@@ -190,7 +190,7 @@ assemble() { # target
   "hostArchitecture": "x86_64",
   "windowsArchitectures": ["i386", "x86_64"],
   "graphicsMethods": ["dxmt", "wine"],
-  "fixes": ["wow64-mode-switch"],
+  "fixes": ["wow64-mode-switch", "desktop-output"],
   "features": ["browser-arguments", "resizable-desktop"]
 }
 END

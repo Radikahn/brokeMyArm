@@ -175,7 +175,7 @@ extension ToolCall {
         if isRunning(found) { return ["state": "running", "started": .date(log.created), "log": .string(log.url.lastPathComponent)] }
         if let known = await server.runs.report(for: log) { return known }
         let report = RunReport(name: found.game.name, status: nil, duration: .infinity, log: log.text(), wasStopped: false, context: context(of: found))
-        return RunReport.json(report, log: log, started: log.created, isGuess: true, hasWindowSize: found.game.desktop != nil, text: log.text())
+        return RunReport.json(report, log: log, started: log.created, isGuess: true, losesOutput: found.game.desktop != nil && context(of: found).engine?.losesOutputInDesktop == true, text: log.text())
     }
 
     /// What a game runs with, so that a report can suggest something else.
@@ -189,7 +189,7 @@ extension ToolCall {
 
 extension RunReport {
     /// - Parameter isGuess: Something else started the program, so only the log can tell how it ended.
-    static func json(_ report: RunReport, log: LogFile?, started: Date, isGuess: Bool = false, hasWindowSize: Bool = false, text: String = "") -> JSON {
+    static func json(_ report: RunReport, log: LogFile?, started: Date, isGuess: Bool = false, losesOutput: Bool = false, text: String = "") -> JSON {
         let outcome = switch report.outcome {
         case .ended: isGuess ? "ended, and its log shows no crash" : "ended normally"
         case .stopped: "stopped by someone"
@@ -207,8 +207,8 @@ extension RunReport {
             case .readLog: "read_log"
             }
         }
-        // Wine's desktop, which gives a game its window size, loses what the program prints.
-        let advice = hasWindowSize && report.isProblem
+        // In most engines, Wine's desktop, which gives a game its window size, loses what the program prints.
+        let advice = losesOutput && report.isProblem
             ? ["update_game with window \"game\", then play_game: with a window size set, what the program itself prints, often why it failed, is not in the log."] : []
         return .fields([
             "ended": .string(outcome), "is_problem": .bool(report.isProblem), "message": .name([report.title + ".", report.message].joined(separator: " ")),
@@ -257,7 +257,7 @@ actor Runs {
         let plan = running.plan
         let report = RunReport(name: found.game.name, status: status, duration: duration, log: running.log.text(), wasStopped: stopped.contains(id),
                                context: .init(program: plan.program, engine: plan.engine, method: plan.method.id, engines: workspace.engines.all()))
-        let result = RunReport.json(report, log: running.log, started: started, isGuess: status == nil, hasWindowSize: plan.desktop != nil, text: running.log.text())
+        let result = RunReport.json(report, log: running.log, started: started, isGuess: status == nil, losesOutput: plan.desktop != nil && plan.engine.losesOutputInDesktop, text: running.log.text())
         reports[running.log.url] = result
         return result
     }

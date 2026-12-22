@@ -1308,8 +1308,13 @@ void manage_desktop( WCHAR *arg )
 
         memset( &si, 0, sizeof(si) );
         si.cb = sizeof(si);
+        /* pass on our output, or else a console program's goes to a new console and a GUI program's nowhere */
+        si.dwFlags    = STARTF_USESTDHANDLES;
+        si.hStdInput  = GetStdHandle( STD_INPUT_HANDLE );
+        si.hStdOutput = GetStdHandle( STD_OUTPUT_HANDLE );
+        si.hStdError  = GetStdHandle( STD_ERROR_HANDLE );
         TRACE( "starting %s\n", debugstr_w(cmdline) );
-        if (CreateProcessW( NULL, cmdline, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi ))
+        if (CreateProcessW( NULL, cmdline, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi ))
         {
             CloseHandle( pi.hThread );
             CloseHandle( pi.hProcess );

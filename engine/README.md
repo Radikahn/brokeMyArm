@@ -87,7 +87,7 @@ Every engine has this file at its root, next to `bin/`:
   "hostArchitecture": "x86_64",
   "windowsArchitectures": ["i386", "x86_64"],
   "graphicsMethods": ["dxmt", "wine"],
-  "fixes": ["wow64-mode-switch"],
+  "fixes": ["wow64-mode-switch", "desktop-output"],
   "features": ["browser-arguments", "resizable-desktop"]
 }
 ```
@@ -110,6 +110,7 @@ In this engine, DXMT's `d3d10core`, `d3d11` and `dxgi` DLLs replace Wine's. So `
 | Fix | Without it |
 |---|---|
 | `wow64-mode-switch` | 32-bit programs can crash or hang at random. See [docs/feasibility.md](../docs/feasibility.md#32-bit-programs-can-crash-at-random) |
+| `desktop-output` | What a program prints is lost when it runs in a Wine desktop (`explorer /desktop=...`), so it's missing from the log of a game with a window size |
 
 | Feature | What it does |
 |---|---|

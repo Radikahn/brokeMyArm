@@ -3,11 +3,12 @@
 #
 #   core/logs-test.sh ENGINE_DIR
 #
-# Opens no windows. Needs the compiler that tools/fetch-prebuilt-engine.sh installs.
+# Opens a small window for a few seconds, four times, so take a turn with
+# tools/test-turn. Needs the compiler that tools/fetch-prebuilt-engine.sh installs.
 # Everything it creates goes in a temporary directory.
 set -euo pipefail
 
-[ $# -eq 1 ] || { sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+[ $# -eq 1 ] || { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 core=$(cd "$(dirname "$0")" && pwd -P)
 root=$(dirname "$core")
 engine=$(cd "$1" && pwd -P)
@@ -37,6 +38,9 @@ for arch in 32:i686 64:x86_64; do
   "$clang" -O2 -o "$work/bin/prints-${arch%%:*}.exe" "$root/tests/programs/prints_lines.c"
   printf '#include <windows.h>\nint main(void) { Sleep(INFINITE); }\n' | "$clang" -x c -o "$work/bin/game-${arch%%:*}.exe" -
 done
+# The two kinds of Windows programs, which get their output in different ways.
+"$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/prints-console.exe" "$root/tests/programs/prints_lines.c"
+"$cc/i686-w64-mingw32-clang" -O2 -mwindows -o "$work/bin/prints-gui.exe" "$root/tests/programs/prints_lines.c"
 
 failed=0
 check() { # NAME COMMAND...
@@ -97,6 +101,26 @@ for mode in sandboxed normal; do
   check "$mode: Wine's messages of one program" grep -q '\[launcher-64.exe\] [0-9a-f]*:[0-9a-f]*:[a-z]*:' "$log"
   check "$mode: and of one that it started" grep -q '\[game-32.exe\] [0-9a-f]*:[0-9a-f]*:[a-z]*:' "$log"
   "$bma" stop "$mode" > /dev/null
+
+  # With a window size, the program runs in Wine's desktop.
+  for kind in console gui; do
+    name="TEST do not play $mode $kind"
+    mkdir "$work/$name"
+    cp "$work/bin/prints-$kind.exe" "$work/$name/prints.exe"
+    "$bma" game add "$work/$name" --name "$name" --bottle "$mode" --window 320x240 > /dev/null
+    "$bma" game play "$name" > "$work/out" 2>&1 < /dev/null || true
+    log=$(log_of "$mode")
+    finished "$log" || true
+    if grep -q ' line 999: ' "$log"; then
+      echo "PASS  $mode: the log has what a $kind program prints in a window of a chosen size"
+    elif grep -q '"desktop-output"' "$engine/engine.json" 2>/dev/null; then
+      echo "FAIL  $mode: the log misses what a $kind program prints in a window of a chosen size"
+      failed=1
+    else
+      echo "KNOWN $mode: the log misses what a $kind program prints in a window of a chosen size"
+    fi
+    "$bma" stop "$mode" > /dev/null 2>&1 || true
+  done
 
   # 600,000 lines are 45 MB. The program and its log carry on without bma.
   "$bma" run "$mode" "$work/bin/prints-64.exe" -- 600000 60000 > "$work/out" 2>&1 < /dev/null &

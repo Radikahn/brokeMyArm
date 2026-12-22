@@ -30,6 +30,7 @@ public struct MainView: View {
             return true
         } isTargeted: { isTargeted = $0 }
         .sheet(item: $model.newGame) { sheet in NewGameSheet(sheet: sheet, model: model) }
+        .sheet(item: $model.launcherInstall) { sheet in LauncherInstallSheet(sheet: sheet, model: model) }
         .alert(model.notice?.title ?? "", isPresented: Binding { model.notice != nil } set: { if !$0 { model.notice = nil } }, presenting: model.notice) { _ in
         } message: { Text($0.message) }
         .assistantQuestions(model)
@@ -51,6 +52,8 @@ public struct MainView: View {
             if let addition = model.additions.first(where: { $0.id == id }) { AdditionPage(addition: addition, model: model) } else { library }
         case .installation(let id):
             if let bottle = model.installation(id) { InstallationPage(bottle: bottle, model: model).id(id) } else { library }
+        case .launcher(let id):
+            if let status = model.launcher(id) { LauncherPage(status: status, model: model).id(id) } else { library }
         case .bottles: BottlesPage(model: model)
         case .library, nil: library
         }
@@ -91,6 +94,19 @@ private struct Sidebar: View {
                             if model.isInstalling(bottle.id) { ProgressView().controlSize(.mini) }
                         }
                         .tag(SidebarItem.installation(bottle.id))
+                    }
+                }
+            }
+            if !model.launchers.isEmpty {
+                Section("Launchers") {
+                    ForEach(model.launchers) { status in
+                        HStack(spacing: 8) {
+                            Image(systemName: "shippingbox.circle").foregroundStyle(.secondary).frame(width: 20)
+                            Text(status.recipe.name).lineLimit(1)
+                            Spacer(minLength: 4)
+                            if status.isRunning { Image(systemName: "play.circle.fill").foregroundStyle(.green).accessibilityLabel("Running") }
+                        }
+                        .tag(SidebarItem.launcher(status.id))
                     }
                 }
             }

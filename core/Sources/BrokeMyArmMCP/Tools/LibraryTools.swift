@@ -51,12 +51,13 @@ extension Tool {
     private static let listLibrary = Tool(
         "list_library", title: "List games and bottles", .reads,
         """
-        Lists every bottle with the games in it, what is running, the installed engines, and bottles whose settings are damaged. Start here: the other tools take the names or ids \
+        Lists every bottle with the games in it, what is running, game launchers and their games, the installed engines, and bottles whose settings are damaged. Start here: the other tools take the names or ids \
         from this list. get_game and get_bottle have the details.
         """
     ) { call in
         let listing = try call.workspace.bottles.list()
         let processes = call.workspace.bottles.processes(in: listing.bottles.map(\.id))
+        let launchers = await call.workspace.bottles.launcherStatuses(call.workspace.recipes, of: listing.bottles, processes: processes)
         return .fields([
             "engines": .array(call.workspace.engines.all().map { engine in
                 ["id": .string(engine.id), "runs": .strings(engine.bitness.sorted().map(\.description))]
@@ -69,6 +70,7 @@ extension Tool {
                     "id": .string(bottle.id.description), "name": .name(bottle.name), "sandbox": .bool(bottle.settings.sandbox),
                     "state": activity.isRunning ? "running" : "stopped", "last_started_program": program.map(JSON.name),
                     "installing": bottle.settings.installation.map { .name($0.installer) },
+                    "launcher": launchers.first { $0.id == bottle.id }.map(JSON.launcher),
                     "games": .array(bottle.settings.games.map { game in
                         .fields([
                             "id": .string(game.id.uuidString), "name": .name(game.name),
@@ -77,6 +79,9 @@ extension Tool {
                         ])
                     }),
                 ])
+            }),
+            "launchers_available": .array(call.workspace.recipes.launchers.map {
+                ["id": .string($0.id), "name": .string($0.name), "download_page": .string($0.page.absoluteString)]
             }),
             "damaged_bottles": listing.damaged.isEmpty ? nil : .array(listing.damaged.map { ["id": .string($0.id.description), "problem": .name($0.error.description)] }),
         ])

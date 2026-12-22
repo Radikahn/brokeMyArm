@@ -1,0 +1,158 @@
+import BrokeMyArmCore
+import Foundation
+
+extension Tool {
+    static let launchers = [installLauncher, openLauncher, quitLauncher]
+
+    private static let installLauncher = Tool(
+        "install_launcher", title: "Install a game launcher", .changes,
+        """
+        Installs a game launcher such as Steam or the EA app, from an installer that the person downloaded from the official page. list_library gives the launchers we know \
+        with those pages; never download the installer yourself. It runs without a sandbox, so the person is asked first and then clicks through its windows. \
+        After that they sign in and install a game in the launcher, and list_library shows it.
+        """,
+        parameters: [
+            .text("launcher", "The launcher's id from launchers_available in list_library.").required,
+            .text("installer", "The downloaded setup file on the Mac, as a full path.").required,
+            .text("games_folder", "A folder on the Mac for its games, which becomes drive D: of its bottle. Without it, games go inside the bottle."),
+            .text("engine", "An engine id from list_library. Defaults to the best one."),
+        ]
+    ) { call in
+        let id = try call.required("launcher"), file = try call.macPath("installer"), engine = call.text("engine")
+        guard let recipe = call.workspace.recipes.launcher(id) else {
+            throw ToolError("There is no launcher \"\(PlainText.clean(id, limit: 100))\". There are: \(call.workspace.recipes.launchers.map(\.id).joined(separator: ", ")).")
+        }
+        guard FileManager.default.fileExists(atPath: file.path) else { throw CoreError.fileNotFound(path: file.path) }
+        let folder = try call.text("games_folder").map { _ in try call.macPath("games_folder") }
+        // A folder that isn't there yet is made, and there is nothing in it to warn about.
+        let shared = try folder.flatMap { FileManager.default.fileExists(atPath: $0.path) ? try call.shared($0, with: nil) : nil }
+        return try await call.job("Install \(recipe.name)") { job in
+            let engines = call.workspace.engines.all()
+            let chosen = try call.workspace.engines.engine(engine ?? engines.first(where: \.showsLaunchers)?.id)
+            let names = try call.workspace.bottles.list().bottles.map { $0.name.lowercased() }
+            var name = recipe.name, number = 2
+            while names.contains(name.lowercased()) { (name, number) = ("\(recipe.name) \(number)", number + 1) }
+            var message = "BrokeMyArm will run \(file.path) to install \(recipe.name). \(recipe.name) and every game it installs run without a sandbox: they can use the internet, and read, change and delete your files."
+            if let shared { message += Tool.access(shared.folder, nil, shared.notes) } else if let folder { message += " It gets a new folder for its games: \(folder.path)" }
+            if !chosen.showsLaunchers { message += " \(Engine.launcherCaution)" }
+            try await job.ask("Install \(recipe.name)?", message: message)
+            if let shared { try Tool.requireSame(shared.folder) }
+            let new = NewInstallation(name: name, installer: file, engine: chosen.id, isSandboxed: false, launcher: recipe, folder: shared?.folder ?? folder)
+            let running = try await call.workspace.runner.install(new) { job.report($0) }
+            let bottle = running.bottle
+            job.report("The installer is running. The person follows its steps in its window", advice: "Ask the person to click through the installer, then wait_for_job.")
+            _ = await running.waitUntilEnded()
+            // Many installers hand over to another program, and the launcher itself keeps running.
+            while call.workspace.bottles.launcherProgram(recipe, in: bottle) == nil && call.workspace.bottles.activity(bottle).isRunning {
+                try await Task.sleep(for: .milliseconds(500))
+            }
+            let isInstalled = call.workspace.bottles.launcherProgram(recipe, in: bottle) != nil
+            return .fields([
+                "bottle": .string(bottle.description), "name": .name(name), "installed": .bool(isInstalled),
+                "next": isInstalled ? "Ask the person to sign in and install a game. open_launcher shows the launcher again, and list_library shows its games."
+                    : "Nothing was installed. read_log may show why. run_installer tries again, delete_bottle gives up.",
+            ])
+        }
+    }
+
+    private static let openLauncher = Tool(
+        "open_launcher", title: "Open a game launcher", .changes,
+        "Starts the launcher in a bottle, or brings up its window if it runs. It opens a window on the person's screen.",
+        parameters: [.bottle]
+    ) { call in
+        let bottle = try call.bottle()
+        _ = try await call.workspace.runner.openLauncher(in: bottle.id)
+        return ["bottle": .name(bottle.name), "state": "opening"]
+    }
+
+    private static let quitLauncher = Tool(
+        "quit_launcher", title: "Quit a launcher or its game", .destroys,
+        """
+        With "game", force quits that game and leaves the launcher and its downloads running; unsaved progress is lost, so ask the person first if they may be playing. \
+        Without it, asks the launcher to end as its own menu does, which also stops its downloads and may end its games. get_bottle says what runs. \
+        Some launchers can't be asked: stop_bottle forces them.
+        """,
+        parameters: [.bottle, .text("game", "The name or id of one of the launcher's games, from list_library.")]
+    ) { call in
+        let bottle = try call.bottle()
+        if let wanted = call.text("game") {
+            let status = try await call.launcherStatus(bottle)
+            let game = try status.game(wanted)
+            let ran = try await call.workspace.runner.quitGame(game, in: bottle.id)
+            return ["bottle": .name(bottle.name), "game": .name(game.name), "was_running": .bool(ran)]
+        }
+        let status = try await call.launcherStatus(bottle)
+        let asked = try await call.workspace.runner.quitLauncher(in: bottle.id)
+        return .fields([
+            "bottle": .name(bottle.name), "asked_to_quit": .bool(asked),
+            "note": asked ? status.whatElseEnds.map(JSON.name) : "This launcher can't be asked to quit. Use its own menu, or stop_bottle.",
+        ])
+    }
+}
+
+extension LauncherStatus {
+    /// A game by its ID or name.
+    func game(_ wanted: String) throws -> LauncherGame {
+        let matches = library.games.filter { $0.id == wanted || $0.name.caseInsensitiveCompare(wanted) == .orderedSame }
+        guard let game = matches.first else {
+            throw ToolError("\(recipe.name) has no game \"\(PlainText.clean(wanted, limit: 100))\". It has: \(library.games.prefix(50).map { PlainText.clean($0.name, limit: 100) }.joined(separator: ", ")).")
+        }
+        guard matches.count == 1 else { throw ToolError("Several games match. Use one of these ids: \(matches.map(\.id).joined(separator: ", ")).") }
+        return game
+    }
+}
+
+extension ToolCall {
+    func launcherStatus(_ bottle: Bottle) async throws -> LauncherStatus {
+        guard let id = bottle.settings.launcher?.recipe, let recipe = workspace.recipes.launcher(id) else {
+            throw ToolError("\"\(bottle.name)\" has no game launcher.")
+        }
+        return await workspace.bottles.launcherStatus(of: bottle, recipe: recipe)
+    }
+
+    /// The launcher game that "game" and "bottle" name, or nil if there is none.
+    func launcherGame() async throws -> (status: LauncherStatus, game: LauncherGame)? {
+        let wanted = try required("game")
+        let bottles = try text("bottle").map { [try workspace.bottles.bottle(named: $0)] } ?? workspace.bottles.list().bottles
+        var found: [(LauncherStatus, LauncherGame)] = []
+        for status in await workspace.bottles.launcherStatuses(workspace.recipes, of: bottles) {
+            found += status.library.games.filter { $0.id == wanted || $0.name.caseInsensitiveCompare(wanted) == .orderedSame }.map { (status, $0) }
+        }
+        if found.count > 1 { throw ToolError("Several games match. Add \"bottle\" with one of: \(found.map { "\($0.0.bottle.name) (\($0.0.id))" }.joined(separator: ", ")).") }
+        return found.first.map { (status: $0.0, game: $0.1) }
+    }
+
+    /// Has a launcher start its game and waits a little for the game to show up.
+    func play(_ game: LauncherGame, of status: LauncherStatus, watching patience: Duration) async throws -> JSON {
+        _ = try await workspace.runner.play(game.id, withLauncherIn: status.id)
+        let deadline = ContinuousClock.now + patience
+        var running = false
+        repeat {
+            try await Task.sleep(for: .milliseconds(500))
+            running = await workspace.bottles.launcherStatus(of: status.bottle, recipe: status.recipe).runningGames.contains(game.id)
+        } while !running && ContinuousClock.now < deadline
+        return .fields([
+            "game": .name(game.name), "bottle": .name(status.bottle.name), "state": running ? "working" : "starting",
+            "note": running ? nil : "\(status.recipe.name) was asked to start it. It may update first or ask for a sign-in; list_library shows when it runs.",
+        ])
+    }
+}
+
+extension JSON {
+    static func launcher(_ status: LauncherStatus) -> JSON {
+        .fields([
+            "name": .string(status.recipe.name), "id": .string(status.recipe.id), "installed": .bool(status.isInstalled),
+            "state": status.isRunning ? "running" : "stopped", "also_ends_when_quit": status.whatElseEnds.map(JSON.name),
+            "games": .array(status.library.games.map { game in
+                .fields([
+                    "id": .string(game.id), "name": .name(game.name), "installed": .bool(game.isInstalled),
+                    "state": status.runningGames.contains(game.id) ? "running" : "stopped",
+                    "download": game.download.map { .fields(["percent": .int(Int($0.fraction * 100)), "paused": .bool($0.isPaused)]) },
+                ])
+            }),
+            "unreadable_game_folders": status.library.missingFolders.isEmpty ? nil
+                : .array(status.library.missingFolders.map { ["folder": .name($0.path), "problem": .name($0.problem)] }),
+            "problem": status.libraryProblem.map(JSON.name),
+        ])
+    }
+}

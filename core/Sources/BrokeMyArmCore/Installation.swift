@@ -92,6 +92,8 @@ extension ProgramRunner {
         var settings = BottleSettings(name: try store.freeBottleName(for: new.name), engine: engine.id)
         settings.sandbox = new.isSandboxed
         settings.launcher = new.launcher.map { BottleLauncher(recipe: $0.id) }
+        // A launcher's games folder may be a new one that we suggested.
+        if let folder = new.folder, new.launcher != nil { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
         if let folder = new.folder { settings.folders = try store.drive(for: FolderRules.realFolder(folder), in: settings, except: nil).folders }
         settings.installation = Installation(installer: files.isEmpty ? installer.path : "C:\\\(Self.installerFolder)\\\(installer.lastPathComponent)", started: .now)
         let bottle = try await store.create(settings, engine: engine, progress: progress) { paths in

@@ -113,6 +113,8 @@ extern bool right_command_is_ctrl;
 extern bool allow_immovable_windows;
 extern bool use_confinement_cursor_clipping;
 extern bool cursor_clipping_locks_windows;
+extern bool present_desktop_windows;
+extern bool presented_full_screen;
 extern bool use_precise_scrolling;
 extern int gl_surface_mode;
 extern CFDictionaryRef localized_strings;
@@ -419,6 +421,8 @@ struct macdrv_window_features {
     unsigned int    utility:1;
     unsigned int    shadow:1;
     unsigned int    prevents_app_activation:1;
+    unsigned int    presented:1;
+    unsigned int    presented_full_screen:1;
 };
 
 struct macdrv_window_state {

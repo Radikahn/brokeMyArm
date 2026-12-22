@@ -248,6 +248,7 @@ struct macdrv_win_data
     unsigned int        per_pixel_alpha : 1;    /* is window using per-pixel alpha? */
     unsigned int        minimized : 1;          /* is window minimized? */
     unsigned int        fullscreen : 1;         /* is the window visible rect fullscreen? (unrelated to native AppKit/Cocoa fullscreen) */
+    unsigned int        presented : 1;          /* does the Mac window have a size of its own? (see WineWindow -setPresented:fullScreen:) */
 };
 
 struct macdrv_client_surface

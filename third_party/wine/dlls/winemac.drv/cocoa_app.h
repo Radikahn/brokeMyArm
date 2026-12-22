@@ -79,6 +79,7 @@ enum {
 
     NSArray*    cursorFrames;
     int         cursorFrame;
+    CGFloat     cursorScale;
     NSTimer*    cursorTimer;
     NSCursor*   cursor;
     BOOL        cursorIsCurrent;
@@ -88,6 +89,8 @@ enum {
     NSTimeInterval lastSetCursorPositionTime;
 
     id<WineClipCursorHandler> clipCursorHandler;
+    CGRect wineCursorClipRect;
+    BOOL haveWineCursorClipRect;
 
     NSImage* applicationIcon;
 
@@ -122,6 +125,8 @@ enum {
 
     - (void) window:(WineWindow*)window isBeingDragged:(BOOL)dragged;
     - (void) windowWillOrderOut:(WineWindow*)window;
+    - (BOOL) clipCursorToWineRect:(CGRect)rect;
+    - (void) presentedWindowChanged:(WineWindow*)window;
 
     - (void) flipRect:(NSRect*)rect;
     - (NSPoint) flippedMouseLocation:(NSPoint)point;

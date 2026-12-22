@@ -37,6 +37,7 @@ engine=$(tools/fetch-prebuilt-engine.sh wine-8.16-3shain)
 - The Git remote is called `arm`, not `origin`.
 - It's a person's everyday Mac, and they play games on it. Close the windows and Wine processes you start, and don't leave builds or games running.
 - **Take a turn for everything that opens a window, plays sound or measures speed:** `tools/test-turn COMMAND`. Several threads share this Mac. Turns run one at a time and wait while the owner plays. Keep a turn short: one test script or one game run, not a hundred.
+- Make a game's test window look like a test. The owner once played in one, and their progress ended up in a copy that was about to be deleted. The name of Wine's desktop is the window's title, so use `explorer /desktop=TEST-do-not-play,1280x720 ...`.
 - While the owner plays (`tools/test-turn --status` tells you), run builds with `taskpolicy -b` and hold stress tests.
 - Never open a window that waits for a click. A new Wine prefix asks to install Mono or Gecko unless the engine has the exact version, so set `WINEDLLOVERRIDES='appwiz.cpl='` while you create one.
 - Before you delete a prefix, stop its Wine server and wait for it: `wineserver -k`, then `wineserver -w`. A process that outlived its prefix once kept a processor core busy for 12 minutes.

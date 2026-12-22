@@ -130,7 +130,13 @@ static NSString* WineLocalizedString(unsigned int stringID)
             @{
                 @"NSQuotedKeystrokeBinding" : @"",
                     @"NSRepeatCountBinding" : @"",
-                @"ApplePressAndHoldEnabled" : @NO
+                @"ApplePressAndHoldEnabled" : @NO,
+                /* Our view takes text input, so macOS offers to fill in passwords
+                   and one-time codes there. In a sandbox it can't start the service
+                   for that, and tries again hundreds of times a second. The first
+                   name is for macOS 27, the second for macOS 26. */
+                @"NSAutoFillHeuristicsEnabled" : @NO,
+                @"NSAutoFillHeuristicControllerEnabled" : @NO
             };
 
             [[NSUserDefaults standardUserDefaults] registerDefaults:defaults];
@@ -696,7 +702,7 @@ static NSString* WineLocalizedString(unsigned int stringID)
 
             if (anyFullscreen)
             {
-                if ([self areDisplaysCaptured] || CGCaptureAllDisplays() == CGDisplayNoErr)
+                if (displaysCapturedForFullscreen || CGCaptureAllDisplays() == CGDisplayNoErr)
                     displaysCapturedForFullscreen = TRUE;
             }
             else if (displaysCapturedForFullscreen)
@@ -814,6 +820,8 @@ static NSString* WineLocalizedString(unsigned int stringID)
                     if (CGDisplaySetDisplayMode(displayID, mode, NULL) == CGDisplayNoErr)
                     {
                         [originalDisplayModes removeObjectForKey:displayIDKey];
+                        if (!displaysCapturedForFullscreen)
+                            CGDisplayRelease(displayID);
                         ret = TRUE;
                         break;
                     }
@@ -848,16 +856,19 @@ static NSString* WineLocalizedString(unsigned int stringID)
 
             BOOL active = [NSApp isActive];
 
-            if ([originalDisplayModes count] || displaysCapturedForFullscreen ||
-                !active || CGCaptureAllDisplays() == CGDisplayNoErr)
+            // Capture just the display that changes.  A captured display is black
+            // except for our windows, so capturing the others too would hide what
+            // the user has on them for as long as the game runs.
+            if (originalMode || displaysCapturedForFullscreen ||
+                !active || CGDisplayCapture(displayID) == CGDisplayNoErr)
             {
                 if (active)
                 {
-                    // If we get here, we have the displays captured.  If we don't
+                    // If we get here, we have the display captured.  If we don't
                     // know the original mode of the display, the current mode must
                     // be the original.  We should re-query the current mode since
                     // another process could have changed it between when we last
-                    // checked and when we captured the displays.
+                    // checked and when we captured the display.
                     if (!originalMode)
                         originalMode = currentMode = CGDisplayCopyDisplayMode(displayID);
 
@@ -881,6 +892,8 @@ static NSString* WineLocalizedString(unsigned int stringID)
                         if (!displaysCapturedForFullscreen)
                             CGReleaseAllDisplays();
                     }
+                    else if (!originalDisplayModes[displayIDKey] && !displaysCapturedForFullscreen)
+                        CGDisplayRelease(displayID);
 
                     if (currentMode)
                         CGDisplayModeRelease(currentMode);
@@ -899,9 +912,15 @@ static NSString* WineLocalizedString(unsigned int stringID)
         return ret;
     }
 
-    - (BOOL) areDisplaysCaptured
+    - (BOOL) isDisplayCapturedForWindow:(WineWindow*)window
     {
-        return ([originalDisplayModes count] > 0 || displaysCapturedForFullscreen);
+        NSScreen* screen = [window screen];
+
+        if (displaysCapturedForFullscreen)
+            return screen || window.fullscreen;
+        if (screen)
+            return originalDisplayModes[[screen deviceDescription][@"NSScreenNumber"]] != nil;
+        return window.fullscreen && [originalDisplayModes count] > 0;
     }
 
     - (void) updateCursor:(BOOL)force

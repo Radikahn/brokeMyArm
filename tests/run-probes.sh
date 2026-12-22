@@ -38,6 +38,7 @@ src=$root/tests/probes
 "$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/d3d11-window-64.exe" "$src/probe_d3d11_window.c" -ld3d11 -luuid -luser32
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/d3d8-32.exe" "$src/probe_d3d8.c" -ld3d8 -lgdi32 -luser32
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/wow64-switch-32.exe" "$src/probe_wow64_switch.c" -lntdll
+"$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/priority-64.exe" "$src/probe_priority.c" -lwinmm
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/sandbox-32.exe" "$src/probe_sandbox.c" -lws2_32
 
 # Without winedbg, a probe that crashes just ends, instead of opening a dialog.
@@ -96,6 +97,15 @@ if [ "$status" -ne 0 ] && [[ $(basename "$engine") == prebuilt-* ]]; then
   echo "KNOWN wow64-switch-32: 32-bit programs can crash at random with this Wine (docs/feasibility.md says why)"
 else
   report wow64-switch-32 "$status" "$out"
+fi
+
+# Without our change to Wine's server, macOS runs these threads on its slow cores.
+status=0
+out=$(run_probe priority-64 60 2>/dev/null) || status=$?
+if [ "$status" -ne 0 ] && [ "$(basename "$engine")" = prebuilt-wine-11.23-dxmt-0.81 ]; then
+  echo "KNOWN priority-64: threads with a low priority are slow with this Wine, which makes the sound of some games repeat"
+else
+  report priority-64 "$status" "$out"
 fi
 
 # DXMT says why it can't open a window on stderr, so keep that and let it speak.

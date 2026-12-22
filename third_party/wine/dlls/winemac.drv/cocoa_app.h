@@ -101,7 +101,6 @@ enum {
 
 @property (nonatomic) CGEventSourceKeyboardType keyboardType;
 @property (readonly, copy, nonatomic) NSEvent* lastFlagsChanged;
-@property (readonly, nonatomic) BOOL areDisplaysCaptured;
 
 @property (readonly) BOOL clippingCursor;
 @property (nonatomic) NSTimeInterval lastSetCursorPositionTime;
@@ -133,6 +132,7 @@ enum {
 
     - (WineWindow*) frontWineWindow;
     - (BOOL) isAnyWineWindowVisible;
+    - (BOOL) isDisplayCapturedForWindow:(WineWindow*)window;
     - (void) adjustWindowLevels;
     - (void) updateFullscreenWindows;
 

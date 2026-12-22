@@ -1523,22 +1523,19 @@ static inline BOOL stage_manager_enabled(void)
         else
             level = NSNormalWindowLevel;
 
-        if (active)
+        BOOL captured = [[WineApplicationController sharedController] isDisplayCapturedForWindow:self];
+
+        // A captured display shows nothing but windows above its shield.  So keep
+        // ours there when the user goes to an app on another display.
+        if (captured || (active && fullscreen))
         {
-            BOOL captured;
+            if (captured)
+                level = CGShieldingWindowLevel() + 1; /* Need +1 or we don't get mouse moves */
+            else
+                level = NSStatusWindowLevel + 1;
 
-            captured = (fullscreen || [self screen]) && [[WineApplicationController sharedController] areDisplaysCaptured];
-
-            if (captured || fullscreen)
-            {
-                if (captured)
-                    level = CGShieldingWindowLevel() + 1; /* Need +1 or we don't get mouse moves */
-                else
-                    level = NSStatusWindowLevel + 1;
-
-                if (self.floating)
-                    level++;
-            }
+            if (self.floating)
+                level++;
         }
 
         return level;

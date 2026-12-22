@@ -20,6 +20,8 @@ The window test loads a small library into Wine that reads back the picture macO
 
 `engine/window-test/flash-test.sh "$engine"` checks that a picture stays visible while the program also paints the window with GDI. It works with the display off.
 
+`engine/window-test/screens-test.sh "$engine"` checks that a game that changes the main display's mode leaves the other displays alone. It needs two displays.
+
 You need Xcode, but not its Metal toolchain: the script gets the version it wants through `xcodebuild` and runs it from the cache.
 
 ### What it changes outside `$BMA_CACHE`
@@ -107,7 +109,7 @@ Every engine has this file at its root, next to `bin/`:
   "hostArchitecture": "x86_64",
   "windowsArchitectures": ["i386", "x86_64"],
   "graphicsMethods": ["dxmt", "wine"],
-  "fixes": ["wow64-mode-switch", "desktop-output", "late-local-port", "many-com-servers"],
+  "fixes": ["wow64-mode-switch", "desktop-output", "late-local-port", "many-com-servers", "low-priority-threads"],
   "features": ["browser-arguments", "resizable-desktop", "cross-process-windows"]
 }
 ```
@@ -133,6 +135,7 @@ In this engine, DXMT's `d3d10core`, `d3d11` and `dxgi` DLLs replace Wine's. So `
 | `desktop-output` | What a program prints is lost when it runs in a Wine desktop (`explorer /desktop=...`), so it's missing from the log of a game with a window size |
 | `late-local-port` | With some network filters on the Mac, the list of connections shows local port 0, and Steam's window can't connect. See [docs/launchers.md](../docs/launchers.md#what-others-changed-in-wine-for-launchers) |
 | `many-com-servers` | A program hangs once more than 63 of its threads offer COM objects to others, which Steam does after many games. See the same place |
+| `low-priority-threads` | Threads that a program gives a low priority run on the Mac's slow cores and wake up late. Need for Speed: Hot Pursuit Remastered mixes its sound in one, so the sound repeats, the game stutters, and its sound settings freeze or crash it |
 
 | Feature | What it does |
 |---|---|

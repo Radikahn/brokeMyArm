@@ -24,6 +24,11 @@ engine=$(cd "$engine" && pwd -P)
 sandbox=$root/tools/sandbox/sandboxed-wine
 cc=$cache/toolchains/llvm-mingw-20261215-ucrt-macos-universal/bin/i686-w64-mingw32-clang
 game_dir_win='C:\Games\NFSMW'
+# The desktop's name is the window's title. BMA_SECONDS is for tests, so make those
+# windows say that they are one: what someone plays in a test copy can be lost.
+desktop_name=NFSMW
+[ -z "${BMA_SECONDS:-}" ] || desktop_name=TEST-do-not-play
+saves="drive_c/users/$(id -un)/Documents/Criterion Games" # settings and saves, in the prefix
 
 # Never load Mono or Gecko, never write menu entries, and don't start winedbg on
 # a crash: it floods the log and can hang.
@@ -47,7 +52,14 @@ check_prefix_engine() {
   [ -f "$run/prefix/system.reg" ] && [ -f "$prefix_engine" ] || return 0
   if [ "$(cat "$prefix_engine")" != "$(basename "$engine")" ]; then
     echo "The prefix in $run was made by $(cat "$prefix_engine"), not $(basename "$engine")." >&2
-    echo "Remove $run/prefix (the game in $game is kept) and run this again." >&2
+    # A new name each time. In a folder left from an earlier change, mv would put
+    # the prefix inside it, and cp would then bring back the older save.
+    local old
+    old=$home/prefix-old-$(date +%Y%m%d-%H%M%S)
+    echo "Your settings and saves are in it, so don't delete it. Move it aside:" >&2
+    echo "  mv '$run/prefix' '$old'" >&2
+    echo "Run this again to make a new one, and close the game. Then copy your settings and saves over:" >&2
+    echo "  cp -Rp '$old/$saves' '$run/prefix/${saves%/*}/'" >&2
     exit 1
   fi
 }
@@ -72,4 +84,18 @@ ensure_prefix() {
     [ ! -e "$games/NFSMW" ] || { echo "$games/NFSMW should be a link to the game and isn't." >&2; exit 1; }
     ln -s ../../../game "$games/NFSMW"
   fi
+  default_settings
+}
+
+# Starts a new prefix with the game's reverberation off, because with it on sounds
+# repeat (see README.md). Settings that are already there are never touched. The
+# file is written from inside the sandbox, so a link there can't lead it elsewhere.
+default_settings() {
+  [ ! -e "$run/prefix/$saves/Need For Speed(TM) Most Wanted/config.NFS13Save" ] || return 0
+  mkdir -p "$tools"
+  cp "$recipe/default-settings.cmd" "$recipe/default-settings.ini" "$tools/"
+  "$sandbox" --engine "$engine" --run-dir "$run" --read "$tools" -- \
+    cmd /c "Z:$tools/default-settings.cmd" >"$logs/settings.log" 2>&1 ||
+    echo "could not write the game's first settings file, see $logs/settings.log" >&2
+  WINEPREFIX=$run/prefix "$engine/bin/wineserver" -w 2>/dev/null || true
 }

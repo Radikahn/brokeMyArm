@@ -940,9 +940,7 @@ void msync_init(void)
 
     set_thread_policy_qos( pthread_mach_thread_np( message_thread )) ;
 
-    fprintf( stderr, "msync: bootstrapped mach port on %s.\n", message_port_name );
-
-    fprintf( stderr, "msync: up and running.\n" );
+    if (debug_level) fprintf( stderr, "msync: up and running on %s\n", message_port_name );
 }
 
 static struct list mutex_list = LIST_INIT(mutex_list);

@@ -1202,10 +1202,12 @@ NTSTATUS msync_wait_objs( const DWORD count, const int *objs, BOOLEAN wait_any,
 
         while (1)
         {
-            BOOL abandoned;
+            /* the mutexes that this pass takes, and those of them that were
+             * abandoned, one bit for each object */
+            ULONG64 taken, abandoned;
 
 tryagain:
-            abandoned = FALSE;
+            taken = abandoned = 0;
 
             /* First step: try to wait on each object in sequence. */
 
@@ -1279,8 +1281,9 @@ tryagain:
                         goto tooslow;
                     if (__sync_val_compare_and_swap( &mutex->tid, tid, current_tid ) != tid)
                         goto tooslow;
+                    taken |= (ULONG64)1 << i;
                     if (tid == ~0)
-                        abandoned = TRUE;
+                        abandoned |= (ULONG64)1 << i;
                     break;
                 }
                 case MSYNC_SEMAPHORE:
@@ -1329,6 +1332,9 @@ tryagain:
             return STATUS_SUCCESS;
 
 tooslow:
+            /* Put back what this pass took, and wake the others as a release
+             * does: a thread that looked in the meantime found nothing to
+             * take and may be asleep by now. */
             for (--i; i >= 0; i--)
             {
                 switch (((struct event *)objs_shm[i])->msync_type)
@@ -1336,23 +1342,26 @@ tooslow:
                 case MSYNC_MUTEX:
                 {
                     struct mutex *mutex = (struct mutex *)objs_shm[i];
-                    /* HACK: This won't do the right thing with abandoned
-                     * mutexes, but fixing it is probably more trouble than
-                     * it's worth. */
-                    __atomic_store_n( &mutex->tid, 0, __ATOMIC_SEQ_CST );
+
+                    /* one that the thread owned before the wait stays its own */
+                    if (!((taken >> i) & 1)) break;
+                    __atomic_store_n( &mutex->tid, ((abandoned >> i) & 1) ? ~0 : 0, __ATOMIC_SEQ_CST );
+                    signal_all( mutex, objs[i] );
                     break;
                 }
                 case MSYNC_SEMAPHORE:
                 {
                     struct semaphore *semaphore = (struct semaphore *)objs_shm[i];
                     __sync_fetch_and_add( &semaphore->count, 1 );
+                    signal_all( semaphore, objs[i] );
                     break;
                 }
                 case MSYNC_AUTO_EVENT:
                 case MSYNC_AUTO_SERVER:
                 {
                     struct event *event = (struct event *)objs_shm[i];
-                    __atomic_store_n( &event->signaled, 1, __ATOMIC_SEQ_CST );
+                    if (!__atomic_exchange_n( &event->signaled, 1, __ATOMIC_SEQ_CST ))
+                        signal_all( event, objs[i] );
                     break;
                 }
                 default:

@@ -25,7 +25,7 @@ public struct NewGameSheet: View {
                 NoteBox(symbol: "exclamationmark.triangle.fill", tint: .orange, title: "This can't be added", message: message) {}.padding(20)
             case .ready:
                 header
-                form
+                if sheet.installer == nil { form } else { installerForm }
             }
             Divider()
             buttons
@@ -44,17 +44,43 @@ public struct NewGameSheet: View {
         .padding([.horizontal, .top], 20)
     }
 
+    /// Every program that was found, the likely ones first.
+    private func programPicker(_ title: String) -> some View {
+        Picker(title, selection: $sheet.programID) {
+            ForEach(sheet.likely) { Text($0.relativePath).tag($0.id) }
+            if !sheet.unlikely.isEmpty {
+                Divider()
+                ForEach(sheet.unlikely) { Text($0.relativePath).tag($0.id) }
+            }
+        }
+    }
+
+    private var installerForm: some View {
+        Form {
+            Section {
+                if (sheet.found?.candidates.count ?? 0) > 1 {
+                    programPicker("Installer")
+                } else {
+                    LabeledContent("Installer", value: sheet.installer?.lastPathComponent ?? "")
+                }
+                if let engine = sheet.engine { LabeledContent("Engine", value: engine.displayName) }
+            } footer: {
+                Text("This is an installer. It runs in a new bottle, a separate Windows, and opens its own windows. When it's done, you pick the game it installed.\n\nIt runs in a sandbox: no internet, and no access to your files. So an installer that downloads the game can't work.")
+                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let obstacle = sheet.obstacle { Section { FootNote(text: obstacle, isWarning: true) } }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .scrollDisabled(true)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
     private var form: some View {
         Form {
             Section {
                 if (sheet.found?.candidates.count ?? 0) > 1 {
-                    Picker("Program to play", selection: $sheet.programID) {
-                        ForEach(sheet.likely) { Text($0.relativePath).tag($0.id) }
-                        if !sheet.unlikely.isEmpty {
-                            Divider()
-                            ForEach(sheet.unlikely) { Text($0.relativePath).tag($0.id) }
-                        }
-                    }
+                    programPicker("Program to play")
                 } else if let program = sheet.program {
                     LabeledContent("Program to play", value: program.relativePath)
                 }
@@ -102,10 +128,14 @@ public struct NewGameSheet: View {
             }
             .keyboardShortcut(.cancelAction)
             if !sheet.phase.isFailed {
-                Button("Add Game") {
-                    guard let new = sheet.result else { return }
-                    dismiss()
-                    model.add(new, icon: sheet.icon)
+                Button(sheet.installer == nil ? "Add Game" : "Install") {
+                    if let new = sheet.installation {
+                        dismiss()
+                        model.install(new, icon: sheet.icon)
+                    } else if let new = sheet.result {
+                        dismiss()
+                        model.add(new, icon: sheet.icon)
+                    }
                 }
                 .keyboardShortcut(.defaultAction).disabled(!sheet.canAdd)
             }

@@ -2,13 +2,17 @@ import AppKit
 import BrokeMyArmCore
 import SwiftUI
 
-/// Which game's logs a log window shows.
+/// Whose logs a log window shows.
 public struct LogTarget: Hashable, Codable, Sendable {
-    public let ref: GameRef
+    public let bottle: Bottle.ID
     public let name: String
     public init(_ entry: GameEntry) {
-        ref = entry.id
+        bottle = entry.bottle.id
         name = entry.name
+    }
+    init(_ bottle: Bottle) {
+        self.bottle = bottle.id
+        name = bottle.name
     }
 }
 
@@ -34,7 +38,7 @@ public final class LogModel {
     /// Looks for new logs. Moves on to the newest one if that's what was shown.
     public func reload() {
         let showedNewest = selection == logs.first?.id
-        let found = workspace.runner.logs(target.ref.bottle)
+        let found = workspace.runner.logs(target.bottle)
         if found != logs { logs = found }
         if selected == nil || showedNewest { selection = logs.first?.id }
     }

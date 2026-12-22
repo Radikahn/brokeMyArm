@@ -281,10 +281,12 @@ private struct Matcher {
     }
 
     /// Errors that Wine prints at every start here, and that never matter: we turn off
-    /// its menu builder, and it has no driver for Bluetooth.
+    /// its menu builder, it has no driver for Bluetooth, and it names the renderer that we
+    /// chose for its own Direct3D, even if DXMT draws the game.
     static func isUsual(_ text: UnsafeRawBufferPointer) -> Bool {
         func contains(_ part: StaticString) -> Bool { memmem(text.baseAddress!, text.count, part.utf8Start, part.utf8CodeUnitCount) != nil }
         return contains("winemenubuilder.exe -a -r") || contains("Services\\\\winebth\"")
+            || contains("winediag:wined3d_dll_init Using the ")
     }
 
     static func severity(_ text: UnsafeRawBufferPointer) -> LogSeverity {

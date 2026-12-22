@@ -14,6 +14,9 @@ struct ToolTests {
         #expect(game["program"]?["type"] == "32-bit" && game["engine"] == "engine-1")
         #expect(game["settings"] == ["program": #"C:\Games\Tiny Orbit\orbit.exe"#, "arguments": [], "method": "automatic", "window": "1280x720", "full_screen": false, "frame_rate": false])
         #expect(game["other_programs"] == [#"C:\Games\Tiny Orbit\editor.exe"#])
+        #expect(game["window_note"]?.text == Engine.windowCaution)
+        try test.test.directory.file("engines/engine-1/engine.json", Data(#"{"manifestVersion": 1, "features": ["resizable-desktop"]}"#.utf8))
+        #expect(try await test.call("get_game", ["game": id])["window_note"]?.text?.contains("drag its window to any size") == true)
         #expect(game["methods"]?.items?.contains { $0["fit"] == "recommended" } == true)
         #expect(try await test.call("get_bottle", ["bottle": "tiny orbit"])["dll_overrides"] == [:])
     }

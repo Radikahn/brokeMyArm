@@ -25,6 +25,10 @@ extension Tool {
             "engine": .string(engine?.id ?? bottle.settings.engine ?? "none installed"),
             "last_run": await call.lastRun(of: found) ?? "It hasn't been played yet.",
         ]
+        // With a window size set, the window is Wine's desktop, and the engine decides what it can do.
+        if game.desktop != nil, let engine {
+            answer["window_note"] = .string(engine.showsDesktopsAtAnySize ? "While it runs, the person can drag its window to any size or press the green button for full screen." : Engine.windowCaution)
+        }
         do {
             guard let url = bottle.macURL(windowsPath: game.program) else { throw CoreError.fileNotFound(path: game.program) }
             let program = try WindowsProgram(url: url), advice = MethodAdvice(program: program, engine: engine)

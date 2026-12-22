@@ -91,7 +91,7 @@ Every engine has this file at its root, next to `bin/`:
   "hostArchitecture": "x86_64",
   "windowsArchitectures": ["i386", "x86_64"],
   "graphicsMethods": ["dxmt", "wine"],
-  "fixes": ["wow64-mode-switch", "desktop-output"],
+  "fixes": ["wow64-mode-switch", "desktop-output", "late-local-port", "many-com-servers"],
   "features": ["browser-arguments", "resizable-desktop", "cross-process-windows"]
 }
 ```
@@ -115,6 +115,8 @@ In this engine, DXMT's `d3d10core`, `d3d11` and `dxgi` DLLs replace Wine's. So `
 |---|---|
 | `wow64-mode-switch` | 32-bit programs can crash or hang at random. See [docs/feasibility.md](../docs/feasibility.md#32-bit-programs-can-crash-at-random) |
 | `desktop-output` | What a program prints is lost when it runs in a Wine desktop (`explorer /desktop=...`), so it's missing from the log of a game with a window size |
+| `late-local-port` | With some network filters on the Mac, the list of connections shows local port 0, and Steam's window can't connect. See [docs/launchers.md](../docs/launchers.md#what-others-changed-in-wine-for-launchers) |
+| `many-com-servers` | A program hangs once more than 63 of its threads offer COM objects to others, which Steam does after many games. See the same place |
 
 | Feature | What it does |
 |---|---|

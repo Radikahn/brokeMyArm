@@ -1,0 +1,700 @@
+/* The DLL that bma-launch loads into the program under test.
+ *
+ * It replaces the DirectX factory functions (in the export tables, so that
+ * GetProcAddress is covered, and in the import tables of modules already
+ * loaded) and from there patches the Present method of whatever the program
+ * creates. It also follows child processes, lists windows and saves pictures. */
+#include "hook.h"
+#include <psapi.h>
+
+static HMODULE self;
+static wchar_t session[BMA_PATH];
+static ULONGLONG start_ms;
+static DWORD depth_slot;
+
+static ULONGLONG elapsed(void) { return GetTickCount64() - start_ms; }
+
+/* ---- vtable patching ---------------------------------------------------- */
+
+static CRITICAL_SECTION patch_lock;
+#define MAX_METHODS 256
+static struct { void *slot, *hook, *original; } methods[MAX_METHODS];
+static volatile LONG nmethods;
+
+static int write_pointer(void **at, void *value)
+{
+    DWORD old;
+    if (!VirtualProtect(at, sizeof *at, PAGE_EXECUTE_READWRITE, &old)) return 0;
+    *at = value;
+    VirtualProtect(at, sizeof *at, old, &old);
+    return 1;
+}
+
+void bma_patch_method(void *slot, void *hook)
+{
+    void **at = slot;
+    EnterCriticalSection(&patch_lock);
+    if (*at != hook && nmethods < MAX_METHODS) {
+        methods[nmethods].slot = slot;
+        methods[nmethods].hook = hook;
+        methods[nmethods].original = *at;
+        InterlockedIncrement(&nmethods);
+        write_pointer(at, hook);
+    }
+    LeaveCriticalSection(&patch_lock);
+}
+
+void *bma_original(void *slot, void *hook)
+{
+    /* Newest first, in case a vtable was reloaded at the same address. */
+    for (LONG i = nmethods - 1; i >= 0; i--)
+        if (methods[i].slot == slot && methods[i].hook == hook) return methods[i].original;
+    /* Someone copied a patched vtable elsewhere. */
+    for (LONG i = nmethods - 1; i >= 0; i--)
+        if (methods[i].hook == hook) return methods[i].original;
+    return NULL;
+}
+
+/* ---- export and import patching ----------------------------------------- */
+
+/* An export table holds 32-bit offsets from the module's base. In 64-bit
+ * processes our DLL may be further away than that, so go through a jump placed
+ * just above the module. */
+static void *jump_near(unsigned char *base, DWORD image_size, void *target)
+{
+#ifdef _WIN64
+    static unsigned char *page;
+    static size_t used;
+    const size_t stub = 16, page_size = 4096;
+    if (!page || page < base || (size_t)(page - base) > 0xf0000000u || used + stub > page_size) {
+        unsigned char *p = base + ((image_size + 0xffff) & ~(size_t)0xffff);
+        for (page = NULL; !page && p < base + 0x70000000u; p += 0x10000)
+            page = VirtualAlloc(p, page_size, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+        used = 0;
+        if (!page) return NULL;
+    }
+    unsigned char *s = page + used;
+    used += stub;
+    static const unsigned char jmp[] = {0xff, 0x25, 0, 0, 0, 0}; /* jmp [rip] */
+    memcpy(s, jmp, sizeof jmp);
+    memcpy(s + sizeof jmp, &target, sizeof target);
+    FlushInstructionCache(GetCurrentProcess(), s, stub);
+    return s;
+#else
+    (void)base;
+    (void)image_size;
+    return target;
+#endif
+}
+
+static IMAGE_NT_HEADERS *nt_headers(unsigned char *base)
+{
+    return (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+}
+
+static void *patch_export(HMODULE module, const char *name, void *target)
+{
+    unsigned char *base = (unsigned char *)module;
+    IMAGE_NT_HEADERS *nt = nt_headers(base);
+    DWORD rva = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress;
+    if (!rva) return NULL;
+    IMAGE_EXPORT_DIRECTORY *exports = (IMAGE_EXPORT_DIRECTORY *)(base + rva);
+    DWORD *names = (DWORD *)(base + exports->AddressOfNames);
+    WORD *ordinals = (WORD *)(base + exports->AddressOfNameOrdinals);
+    DWORD *functions = (DWORD *)(base + exports->AddressOfFunctions);
+    for (DWORD i = 0; i < exports->NumberOfNames; i++) {
+        if (strcmp((char *)(base + names[i]), name)) continue;
+        void *jump = jump_near(base, nt->OptionalHeader.SizeOfImage, target);
+        if (!jump) return NULL;
+        DWORD *entry = &functions[ordinals[i]], old;
+        if (!VirtualProtect(entry, sizeof *entry, PAGE_READWRITE, &old)) return NULL;
+        *entry = (DWORD)((unsigned char *)jump - base);
+        VirtualProtect(entry, sizeof *entry, old, &old);
+        return jump;
+    }
+    return NULL;
+}
+
+static bma_export process_exports[5];
+static bma_export *tables[] = {bma_d3d8_exports, bma_d3d9_exports, bma_dxgi_exports, process_exports};
+#define NTABLES (sizeof tables / sizeof *tables)
+
+static void patch_imports(HMODULE module)
+{
+    unsigned char *base = (unsigned char *)module;
+    IMAGE_NT_HEADERS *nt = nt_headers(base);
+    DWORD rva = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
+    if (!rva) return;
+    for (IMAGE_IMPORT_DESCRIPTOR *d = (IMAGE_IMPORT_DESCRIPTOR *)(base + rva); d->Name && d->FirstThunk; d++) {
+        for (IMAGE_THUNK_DATA *t = (IMAGE_THUNK_DATA *)(base + d->FirstThunk); t->u1.Function; t++) {
+            for (size_t i = 0; i < NTABLES; i++)
+                for (bma_export *e = tables[i]; e->dll; e++)
+                    if (*e->original && (void *)(ULONG_PTR)t->u1.Function == *e->original)
+                        write_pointer((void **)&t->u1.Function, e->hook);
+        }
+    }
+}
+
+static CRITICAL_SECTION module_lock;
+
+static void patch_modules(void)
+{
+    EnterCriticalSection(&module_lock);
+    for (size_t i = 0; i < NTABLES; i++) {
+        for (bma_export *e = tables[i]; e->dll; e++) {
+            HMODULE m = GetModuleHandleW(e->dll);
+            if (!m) continue;
+            void *current = (void *)GetProcAddress(m, e->name);
+            if (!current || current == e->patched || current == e->hook) continue;
+            *e->original = current;
+            e->patched = patch_export(m, e->name, e->hook);
+        }
+    }
+    static HMODULE modules[1024];
+    DWORD bytes = 0;
+    if (EnumProcessModules(GetCurrentProcess(), modules, sizeof modules, &bytes)) {
+        DWORD n = bytes / sizeof *modules;
+        for (DWORD i = 0; i < n && i < 1024; i++)
+            if (modules[i] != self) patch_imports(modules[i]);
+    }
+    LeaveCriticalSection(&module_lock);
+}
+
+static void CALLBACK on_dll(ULONG reason, const void *data, void *context)
+{
+    (void)data;
+    (void)context;
+    if (reason == 1) patch_modules(); /* loaded */
+}
+
+/* ---- child processes ---------------------------------------------------- */
+
+typedef BOOL(WINAPI *create_w)(LPCWSTR, LPWSTR, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES, BOOL,
+                               DWORD, LPVOID, LPCWSTR, LPSTARTUPINFOW, LPPROCESS_INFORMATION);
+typedef BOOL(WINAPI *create_a)(LPCSTR, LPSTR, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES, BOOL,
+                               DWORD, LPVOID, LPCSTR, LPSTARTUPINFOA, LPPROCESS_INFORMATION);
+static create_w create_w_32, create_w_base;
+static create_a create_a_32, create_a_base;
+static DWORD child_slot;
+
+/* kernel32's version may call kernelbase's, so only the outer call injects. */
+#define CREATE_HOOK(name, type, original, app_t, cmd_t, si_t)                                      \
+    static BOOL WINAPI name(app_t app, cmd_t cmd, LPSECURITY_ATTRIBUTES pa,                        \
+                            LPSECURITY_ATTRIBUTES ta, BOOL inherit, DWORD flags, LPVOID env,       \
+                            app_t cwd, si_t si, LPPROCESS_INFORMATION pi)                          \
+    {                                                                                              \
+        if (TlsGetValue(child_slot))                                                               \
+            return original(app, cmd, pa, ta, inherit, flags, env, cwd, si, pi);                   \
+        TlsSetValue(child_slot, (void *)1);                                                        \
+        BOOL ok = original(app, cmd, pa, ta, inherit, flags | CREATE_SUSPENDED, env, cwd, si, pi); \
+        DWORD error = GetLastError();                                                              \
+        if (ok) {                                                                                  \
+            int injected = bma_inject(session, pi->hProcess, pi->hThread, pi->dwProcessId,         \
+                                      pi->dwThreadId);                                             \
+            bma_event(session, "{\"event\":\"child\",\"parent\":%lu,\"pid\":%lu,\"injected\":%s}", \
+                      (unsigned long)GetCurrentProcessId(), (unsigned long)pi->dwProcessId,        \
+                      injected ? "true" : "false");                                                \
+            if (!(flags & CREATE_SUSPENDED)) ResumeThread(pi->hThread);                            \
+        }                                                                                          \
+        TlsSetValue(child_slot, NULL);                                                             \
+        SetLastError(error);                                                                       \
+        return ok;                                                                                 \
+    }
+
+CREATE_HOOK(hook_create_w_32, create_w, create_w_32, LPCWSTR, LPWSTR, LPSTARTUPINFOW)
+CREATE_HOOK(hook_create_w_base, create_w, create_w_base, LPCWSTR, LPWSTR, LPSTARTUPINFOW)
+CREATE_HOOK(hook_create_a_32, create_a, create_a_32, LPCSTR, LPSTR, LPSTARTUPINFOA)
+CREATE_HOOK(hook_create_a_base, create_a, create_a_base, LPCSTR, LPSTR, LPSTARTUPINFOA)
+
+static bma_export process_exports[5] = {
+    {L"kernel32.dll", "CreateProcessW", (void *)hook_create_w_32, (void **)&create_w_32},
+    {L"kernel32.dll", "CreateProcessA", (void *)hook_create_a_32, (void **)&create_a_32},
+    {L"kernelbase.dll", "CreateProcessW", (void *)hook_create_w_base, (void **)&create_w_base},
+    {L"kernelbase.dll", "CreateProcessA", (void *)hook_create_a_base, (void **)&create_a_base},
+};
+
+/* ---- pictures ----------------------------------------------------------- */
+
+static DWORD crc_table[256];
+
+static DWORD crc32_update(DWORD crc, const unsigned char *p, size_t n)
+{
+    while (n--) crc = crc_table[(crc ^ *p++) & 0xff] ^ (crc >> 8);
+    return crc;
+}
+
+static void put_be32(unsigned char *p, DWORD v)
+{
+    p[0] = v >> 24;
+    p[1] = v >> 16;
+    p[2] = v >> 8;
+    p[3] = v;
+}
+
+static int write_chunk(HANDLE f, const char *type, const unsigned char *data, size_t n)
+{
+    unsigned char head[8], tail[4];
+    DWORD done;
+    put_be32(head, n);
+    memcpy(head + 4, type, 4);
+    put_be32(tail, ~crc32_update(crc32_update(0xffffffffu, head + 4, 4), data, n));
+    return WriteFile(f, head, 8, &done, NULL) && (!n || WriteFile(f, data, n, &done, NULL)) &&
+           WriteFile(f, tail, 4, &done, NULL);
+}
+
+/* RGB PNG with uncompressed deflate blocks; tools/game-test recompresses it. */
+static int write_png(const wchar_t *path, const unsigned char *rgb, int width, int height)
+{
+    size_t row = (size_t)width * 3 + 1, raw = row * height;
+    size_t zlen = 2 + raw + 5 * (raw / 65535 + 1) + 4;
+    unsigned char *z = malloc(zlen), *lines = malloc(raw);
+    if (!z || !lines) {
+        free(z);
+        free(lines);
+        return 0;
+    }
+    for (int y = 0; y < height; y++) {
+        lines[y * row] = 0; /* filter: none */
+        memcpy(lines + y * row + 1, rgb + (size_t)y * width * 3, row - 1);
+    }
+    DWORD a = 1, b = 0;
+    for (size_t i = 0; i < raw; i++) {
+        a = (a + lines[i]) % 65521;
+        b = (b + a) % 65521;
+    }
+    size_t o = 0;
+    z[o++] = 0x78;
+    z[o++] = 0x01;
+    for (size_t at = 0; at < raw;) {
+        size_t n = raw - at > 65535 ? 65535 : raw - at;
+        z[o++] = at + n == raw;
+        z[o++] = n & 0xff;
+        z[o++] = n >> 8;
+        z[o++] = ~n & 0xff;
+        z[o++] = (~n >> 8) & 0xff;
+        memcpy(z + o, lines + at, n);
+        o += n;
+        at += n;
+    }
+    put_be32(z + o, (b << 16) | a);
+    o += 4;
+
+    unsigned char header[13] = {0};
+    put_be32(header, width);
+    put_be32(header + 4, height);
+    header[8] = 8; /* bits per channel */
+    header[9] = 2; /* RGB */
+
+    /* Write under another name so a reader never sees half a file. */
+    wchar_t partial[BMA_PATH];
+    _snwprintf(partial, BMA_PATH, L"%ls.part", path);
+    HANDLE f = CreateFileW(partial, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    int ok = f != INVALID_HANDLE_VALUE;
+    if (ok) {
+        DWORD done;
+        ok = WriteFile(f, "\x89PNG\r\n\x1a\n", 8, &done, NULL) && write_chunk(f, "IHDR", header, 13) &&
+             write_chunk(f, "IDAT", z, o) && write_chunk(f, "IEND", NULL, 0);
+        CloseHandle(f);
+        ok = ok && MoveFileExW(partial, path, MOVEFILE_REPLACE_EXISTING);
+    }
+    free(z);
+    free(lines);
+    return ok;
+}
+
+static void save_rgb(const char *label, const char *source, const char *api,
+                     const unsigned char *rgb, int width, int height)
+{
+    char name[128];
+    wchar_t path[BMA_PATH];
+    snprintf(name, sizeof name, "shot-%s-p%lu-%s.png", label, (unsigned long)GetCurrentProcessId(), api);
+    _snwprintf(path, BMA_PATH, L"%ls\\%hs", session, name);
+    int ok = write_png(path, rgb, width, height);
+    bma_event(session,
+              "{\"event\":\"picture\",\"pid\":%lu,\"file\":\"%s\",\"label\":\"%s\",\"source\":\"%s\","
+              "\"api\":\"%s\",\"width\":%d,\"height\":%d,\"at_ms\":%llu,\"saved\":%s}",
+              (unsigned long)GetCurrentProcessId(), name, label, source, api, width, height, elapsed(),
+              ok ? "true" : "false");
+}
+
+static float half_to_float(unsigned short h)
+{
+    int exponent = (h >> 10) & 31, mantissa = h & 1023;
+    float v;
+    if (exponent == 0) v = mantissa / 1024.0f / 16384.0f;
+    else if (exponent == 31) v = 65504.0f;
+    else v = (1.0f + mantissa / 1024.0f) * (exponent >= 15 ? (float)(1u << (exponent - 15))
+                                                           : 1.0f / (float)(1u << (15 - exponent)));
+    return h & 0x8000 ? -v : v;
+}
+
+/* Linear to sRGB without libm: square roots approximate the 1/2.2 curve. */
+static unsigned char to_srgb(float v)
+{
+    if (!(v > 0)) return 0;
+    if (v >= 1) return 255;
+    float s1 = __builtin_sqrtf(v), s2 = __builtin_sqrtf(s1), s3 = __builtin_sqrtf(s2);
+    float out = 0.585122381f * s1 + 0.783140355f * s2 - 0.368262736f * s3;
+    return out <= 0 ? 0 : out >= 1 ? 255 : (unsigned char)(out * 255 + 0.5f);
+}
+
+void bma_save_frame(const bma_present *p, const char *api, const void *data, int pitch, int width,
+                    int height, bma_pixels format)
+{
+    if (format == BMA_UNKNOWN || width <= 0 || height <= 0 || width > 16384 || height > 16384) {
+        bma_capture_failed(p, api, "unsupported back buffer format", 0);
+        return;
+    }
+    unsigned char *rgb = malloc((size_t)width * height * 3), *out = rgb;
+    if (!rgb) return;
+    for (int y = 0; y < height; y++) {
+        const unsigned char *row = (const unsigned char *)data + (size_t)y * pitch;
+        for (int x = 0; x < width; x++, out += 3) {
+            DWORD v;
+            WORD s;
+            switch (format) {
+            case BMA_BGRX8:
+                out[0] = row[x * 4 + 2], out[1] = row[x * 4 + 1], out[2] = row[x * 4];
+                break;
+            case BMA_RGBX8:
+                out[0] = row[x * 4], out[1] = row[x * 4 + 1], out[2] = row[x * 4 + 2];
+                break;
+            case BMA_RGB565:
+                memcpy(&s, row + x * 2, 2);
+                out[0] = ((s >> 11) & 31) * 255 / 31;
+                out[1] = ((s >> 5) & 63) * 255 / 63;
+                out[2] = (s & 31) * 255 / 31;
+                break;
+            case BMA_XRGB1555:
+                memcpy(&s, row + x * 2, 2);
+                out[0] = ((s >> 10) & 31) * 255 / 31;
+                out[1] = ((s >> 5) & 31) * 255 / 31;
+                out[2] = (s & 31) * 255 / 31;
+                break;
+            case BMA_RGB10A2:
+            case BMA_BGR10A2:
+                memcpy(&v, row + x * 4, 4);
+                out[format == BMA_RGB10A2 ? 0 : 2] = (v & 1023) >> 2;
+                out[1] = ((v >> 10) & 1023) >> 2;
+                out[format == BMA_RGB10A2 ? 2 : 0] = ((v >> 20) & 1023) >> 2;
+                break;
+            case BMA_RGBA16F: {
+                unsigned short h[3];
+                memcpy(h, row + x * 8, 6);
+                for (int c = 0; c < 3; c++) out[c] = to_srgb(half_to_float(h[c]));
+                break;
+            }
+            default:
+                break;
+            }
+        }
+    }
+    save_rgb(p->label, "frame", api, rgb, width, height);
+    free(rgb);
+}
+
+void bma_capture_failed(const bma_present *p, const char *api, const char *step, HRESULT hr)
+{
+    bma_event(session,
+              "{\"event\":\"capture_failed\",\"pid\":%lu,\"label\":\"%s\",\"api\":\"%s\","
+              "\"step\":\"%s\",\"hr\":\"0x%08lx\"}",
+              (unsigned long)GetCurrentProcessId(), p->label, api, step, (unsigned long)hr);
+}
+
+void bma_report_swapchain(const char *api, int width, int height, int format, int windowed)
+{
+    bma_event(session,
+              "{\"event\":\"swapchain\",\"pid\":%lu,\"api\":\"%s\",\"width\":%d,\"height\":%d,"
+              "\"format\":%d,\"windowed\":%s,\"at_ms\":%llu}",
+              (unsigned long)GetCurrentProcessId(), api, width, height, format,
+              windowed ? "true" : "false", elapsed());
+}
+
+/* ---- presents ----------------------------------------------------------- */
+
+static CRITICAL_SECTION capture_lock;
+static struct {
+    int pending, window_done;
+    char label[32];
+    ULONGLONG since;
+} want;
+static volatile LONG frames;
+static ULONGLONG last_present_ms;
+static const char *present_api = "";
+
+void bma_present_begin(bma_present *p, const char *api)
+{
+    ULONG_PTR depth = (ULONG_PTR)TlsGetValue(depth_slot);
+    TlsSetValue(depth_slot, (void *)(depth + 1));
+    p->outermost = depth == 0;
+    p->capture = 0;
+    if (!p->outermost) return; /* one Present implemented with another */
+
+    last_present_ms = GetTickCount64();
+    present_api = api;
+    if (InterlockedIncrement(&frames) == 1)
+        bma_event(session,
+                  "{\"event\":\"first_present\",\"pid\":%lu,\"api\":\"%s\",\"at_ms\":%llu,"
+                  "\"dxmt\":%s,\"wined3d\":%s}",
+                  (unsigned long)GetCurrentProcessId(), api, elapsed(),
+                  GetModuleHandleW(L"winemetal.dll") ? "true" : "false",
+                  GetModuleHandleW(L"wined3d.dll") ? "true" : "false");
+    if (!want.pending) return;
+    EnterCriticalSection(&capture_lock);
+    if (want.pending) {
+        want.pending = 0;
+        p->capture = 1;
+        memcpy(p->label, want.label, sizeof p->label);
+    }
+    LeaveCriticalSection(&capture_lock);
+}
+
+void bma_present_end(bma_present *p)
+{
+    (void)p;
+    TlsSetValue(depth_slot, (void *)((ULONG_PTR)TlsGetValue(depth_slot) - 1));
+}
+
+/* ---- windows ------------------------------------------------------------ */
+
+static int own_visible_window(HWND w)
+{
+    DWORD pid = 0;
+    RECT r;
+    GetWindowThreadProcessId(w, &pid);
+    return pid == GetCurrentProcessId() && IsWindowVisible(w) && !IsIconic(w) && GetWindowRect(w, &r) &&
+           r.right > r.left && r.bottom > r.top;
+}
+
+struct text_list {
+    char json[3000];
+    size_t used;
+};
+
+/* InternalGetWindowText reads the text without sending a message, so a hung
+ * program can't hang us. */
+static BOOL CALLBACK add_child_text(HWND w, LPARAM param)
+{
+    struct text_list *list = (struct text_list *)param;
+    wchar_t text[512];
+    char quoted[700];
+    if (!IsWindowVisible(w) || !InternalGetWindowText(w, text, 512) || !*text) return TRUE;
+    bma_json(quoted, sizeof quoted, text);
+    if (list->used + strlen(quoted) + 2 < sizeof list->json)
+        list->used += sprintf(list->json + list->used, "%s%s", list->used ? "," : "", quoted);
+    return TRUE;
+}
+
+static BOOL CALLBACK report_window(HWND w, LPARAM param)
+{
+    static DWORD seen[128];
+    static int next;
+    (void)param;
+    if (!own_visible_window(w)) return TRUE;
+    wchar_t title[256] = {0}, class[128] = {0};
+    char title_json[600], class_json[300];
+    RECT r;
+    GetWindowRect(w, &r);
+    InternalGetWindowText(w, title, 256);
+    GetClassNameW(w, class, 128);
+    struct text_list text = {.used = 0};
+    text.json[0] = 0;
+    EnumChildWindows(w, add_child_text, (LPARAM)&text);
+
+    char line[4600];
+    snprintf(line, sizeof line, "\"title\":%s,\"class\":%s,\"width\":%ld,\"height\":%ld,\"text\":[%s]",
+             bma_json(title_json, sizeof title_json, title),
+             bma_json(class_json, sizeof class_json, class), r.right - r.left, r.bottom - r.top,
+             text.json);
+    DWORD hash = 2166136261u ^ (DWORD)(ULONG_PTR)w;
+    for (const char *p = line; *p; p++) hash = (hash ^ (unsigned char)*p) * 16777619u;
+    for (int i = 0; i < 128; i++)
+        if (seen[i] == hash) return TRUE;
+    seen[next++ % 128] = hash;
+    bma_event(session, "{\"event\":\"window\",\"pid\":%lu,\"at_ms\":%llu,%s}",
+              (unsigned long)GetCurrentProcessId(), elapsed(), line);
+    return TRUE;
+}
+
+static BOOL CALLBACK largest_window(HWND w, LPARAM param)
+{
+    HWND *best = (HWND *)param;
+    RECT r, b = {0};
+    if (!own_visible_window(w)) return TRUE;
+    GetWindowRect(w, &r);
+    if (*best) GetWindowRect(*best, &b);
+    if ((r.right - r.left) * (r.bottom - r.top) > (b.right - b.left) * (b.bottom - b.top)) *best = w;
+    return TRUE;
+}
+
+/* For programs that draw with GDI, such as error dialogs and launchers. Reads
+ * what Wine holds for the window; DirectX content doesn't show up here. */
+static void capture_window(const char *label)
+{
+    HWND w = NULL;
+    EnumWindows(largest_window, (LPARAM)&w);
+    if (!w) return;
+    RECT r;
+    GetWindowRect(w, &r);
+    int width = r.right - r.left, height = r.bottom - r.top;
+    if (width > 8192 || height > 8192) return;
+    BITMAPINFO info = {{sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB}};
+    void *bits = NULL;
+    HDC from = GetDCEx(w, NULL, DCX_WINDOW | DCX_CACHE);
+    HDC to = CreateCompatibleDC(from);
+    HBITMAP bitmap = CreateDIBSection(to, &info, DIB_RGB_COLORS, &bits, NULL, 0);
+    if (bitmap) {
+        HGDIOBJ old = SelectObject(to, bitmap);
+        if (BitBlt(to, 0, 0, width, height, from, 0, 0, SRCCOPY)) {
+            GdiFlush();
+            unsigned char *rgb = malloc((size_t)width * height * 3);
+            if (rgb) {
+                const unsigned char *p = bits;
+                for (size_t i = 0; i < (size_t)width * height; i++) {
+                    rgb[i * 3] = p[i * 4 + 2];
+                    rgb[i * 3 + 1] = p[i * 4 + 1];
+                    rgb[i * 3 + 2] = p[i * 4];
+                }
+                save_rgb(label, "window", "gdi", rgb, width, height);
+                free(rgb);
+            }
+        }
+        SelectObject(to, old);
+        DeleteObject(bitmap);
+    }
+    DeleteDC(to);
+    ReleaseDC(w, from);
+}
+
+/* ---- the watching thread ------------------------------------------------ */
+
+#define MAX_SHOTS 64
+static ULONGLONG shots[MAX_SHOTS];
+static int nshots, next_shot;
+
+static void ask_for_picture(const char *label)
+{
+    EnterCriticalSection(&capture_lock);
+    want.pending = 1;
+    want.window_done = 0;
+    want.since = GetTickCount64();
+    snprintf(want.label, sizeof want.label, "%s", label);
+    LeaveCriticalSection(&capture_lock);
+}
+
+/* tools/game-test writes a rising number to `request` to ask for a picture. */
+static unsigned long read_request(void)
+{
+    wchar_t path[BMA_PATH];
+    char text[32] = {0};
+    DWORD got = 0;
+    _snwprintf(path, BMA_PATH, L"%ls\\request", session);
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_EXISTING, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    ReadFile(f, text, sizeof text - 1, &got, NULL);
+    CloseHandle(f);
+    return strtoul(text, NULL, 10);
+}
+
+static DWORD WINAPI watch(void *unused)
+{
+    (void)unused;
+    unsigned long last_request = read_request();
+    LONG reported = 0;
+    for (unsigned tick = 0;; tick++) {
+        Sleep(100);
+        ULONGLONG now = GetTickCount64();
+
+        if (!want.pending && next_shot < nshots && elapsed() >= shots[next_shot]) {
+            char label[32];
+            snprintf(label, sizeof label, "t%llums", shots[next_shot++]);
+            ask_for_picture(label);
+        }
+        unsigned long request = read_request();
+        if (!want.pending && request > last_request) {
+            char label[32];
+            last_request = request;
+            snprintf(label, sizeof label, "request%lu", request);
+            ask_for_picture(label);
+        }
+
+        /* No Present for two seconds: picture the window instead. */
+        if (want.pending && now - want.since >= 2000) {
+            if (!want.window_done && now - last_present_ms >= 2000) {
+                want.window_done = 1;
+                capture_window(want.label);
+                if (!frames) want.pending = 0;
+            }
+            if (now - want.since >= 10000) want.pending = 0;
+        }
+
+        if (tick % 5 == 0) EnumWindows(report_window, 0);
+        if (tick % 10 == 0 && frames != reported) {
+            reported = frames;
+            bma_event(session, "{\"event\":\"frames\",\"pid\":%lu,\"api\":\"%s\",\"count\":%ld,\"at_ms\":%llu}",
+                      (unsigned long)GetCurrentProcessId(), present_api, reported, elapsed());
+        }
+    }
+    return 0;
+}
+
+/* ---- setup -------------------------------------------------------------- */
+
+static void read_settings(void)
+{
+    wchar_t path[BMA_PATH];
+    char line[16384];
+    start_ms = GetTickCount64();
+    _snwprintf(path, BMA_PATH, L"%ls\\start", session);
+    FILE *f = _wfopen(path, L"rb");
+    if (f) {
+        if (fgets(line, sizeof line, f)) start_ms = strtoull(line, NULL, 10);
+        fclose(f);
+    }
+    _snwprintf(path, BMA_PATH, L"%ls\\config.txt", session);
+    f = _wfopen(path, L"rb");
+    if (!f) return;
+    while (fgets(line, sizeof line, f))
+        if (!strncmp(line, "shot_ms=", 8) && nshots < MAX_SHOTS) shots[nshots++] = strtoull(line + 8, NULL, 10);
+    fclose(f);
+}
+
+BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, void *reserved)
+{
+    (void)reserved;
+    if (reason == DLL_PROCESS_DETACH && frames)
+        bma_event(session, "{\"event\":\"frames\",\"pid\":%lu,\"api\":\"%s\",\"count\":%ld,\"at_ms\":%llu}",
+                  (unsigned long)GetCurrentProcessId(), present_api, frames, elapsed());
+    if (reason != DLL_PROCESS_ATTACH) return TRUE;
+
+    self = instance;
+    bma_module_dir(self, session);
+    InitializeCriticalSection(&patch_lock);
+    InitializeCriticalSection(&module_lock);
+    InitializeCriticalSection(&capture_lock);
+    depth_slot = TlsAlloc();
+    child_slot = TlsAlloc();
+    for (DWORD i = 0; i < 256; i++) {
+        DWORD c = i;
+        for (int k = 0; k < 8; k++) c = c & 1 ? 0xedb88320u ^ (c >> 1) : c >> 1;
+        crc_table[i] = c;
+    }
+    read_settings();
+
+    wchar_t exe[BMA_PATH];
+    char quoted[1500];
+    GetModuleFileNameW(NULL, exe, BMA_PATH);
+    bma_event(session, "{\"event\":\"process\",\"pid\":%lu,\"bits\":%d,\"exe\":%s,\"at_ms\":%llu}",
+              (unsigned long)GetCurrentProcessId(), BMA_BITS, bma_json(quoted, sizeof quoted, exe),
+              elapsed());
+
+    typedef LONG(NTAPI * register_t)(ULONG, void(CALLBACK *)(ULONG, const void *, void *), void *, void **);
+    register_t reg = (register_t)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "LdrRegisterDllNotification");
+    void *cookie;
+    if (reg) reg(0, on_dll, NULL, &cookie);
+    patch_modules();
+
+    CloseHandle(CreateThread(NULL, 0, watch, NULL, 0, NULL));
+    return TRUE;
+}

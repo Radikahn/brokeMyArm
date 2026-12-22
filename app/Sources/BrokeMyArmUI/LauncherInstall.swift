@@ -25,7 +25,7 @@ public final class LauncherInstallModel: Identifiable {
 
     /// Something that stops the installation, or nil.
     var problem: String? {
-        if model.engines.isEmpty { return "No engine is installed." }
+        if model.engines.isEmpty { return "No engine is installed. Install one on the All Games page first." }
         guard let installer else { return "Choose the installer that you downloaded." }
         let type = installer.pathExtension.lowercased()
         return type == "exe" || type == "msi" ? nil : "That isn't an installer. It should be a .exe or .msi file."

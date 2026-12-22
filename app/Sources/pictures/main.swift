@@ -109,6 +109,18 @@ func drawAll() async throws {
     try await failing.endInstaller(leavesGame: false)
     try await draw("8-installer-nothing", size: window, MainView(model: failing.model))
 
+    // Engines: the box without one, and the tab in Settings.
+    let none = try Samples(hasEngines: false)
+    await none.model.refresh()
+    try await draw("13-no-engine", size: window, MainView(model: none.model))
+    try none.test.setInstallerMode("slow")
+    none.model.installEngine()
+    try await draw("13-installing-engine", size: window, MainView(model: none.model))
+    none.model.cancelEngineInstall()
+    let some = try Samples()
+    await some.model.refresh()
+    try await draw("13-engines-settings", size: NSSize(width: 560, height: 500), EnginesSettings(model: some.model))
+
     // Assistants: the settings, and a question.
     let assisted = try Samples()
     await assisted.model.refresh()

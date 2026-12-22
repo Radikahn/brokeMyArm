@@ -173,17 +173,6 @@ private struct EmptyLibrary: View {
     }
 }
 
-private struct MissingEngine: View {
-    let model: AppModel
-
-    var body: some View {
-        NoteBox(symbol: "shippingbox", tint: .orange, title: "No engine is installed",
-                message: "An engine is what runs Windows programs, and BrokeMyArm can't download one yet. To install the ready-made one, run tools/fetch-prebuilt-engine.sh from the project's folder.") {
-            Button("Look Again") { Task { await model.reloadEngines() } }
-        }
-    }
-}
-
 private struct DamagedNote: View {
     let damaged: DamagedBottle
 

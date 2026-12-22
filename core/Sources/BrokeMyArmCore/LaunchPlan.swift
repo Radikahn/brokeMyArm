@@ -54,6 +54,10 @@ public struct LaunchPlan: Sendable, Hashable {
     public let desktop: DesktopSize?
     public let logDetail: LogDetail
     public let process: ProcessSpec
+    /// Outside the bottle, what the sandbox lets the program open. Nil without the sandbox.
+    let sandboxFolders: [String]?
+    /// Of those, what this program can't do without: where it is and where it works.
+    let neededFolders: [String]
     /// Things worth telling the person, such as settings the sandbox ignores.
     public let notes: [String]
 
@@ -117,6 +121,8 @@ public struct LaunchPlan: Sendable, Hashable {
                 arguments += ["--read", directory.path]
                 readable.append(directory)
             }
+            sandboxFolders = drives.filter(\.state.isUsable).map(\.folder.path) + readable.map(\.path)
+            neededFolders = [folder, working].filter { !Self.contains(paths.data, $0) }.map(\.path)
             process = ProcessSpec(executable: sandboxTool, arguments: arguments + ["--"] + command,
                                   environment: environment, workingDirectory: working, log: nil)
             if !readable.isEmpty {
@@ -125,6 +131,7 @@ public struct LaunchPlan: Sendable, Hashable {
             let dropped = Self.variablesTheSandboxDrops(bottle.settings.environment.keys)
             if !dropped.isEmpty { notes.append("The sandbox doesn't pass on these variables from the bottle's settings: \(dropped.joined(separator: ", ")).") }
         } else {
+            (sandboxFolders, neededFolders) = (nil, [])
             process = ProcessSpec(executable: engine.wine, arguments: command,
                                   environment: environment, workingDirectory: working, log: nil)
         }

@@ -38,6 +38,8 @@ public enum CoreError: Error, Equatable, Sendable {
     case bottleRunning(name: String, action: String)
     case bottleModeConflict(name: String, running: SandboxLevel?)
     case bottleEngineConflict(name: String, runningEngine: String)
+    /// Something runs there in a sandbox that was started without this folder.
+    case folderOutOfReach(path: String, bottle: String, isDrive: Bool)
     case bottleBusy
     case bottleUnsafe(path: String, reason: String)
     case settingsDamaged(path: String, reason: String)
@@ -125,6 +127,9 @@ extension CoreError: LocalizedError, CustomStringConvertible {
                 ?? "\"\(name)\" is being used by something other than BrokeMyArm. Stop the bottle first."
         case .bottleEngineConflict(let name, let engine):
             "\"\(name)\" is already running with a different engine (\(engine)). Stop the bottle first."
+        case .folderOutOfReach(let path, let name, let isDrive):
+            "What runs in \"\(name)\" now was started in a sandbox that can't open \(path), and all programs in a bottle share one sandbox. "
+                + (isDrive ? "That drive wasn't available then. Stop the bottle first." : "Stop the bottle first, or put the program in the bottle or in one of its folders.")
         case .bottleBusy:
             "Another BrokeMyArm window or command is changing this right now. Try again in a moment."
         case .bottleUnsafe(let path, let reason):

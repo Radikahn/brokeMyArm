@@ -131,7 +131,7 @@ public struct ToolError: Error, Equatable, Sendable {
 
     private static func advice(for error: CoreError) -> String {
         switch error {
-        case .bottleRunning, .bottleModeConflict, .bottleEngineConflict:
+        case .bottleRunning, .bottleModeConflict, .bottleEngineConflict, .folderOutOfReach:
             " The tool for that is stop_bottle. It ends the programs by force, so ask the person first if someone may be playing."
         case .bottleNotFound, .gameNotFound: " list_library shows what there is."
         case .engineNotFound, .engineCannotRun, .noSuitableMethod, .methodUnavailable: " get_game shows the methods and engines that suit a game."

@@ -162,7 +162,7 @@ private struct EmptyLibrary: View {
                 Button { AddGamePanel.show(for: model) } label: { Text("Add Game…").frame(minWidth: 110) }
                     .buttonStyle(.borderedProminent).controlSize(.large).padding(.top, 4)
             }
-            Text("It's the folder with the game's .exe file in it. Installers don't work yet.")
+            Text("It's the folder with the game's .exe file in it. An installer, such as setup.exe, works too.")
                 .font(.callout).foregroundStyle(.secondary)
         }
         .padding(40)
@@ -233,14 +233,14 @@ struct AdditionPage: View {
 
     var body: some View {
         CenteredPage { content }
-            .navigationTitle(addition.new.name)
+            .navigationTitle(addition.name)
             .navigationSubtitle("")
     }
 
     private var content: some View {
         VStack(spacing: 18) {
             GameIcon(image: addition.icon, size: 96)
-            Text(addition.new.name).font(.title.weight(.semibold)).multilineTextAlignment(.center)
+            Text(addition.name).font(.title.weight(.semibold)).multilineTextAlignment(.center)
             if let error = addition.error {
                 NoteBox(symbol: "exclamationmark.triangle.fill", tint: .orange, title: "It couldn't be added", message: error) {
                     Button("Try Again") { model.retry(addition) }

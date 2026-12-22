@@ -19,7 +19,7 @@ public struct MainView: View {
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
                         Button("Add Game", systemImage: "plus") { AddGamePanel.show(for: model) }
-                            .help("Add a game that's already installed")
+                            .help("Add an installed game, or run an installer")
                     }
                 }
         }
@@ -41,6 +41,8 @@ public struct MainView: View {
             if let entry = model.entry(ref) { GamePage(entry: entry, model: model).id(ref) } else { library }
         case .addition(let id):
             if let addition = model.additions.first(where: { $0.id == id }) { AdditionPage(addition: addition, model: model) } else { library }
+        case .installation(let id):
+            if let bottle = model.installation(id) { InstallationPage(bottle: bottle, model: model).id(id) } else { library }
         case .library, nil: library
         }
     }
@@ -56,12 +58,12 @@ private struct Sidebar: View {
             Section {
                 Label { Text("All Games") } icon: { Image(systemName: "square.grid.2x2").foregroundStyle(.secondary) }.tag(SidebarItem.library)
             }
-            if !model.additions.isEmpty {
+            if !model.additions.isEmpty || !model.installations.isEmpty {
                 Section("Adding") {
                     ForEach(model.additions) { addition in
                         HStack(spacing: 8) {
                             GameIcon(image: addition.icon, size: 20)
-                            Text(addition.new.name).lineLimit(1)
+                            Text(addition.name).lineLimit(1)
                             Spacer(minLength: 4)
                             if addition.error != nil {
                                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityLabel("Failed")
@@ -70,6 +72,15 @@ private struct Sidebar: View {
                             }
                         }
                         .tag(SidebarItem.addition(addition.id))
+                    }
+                    ForEach(model.installations) { bottle in
+                        HStack(spacing: 8) {
+                            Image(systemName: "shippingbox.fill").foregroundStyle(.secondary).frame(width: 20)
+                            Text(bottle.name).lineLimit(1)
+                            Spacer(minLength: 4)
+                            if model.isInstalling(bottle.id) { ProgressView().controlSize(.mini) }
+                        }
+                        .tag(SidebarItem.installation(bottle.id))
                     }
                 }
             }
@@ -175,10 +186,10 @@ public enum AddGamePanel {
     public static func show(for model: AppModel) {
         guard model.newGame == nil else { return }
         let panel = NSOpenPanel()
-        panel.message = "Choose the folder of a game that's already installed, or its .exe file."
+        panel.message = "Choose the folder of an installed game, its .exe file, or an installer."
         panel.prompt = "Choose"
         panel.canChooseDirectories = true
-        panel.allowedContentTypes = [.folder, UTType(filenameExtension: "exe") ?? .exe]
+        panel.allowedContentTypes = [.folder, .exe] + ["exe", "msi"].compactMap { UTType(filenameExtension: $0) }
         panel.begin { response in
             if response == .OK, let url = panel.url { model.startAdding(url) }
         }

@@ -229,7 +229,7 @@ struct BottleCommand: AsyncParsableCommand {
 struct GameCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "game", abstract: "Add games to the library that the app shows, and play them.",
-        subcommands: [Add.self, List.self, Play.self, Settings.self])
+        subcommands: [Add.self, Install.self, List.self, Play.self, Settings.self])
 
     struct Add: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
@@ -283,6 +283,46 @@ struct GameCommand: AsyncParsableCommand {
                 printError("Cancelled. Nothing was added.")
                 throw ExitCode(130)
             }
+        }
+    }
+
+    struct Install: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Run an installer in a new bottle and list the game it installs.",
+            discussion: "The bottle uses the sandbox, so an installer that downloads the game can't work.")
+        @Argument(help: "The installer, a .exe or .msi file.") var installer: String
+        @Option(help: "What to call the game. Defaults to a name from the installer.") var name: String?
+        @Option(help: ArgumentHelp("The installed program to play. Defaults to the most likely one.", valueName: "file.exe")) var program: String?
+        @Option(help: "The engine. Defaults to the best one for the installer. See `bma engines`.") var engine: String?
+
+        func run() async throws {
+            let file = fileURL(installer)
+            let new = NewInstallation(name: name ?? NewInstallation.suggestedName(for: file), installer: file, engine: engine)
+            let work = Task { try await workspace.runner.install(new) { step in if case .copying(let copy?) = step, copy.copied > 0 { return } else { printError("\(step.message)...") } } }
+            let signals = onInterrupt { work.cancel() }
+            let running: RunningProgram
+            do {
+                running = try await work.value
+            } catch is CancellationError {
+                printError("Cancelled. Nothing was installed.")
+                throw ExitCode(130)
+            }
+            signals.forEach { $0.cancel() }
+            printError("The installer is running. Follow its steps in its window.")
+            _ = await follow(running)
+            // It may have handed over to another program.
+            while workspace.bottles.activity(running.bottle).isRunning { try await Task.sleep(for: .milliseconds(500)) }
+
+            let bottle = try workspace.bottles.bottle(running.bottle), found = try await workspace.bottles.installedPrograms(in: bottle.id)
+            let chosen = program.map { name in found.first { $0.path.caseInsensitiveCompare(name) == .orderedSame || $0.program.name.caseInsensitiveCompare(name) == .orderedSame } } ?? found.first
+            guard let chosen else {
+                printError("\(program.map { "It didn't install \($0)." } ?? "It installed no programs.") Found: \(found.isEmpty ? "nothing" : found.map(\.path).joined(separator: ", "))")
+                printError("The bottle \"\(bottle.name)\" is still there. Delete it with: bma bottle delete \"\(bottle.name)\"")
+                throw ExitCode(1)
+            }
+            _ = try await workspace.bottles.finishInstallation(bottle.id, with: chosen, name: name)
+            print("Installed \"\(name ?? chosen.name)\" in the bottle \"\(bottle.name)\": \(chosen.path)")
+            for other in found where other != chosen && other.role != .support { print("Also installed: \(other.path)") }
         }
     }
 

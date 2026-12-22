@@ -44,6 +44,8 @@ for arch in 32:i686 64:x86_64; do
   bits=${arch%%:*} clang=$cc/${arch#*:}-w64-mingw32-clang
   "$clang" -O2 -o "$work/bin/d3d11-$bits.exe" "$src/probe_d3d11.c" -ld3d11 -ldxgi -ld3dcompiler -luuid
   "$clang" -O2 -o "$work/bin/d3d11-window-$bits.exe" "$src/probe_d3d11_window.c" -ld3d11 -luuid -luser32
+  mkdir -p "$work/disc-$bits"
+  "$clang" -O2 -o "$work/disc-$bits/setup.exe" "$src/probe_installer.c" -lole32 -lshell32 -luuid
   "$clang" -O2 -o "$work/bin/sandbox-$bits.exe" "$src/probe_sandbox.c" -lws2_32
   printf '#include <windows.h>\nint main(void) { Sleep(INFINITE); }\n' | "$clang" -x c -o "$work/bin/sleep-$bits.exe" -
   printf 'int main(void) { *(volatile int *)16 = 1; }\n' | "$clang" -x c -o "$work/bin/crash-$bits.exe" -
@@ -236,6 +238,22 @@ for bits in 32 64; do
   expect "a crash of a $bits-bit game is explained" 1 "TEST crash $bits crashed" "$bma" game play "TEST crash $bits"
   expect "$bits-bit bottle stops" 0 "topped" "$bma" stop "$game"
 done
+
+# Installers: the installer's folder can be read, and its shortcut says what the game is.
+for bits in 32 64; do
+  game="TEST installed $bits"
+  cp "$work/bin/sleep-$bits.exe" "$work/disc-$bits/payload.bin"
+  expect "$bits-bit installer installs a game" 0 'bin\play.exe' "$bma" game install "$work/disc-$bits/setup.exe" --name "$game" --engine "$(basename "$engine")"
+  expect "$bits-bit installed game is listed" 0 "$game" "$bma" game list
+  check "$bits-bit game got its shortcut's arguments" grep -q 'the shortcut' "$(bottle_dir "$game")/bottle.json"
+  "$bma" game play "$game" > "$work/play" 2>&1 &
+  player=$!
+  check "$bits-bit installed game runs" wait_for_game "$game" running
+  expect "$bits-bit installed game is stopped" 0 "Stopped" "$bma" stop "$game"
+  wait "$player" 2>/dev/null || true
+done
+rm "$work/disc-64/payload.bin"
+expect "a failed installer is reported" 1 "It installed no programs" "$bma" game install "$work/disc-64/setup.exe" --name "TEST failed" --engine "$(basename "$engine")"
 
 ln -s "$work/canary" "$first/data/prefix/drive_c/outside"
 expect "delete" 0 'Deleted "First one"' "$bma" bottle delete "First one" --yes

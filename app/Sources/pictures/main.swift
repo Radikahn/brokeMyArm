@@ -84,6 +84,20 @@ func drawAll() async throws {
         await empty.model.cancelAdditions()
     }
 
+    // An installer: choosing it, while it runs, and after it.
+    let installing = try Samples()
+    await installing.model.reloadEngines()
+    installing.model.startAdding(try installing.installer())
+    await installing.model.newGame?.finishScanning()
+    if let sheet = installing.model.newGame, let new = sheet.installation {
+        try await draw("8-installer", size: nil, NewGameSheet(sheet: sheet, model: installing.model))
+        installing.model.install(new, icon: nil)
+        while installing.model.installations.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        try await draw("8-installer-running", size: window, MainView(model: installing.model))
+        try await installing.endInstaller()
+        try await draw("8-installer-done", size: window, MainView(model: installing.model))
+    }
+
     let samples = try Samples()
     let games = try await samples.addAll()
     try await samples.addFixedEngine()

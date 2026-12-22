@@ -15,7 +15,7 @@ open app/build/BrokeMyArm.app
 - **Add a game** that is already installed: press + or ⌘O, or drop its folder or `.exe` on the window or the Dock icon. The app finds the program to play, copies the folder into a new bottle and leaves the original alone. On the same disk the copy is a clone, which takes no space.
 - **Run an installer** (`.exe` or `.msi`), chosen or dropped in the same way. It runs in a new bottle, in its own windows. When it's done, the app offers the most likely of the programs that it installed.
 - **Choose whether a new bottle uses the sandbox,** when you add a game or run an installer. It's on unless you turn it off. In the sandbox a program has no internet, so launchers such as Steam and installers that download something need it off. They can then also read, change and delete every file you can. If an installer leaves nothing behind in the sandbox, the app offers to run it again without.
-- **Play and stop.** Stop force quits everything in the bottle. Quitting the app doesn't end a game, and the next start of the app shows what still runs.
+- **Play and quit.** Quit asks first, and force quits everything in the game's bottle. Quitting the app doesn't end a game, and the next start of the app shows what still runs.
 - **Settings per game**: graphics method, window size, program, arguments, engine, sandbox, DLL overrides and environment variables. They apply from the next start.
 - **In-game settings** that matter on a Mac, such as reverberation in Most Wanted, for games with a [recipe](../core/README.md#recipes).
 - **Say what went wrong** and what to try. `RunReport` in `core/` works that out from the log.
@@ -24,7 +24,7 @@ open app/build/BrokeMyArm.app
 
 - **Assistants** such as Claude can use the app through `bma mcp`, which the app has inside. Settings > Assistants has what to tell each one, and asks before risky actions unless you turn that off. See [Tools for assistants](../core/README.md#tools-for-assistants).
 
-- **Install a game launcher** such as Steam (File, Install a Launcher). It opens the official page for you to download the installer, asks where games should go, and says why the sandbox has to be off. The launcher gets a page with its games, and its games are in the library too. Quitting a game leaves the launcher and its downloads running.
+- **Install a game launcher** such as Steam (File, Install a Launcher). It opens the official page for you to download the installer, asks where games should go, and says why the sandbox has to be off. The launcher gets a page with its games, and its games are in the library too. Quitting a game leaves the launcher and its downloads running. Icons come from the programs themselves; for a launcher's game, the app guesses the program from the files in its folder. If the launcher's window stays black, its page offers a second way to draw it.
 
 ## How it's put together
 
@@ -32,6 +32,7 @@ open app/build/BrokeMyArm.app
 |---|---|
 | `Sources/BrokeMyArmUI/AppModel.swift` | What the main window shows. Every change goes through it |
 | `Sources/BrokeMyArmUI/NewGameModel.swift` | The sheet for adding a game |
+| `Sources/BrokeMyArmUI/GameViews.swift` | What games and launchers share: tiles, the top of a page, Play and Quit |
 | `Sources/BrokeMyArmUI/*View.swift`, `GamePage.swift`, … | Views |
 | `Sources/BrokeMyArmUI/Scenes.swift` | The app's windows, and what happens when it starts and quits |
 | `Sources/BrokeMyArm` | Starts all that with the person's own library |

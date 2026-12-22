@@ -17,7 +17,7 @@ public struct AppCommands: Commands {
             let entry = model.selectedGame
             let state = entry.map(model.state)
             Button("Play") { if let entry { Task { await model.play(entry.id) } } }.keyboardShortcut("r").disabled(state != .stopped)
-            Button("Stop…") { if let entry { StopAlert.ask(entry, model: model) } }.keyboardShortcut(".").disabled(state != .running && state != .bottleBusy)
+            Button(state == .bottleBusy ? "Stop…" : "Quit…") { if let entry { StopAlert.ask(entry, model: model) } }.keyboardShortcut(".").disabled(state != .running && state != .bottleBusy)
             Divider()
             Button("Show in Finder") { Finder.showFiles(of: entry) }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(entry == nil)
             Button("Show Logs") { if let entry { model.openLogs(LogTarget(entry), openWindow) } }.keyboardShortcut("l").disabled(entry == nil)
@@ -30,15 +30,20 @@ public struct AppCommands: Commands {
     }
 }
 
-/// The question that the Stop button asks, for the menu.
+/// The question that the Quit button of a game asks, for menus.
 @MainActor
 enum StopAlert {
     static func ask(_ entry: GameEntry, model: AppModel) {
+        let state = model.state(of: entry)
+        ask(StopQuestion.title(entry, state), StopQuestion.message, button: StopQuestion.button(state)) { await model.stop(entry.bottle.id) }
+    }
+
+    static func ask(_ title: String, _ message: String, button: String, _ action: @escaping @MainActor () async -> Void) {
         let alert = NSAlert()
-        alert.messageText = "Stop \(entry.name)?"
-        alert.informativeText = "This force quits everything in the game's bottle. Progress you haven't saved is lost."
-        alert.addButton(withTitle: "Stop").hasDestructiveAction = true
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: button).hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
-        if alert.runModal() == .alertFirstButtonReturn { Task { await model.stop(entry.bottle.id) } }
+        if alert.runModal() == .alertFirstButtonReturn { Task { await action() } }
     }
 }

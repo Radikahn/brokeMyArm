@@ -19,6 +19,14 @@ extension AppModel {
         return startingGames.contains(key) ? .starting : .stopped
     }
 
+    func state(of status: LauncherStatus) -> LauncherState {
+        if quittingLaunchers.contains(status.id) { return .quitting }
+        if status.isRunning { return .running }
+        if !status.isInstalled { return isBottleRunning(status.id) ? .installing : .notInstalled }
+        if openingLaunchers.contains(status.id) { return .opening }
+        return isBottleRunning(status.id) ? .bottleBusy : .stopped
+    }
+
     /// Why the engine of a launcher's bottle, or a new one's, can't show its window.
     public func launcherCaution(engine: Engine?) -> String? {
         engine.map { $0.showsLaunchers ? nil : Engine.launcherCaution } ?? nil
@@ -31,14 +39,53 @@ extension AppModel {
     }
 
     public func openLauncher(_ id: Bottle.ID) async {
-        guard let status = launcher(id) else { return }
+        guard let status = launcher(id), openingLaunchers.insert(id).inserted else { return }
+        defer { openingLaunchers.remove(id) }
         await finishSaving()
         do {
             _ = try await workspace.runner.openLauncher(in: id)
         } catch {
             show(error, title: "\(status.recipe.name) couldn't be opened")
+            return await refresh()
         }
         await refresh()
+        // Its window takes a while, so say that something happens until it runs.
+        await wait(30) { $0.launcher(id)?.isRunning != false || !$0.isBottleRunning(id) }
+    }
+
+    /// Looks once a second, at most so many times.
+    /// - Returns: Whether it happened.
+    @discardableResult
+    private func wait(_ times: Int, until condition: (AppModel) -> Bool) async -> Bool {
+        for _ in 0..<times {
+            if condition(self) { return true }
+            guard (try? await Task.sleep(for: launcherCheck)) != nil else { return false }
+            await refresh()
+        }
+        return condition(self)
+    }
+
+    /// Changes how a launcher's built-in browser draws, and opens the launcher that way.
+    /// One that runs has to end first, along with everything in its bottle. Ask the
+    /// person before that.
+    public func setLauncherBrowser(_ browser: LauncherBrowser, in id: Bottle.ID) async {
+        guard let status = launcher(id) else { return }
+        await finishSaving()
+        do {
+            _ = try await workspace.bottles.setLauncherBrowser(browser, in: id)
+            if isBottleRunning(id) {
+                quittingLaunchers.insert(id)
+                defer { quittingLaunchers.remove(id) }
+                // Asking lets it save what it wants to. It may not listen, or there is no way to ask.
+                let wasAsked = status.isRunning ? try await workspace.runner.quitLauncher(in: id) : false
+                if wasAsked { await wait(20) { !$0.isBottleRunning(id) } }
+                if isBottleRunning(id) { await stop(id) }
+            }
+        } catch {
+            return show(error, title: "The way to draw couldn't be changed")
+        }
+        await refresh()
+        await openLauncher(id)
     }
 
     /// Has the launcher start a game, and waits for the game to show up.
@@ -79,11 +126,15 @@ extension AppModel {
 
     /// Asks a launcher to end. Ask the person first, and say what else ends.
     public func quitLauncher(_ id: Bottle.ID) async {
-        guard let status = launcher(id) else { return }
+        guard let status = launcher(id), quittingLaunchers.insert(id).inserted else { return }
+        defer { quittingLaunchers.remove(id) }
         do {
             if try await !workspace.runner.quitLauncher(in: id) {
                 notice = Notice(title: "\(status.recipe.name) can't be asked to quit",
                                 message: "Use its own menu to quit it. Stop Everything forces it to end, along with anything else in its bottle.")
+            } else if await !wait(30, until: { $0.launcher(id)?.isRunning != true }) {
+                notice = Notice(title: "\(status.recipe.name) is still running",
+                                message: "It was asked to quit. Its window may have a question for you. If it doesn't react any more, choose Stop Everything in the menu at the top right of its page.")
             }
         } catch {
             show(error, title: "\(status.recipe.name) couldn't be quit")
@@ -102,6 +153,13 @@ extension AppModel {
         guard let recipe = recipe ?? workspace.recipes.launchers.first else { return }
         launcherInstall = LauncherInstallModel(recipe: recipe, installer: installer, model: self)
     }
+}
+
+/// What a launcher does right now.
+enum LauncherState {
+    case notInstalled, installing, stopped, opening, running, quitting
+    /// Something else runs in its bottle, such as a game that outlived it.
+    case bottleBusy
 }
 
 struct LauncherGameKey: Hashable, Sendable {

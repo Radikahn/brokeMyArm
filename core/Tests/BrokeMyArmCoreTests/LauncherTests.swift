@@ -174,7 +174,7 @@ struct LauncherTests {
                 "contentstatsid" "-1"
             }
             """#, in: id)
-        try put(apps + "appmanifest_12.acf", Self.app("12", "Tiny Orbit™", "Tiny Orbit", flags: 4, more: "\"SizeOnDisk\" \"1000\" \"UserConfig\" { \"name\" \"no\" }"), in: id)
+        try put(apps + "appmanifest_12.acf", Self.app("12", "Tiny Orbit™", "Tiny Orbit", flags: 4, more: "\"SizeOnDisk\" \"1000\" \"LastPlayed\" \"1700000000\" \"UserConfig\" { \"name\" \"no\" }"), in: id)
         try put(apps + "appmanifest_7.acf", Self.app("7", "Shared parts", "Shared", flags: 4), in: id)
         try put(apps + "appmanifest_13.acf", "\"AppState\" { \"appid\" \"13\"", in: id)
         try put(apps + "appmanifest_14.acf", Self.app("14", "Evil", "..\\\\..\\\\x", flags: 4), in: id)
@@ -186,7 +186,8 @@ struct LauncherTests {
         #expect(library.games == [
             LauncherGame(id: "15", name: "Big Orbit", folder: #"C:\More Games\steamapps\common\Big"#, isInstalled: false, download: .init(done: 100, total: 400, isPaused: false), size: nil),
             LauncherGame(id: "16", name: "Calm Orbit", folder: #"C:\More Games\steamapps\common\Calm"#, isInstalled: true, download: .init(done: 400, total: 400, isPaused: true), size: nil),
-            LauncherGame(id: "12", name: "Tiny Orbit™", folder: #"C:\Program Files\Moonbase\steamapps\common\Tiny Orbit"#, isInstalled: true, download: nil, size: 1000),
+            LauncherGame(id: "12", name: "Tiny Orbit™", folder: #"C:\Program Files\Moonbase\steamapps\common\Tiny Orbit"#, isInstalled: true, download: nil, size: 1000,
+                         lastPlayed: Date(timeIntervalSince1970: 1_700_000_000)),
         ])
         try await runner.stop(id)
     }
@@ -203,6 +204,35 @@ struct LauncherTests {
         try FileManager.default.removeItem(at: disk.appending(path: "Games"))
         try FileManager.default.createSymbolicLink(at: disk.appending(path: "Games"), withDestinationURL: test.directory.path("secret"))
         #expect(try read().games.isEmpty && read().missingFolders.map(\.path) == [#"d:\Games"#])
+    }
+
+    /// For a game's icon. Launchers don't say which program is the game.
+    @Test func theProgramOfAGame() async throws {
+        let id = try await installed(), folder = "Program Files/Moonbase/steamapps/common/Tiny Orbit"
+        try put("Program Files/Moonbase/steamapps/appmanifest_12.acf", Self.app("12", "Tiny Orbit", "Tiny Orbit", flags: 4), in: id)
+        func programs() async throws -> [String] {
+            let status = await store.launcherStatus(of: try store.bottle(id), recipe: try recipe())
+            return try status.likelyPrograms(of: try #require(status.library.games.first)).map(\.name)
+        }
+        // Not there yet, as with a disk that is gone: that isn't an answer.
+        await #expect(throws: CoreError.self) { try await programs() }
+        for helper in ["_CommonRedist/vcredist_x64.exe", "unins000.exe", "CrashReporter.exe", "setup.exe"] { try put(folder + "/" + helper, PEBuilder().build(), in: id) }
+        #expect(try await programs() == [])
+        try put(folder + "/OrbitSettings.exe", PEBuilder().build(), in: id)
+        #expect(try await programs() == ["OrbitSettings.exe"])
+        try put(folder + "/converter.exe", PEBuilder().build(), in: id)
+        try put(folder + "/TinyOrbit.exe", PEBuilder().build(), in: id)
+        try put(folder + "/Engine/Binaries/Win64/TinyOrbit-Win64-Shipping.exe", PEBuilder(imports: ["d3d11.dll"]).build(), in: id)
+        try put(folder + "/a/b/c/d/e/TinyOrbitTooDeep.exe", PEBuilder().build(), in: id)
+        #expect(try await programs() == ["TinyOrbit-Win64-Shipping.exe", "TinyOrbit.exe"])
+        // A link could lead to any file of the person.
+        let secret = try test.directory.file("secret/TinyOrbit.exe", PEBuilder().build()), root = store.paths(id).driveC.appending(path: folder)
+        try FileManager.default.removeItem(at: root)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: root.appending(path: "TinyOrbit.exe"), withDestinationURL: secret)
+        try FileManager.default.createSymbolicLink(at: root.appending(path: "bin"), withDestinationURL: secret.deletingLastPathComponent())
+        #expect(try await programs() == [])
+        try await runner.stop(id)
     }
 
     @Test func aNewSteamHasNoLibrary() async throws {

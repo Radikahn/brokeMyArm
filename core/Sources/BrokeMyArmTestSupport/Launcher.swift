@@ -14,13 +14,14 @@ public enum TestLauncher {
     public static let games = [("12", "Lunar Drift"), ("15", "Comet Chess")]
 
     /// Puts the launcher and its games in a bottle, as its installer and it would.
-    public static func fill(_ paths: BottlePaths) throws {
+    /// - Parameter icons: Pictures for programs, by the name of the game or "Moonbase".
+    public static func fill(_ paths: BottlePaths, icons: [String: Data] = [:], hasGames: Bool = true) throws {
         let folder = paths.driveC.appending(path: "Program Files/Moonbase")
         try FileManager.default.createDirectory(at: folder.appending(path: "steamapps/common"), withIntermediateDirectories: true)
-        try PEBuilder().build().write(to: folder.appending(path: "moonbase.exe"))
-        for (id, name) in games {
+        try PEBuilder(icon: icons["Moonbase"]).build().write(to: folder.appending(path: "moonbase.exe"))
+        for (id, name) in games where hasGames {
             try FileManager.default.createDirectory(at: folder.appending(path: "steamapps/common/\(name)"), withIntermediateDirectories: true)
-            try PEBuilder().build().write(to: folder.appending(path: "steamapps/common/\(name)/game.exe"))
+            try PEBuilder(icon: icons[name]).build().write(to: folder.appending(path: "steamapps/common/\(name)/game.exe"))
             try Data(#""AppState" { "appid" "\#(id)" "name" "\#(name)" "installdir" "\#(name)" "StateFlags" "4" }"#.utf8)
                 .write(to: folder.appending(path: "steamapps/appmanifest_\(id).acf"))
         }

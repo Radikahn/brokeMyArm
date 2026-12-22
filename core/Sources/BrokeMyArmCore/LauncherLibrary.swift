@@ -14,6 +14,8 @@ public struct LauncherGame: Identifiable, Hashable, Sendable {
     public let download: Download?
     /// In bytes, if the launcher says so.
     public let size: Int64?
+    /// Nil if it hasn't been played, or the launcher doesn't say.
+    public var lastPlayed: Date?
 
     public struct Download: Hashable, Sendable {
         public let done: Int64
@@ -111,7 +113,8 @@ struct LauncherLibraryReader {
         let download = isPaused || isBusy || (!isInstalled && total > 0) ? LauncherGame.Download(done: min(done, total), total: total, isPaused: isPaused) : nil
         let size = number("SizeOnDisk")
         return LauncherGame(id: id, name: cleanName(app["name"]?.text) ?? directory, folder: folder + #"\steamapps\common\"# + directory,
-                            isInstalled: isInstalled, download: download, size: size > 0 ? size : nil)
+                            isInstalled: isInstalled, download: download, size: size > 0 ? size : nil,
+                            lastPlayed: number("LastPlayed") > 0 ? Date(timeIntervalSince1970: TimeInterval(number("LastPlayed"))) : nil)
     }
 
     // MARK: EA app
@@ -175,7 +178,7 @@ struct LauncherLibraryReader {
     }
 
     /// Opens a folder by its Windows path. Nil if it doesn't exist or its drive isn't known.
-    private func open(_ path: String) throws -> DirectoryHandle? {
+    func open(_ path: String) throws -> DirectoryHandle? {
         guard let match = path.wholeMatch(of: /([A-Za-z]):[\\\/](.*)/), let root = drives[match.1.uppercased()] else { return nil }
         let parts = match.2.split(whereSeparator: { "\\/".contains($0) }).map(String.init)
         guard parts.allSatisfy(Self.isPlainName), var folder = try? DirectoryHandle.open(root.path) else { return nil }

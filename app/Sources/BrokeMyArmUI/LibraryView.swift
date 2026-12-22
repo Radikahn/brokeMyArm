@@ -8,24 +8,24 @@ struct LibraryView: View {
         Group {
             if !model.hasLoaded {
                 Color.clear
-            } else if model.games.isEmpty && model.damaged.isEmpty && model.launchers.allSatisfy(\.library.games.isEmpty) {
+            } else if count == 0 && model.damaged.isEmpty {
                 EmptyLibrary(model: model)
             } else {
                 grid
             }
         }
         .navigationTitle("All Games")
-        .navigationSubtitle(model.games.isEmpty ? "" : model.games.count == 1 ? "1 game" : "\(model.games.count) games")
+        .navigationSubtitle(count == 0 ? "" : count == 1 ? "1 game" : "\(count) games")
     }
+
+    private var count: Int { model.games.count + model.launchers.map(\.library.games.count).reduce(0, +) }
 
     private var grid: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 24) {
                 if model.engines.isEmpty { MissingEngine(model: model) }
                 ForEach(model.damaged) { DamagedNote(damaged: $0) }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 160, maximum: 220), spacing: 16)], alignment: .leading, spacing: 16) {
-                    ForEach(model.games) { GameCard(entry: $0, model: model) }
-                }
+                if !model.games.isEmpty { TileGrid { ForEach(model.games) { GameCard(entry: $0, model: model) } } }
                 ForEach(model.launchers.filter { !$0.library.games.isEmpty }) { LauncherShelf(status: $0, model: model) }
             }
             .padding(20)
@@ -36,112 +36,23 @@ struct LibraryView: View {
 private struct GameCard: View {
     let entry: GameEntry
     let model: AppModel
-    @State private var isHovered = false
 
     var body: some View {
-        let state = model.state(of: entry)
-        VStack(spacing: 10) {
-            Button { model.selection = .game(entry.id) } label: {
-                VStack(spacing: 10) {
-                    GameIcon(image: model.icons.icon(for: entry.programURL), size: 80)
-                    VStack(spacing: 3) {
-                        Text(entry.name).font(.headline).lineLimit(2, reservesSpace: true).multilineTextAlignment(.center)
-                        CardStatus(entry: entry, state: state, report: model.reports[entry.id])
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(entry.name)
-            .accessibilityHint("Shows the game's page")
+        LibraryTile(name: entry.name, icon: model.icons.icon(for: entry.programURL), hint: "Shows the game's page") {
+            model.selection = .game(entry.id)
+        } status: {
+            status
+        } action: {
             PlayButton(entry: entry, model: model, size: .regular)
+        } commands: {
+            GameCommands(entry: entry, model: model)
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color.primary.opacity(isHovered ? 0.08 : 0.04)))
-        .onHover { isHovered = $0 }
-        .contextMenu { GameCommands(entry: entry, model: model) }
-    }
-}
-
-private struct CardStatus: View {
-    let entry: GameEntry
-    let state: GameState
-    let report: RunReport?
-
-    var body: some View {
-        Group {
-            if state == .running {
-                Label("Running", systemImage: "circle.fill").foregroundStyle(.green).imageScale(.small)
-            } else if let report {
-                Label(report.outcome == .notStarted ? "Didn't start" : "Had a problem", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).imageScale(.small)
-            } else {
-                Text(LastPlayed.text(entry.game.lastPlayed)).foregroundStyle(.secondary)
-            }
-        }
-        .font(.subheadline)
-        .lineLimit(1)
-    }
-}
-
-enum LastPlayed {
-    static func text(_ date: Date?, now: Date = .now) -> String {
-        guard let date else { return "Not played yet" }
-        if now.timeIntervalSince(date) < 60 { return "Played just now" }
-        return "Played " + date.formatted(.relative(presentation: .named))
-    }
-}
-
-/// Play, or Stop while the game runs. Asks before stopping.
-struct PlayButton: View {
-    enum Size { case regular, large }
-
-    let entry: GameEntry
-    let model: AppModel
-    let size: Size
-    @State private var asksToStop = false
-
-    var body: some View {
-        let state = model.state(of: entry)
-        Group {
-            switch state {
-            case .running, .bottleBusy:
-                Button { asksToStop = true } label: { label("Stop", "stop.fill") }
-                    .buttonStyle(.bordered)
-                    .help(state == .running ? "Force quit the game" : "Another program is running in this game's bottle")
-            case .starting, .stopping:
-                Button {} label: {
-                    HStack(spacing: 6) {
-                        ProgressView().controlSize(.small)
-                        Text(state == .starting ? "Starting" : "Stopping")
-                    }
-                    .frame(minWidth: size == .large ? 96 : 64)
-                }
-                .buttonStyle(.bordered)
-                .disabled(true)
-            case .stopped:
-                Button { Task { await model.play(entry.id) } } label: { label("Play", "play.fill") }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(model.engineChanges[entry.bottle.id] != nil)
-            }
-        }
-        .controlSize(size == .large ? .extraLarge : .regular)
-        .accessibilityLabel(state == .stopped ? "Play \(entry.name)" : state == .running || state == .bottleBusy ? "Stop \(entry.name)" : "\(entry.name) is \(state == .starting ? "starting" : "stopping")")
-        .stopConfirmation(isPresented: $asksToStop, entry: entry, model: model)
     }
 
-    private func label(_ title: String, _ symbol: String) -> some View {
-        Label(title, systemImage: symbol).labelStyle(.titleAndIcon).frame(minWidth: size == .large ? 96 : 64)
-    }
-}
-
-extension View {
-    func stopConfirmation(isPresented: Binding<Bool>, entry: GameEntry, model: AppModel) -> some View {
-        confirmationDialog("Stop \(entry.name)?", isPresented: isPresented) {
-            Button("Stop", role: .destructive) { Task { await model.stop(entry.bottle.id) } }
-        } message: {
-            Text("This force quits everything in the game's bottle. Progress you haven't saved is lost. It's safer to quit from the game's own menu.")
-        }
+    private var status: StatusLabel {
+        if model.state(of: entry) == .running { return .running }
+        if let report = model.reports[entry.id] { return .problem(report.outcome == .notStarted ? "Didn't start" : "Had a problem") }
+        return .plain(LastPlayed.text(entry.game.lastPlayed))
     }
 }
 
@@ -210,7 +121,7 @@ struct NoteBox<Actions: View>: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(title).font(.headline)
                 if !message.isEmpty { Text(message).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
-                HStack(spacing: 8) { actions }.padding(.top, 2)
+                if Actions.self != EmptyView.self { HStack(spacing: 8) { actions }.padding(.top, 2) }
             }
             Spacer(minLength: 0)
         }

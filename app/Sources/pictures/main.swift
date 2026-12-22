@@ -201,27 +201,63 @@ func drawAll() async throws {
     let noLogs = try TestWorkspace(engines: ["engine-1"])
     try await draw("11-logs-empty", size: NSSize(width: 940, height: 560), LogView(log: LogModel(workspace: noLogs.workspace)))
 
-    // A game launcher: the sheet that installs one, and its page.
-    let launcher = try Samples()
-    await launcher.model.reloadEngines()
-    let setup = try launcher.test.directory.file("Downloads/MoonbaseSetup.exe", PEBuilder().build())
-    launcher.model.startInstallingLauncher(installer: setup)
-    if let sheet = launcher.model.launcherInstall {
-        try await draw("12-install-launcher", size: nil, LauncherInstallSheet(sheet: sheet, model: launcher.model))
-        sheet.install()
+    try await drawLaunchers(samples)
+}
+
+/// A game launcher: the sheet that installs one, its page, and its games in the library.
+@MainActor
+func drawLaunchers(_ library: Samples) async throws {
+    let window = NSSize(width: 980, height: 680)
+    func install(_ samples: Samples, draws: Bool = false) async throws -> Bottle.ID {
+        samples.model.startInstallingLauncher(installer: draws ? nil : try samples.test.directory.file("Downloads/MoonbaseSetup.exe", PEBuilder().build()))
+        if let sheet = samples.model.launcherInstall {
+            if draws {
+                try await draw("12-install-launcher-start", size: nil, LauncherInstallSheet(sheet: sheet, model: samples.model))
+                sheet.installer = try samples.test.directory.file("Downloads/MoonbaseSetup.exe", PEBuilder().build())
+                try await draw("12-install-launcher", size: nil, LauncherInstallSheet(sheet: sheet, model: samples.model))
+            }
+            sheet.install()
+            samples.model.launcherInstall = nil
+        }
+        while samples.model.launchers.isEmpty {
+            try await Task.sleep(for: .milliseconds(50))
+            await samples.model.refresh()
+        }
+        return samples.model.launchers[0].id
     }
-    while launcher.model.launchers.isEmpty {
-        try await Task.sleep(for: .milliseconds(50))
-        await launcher.model.refresh()
+    func run(_ processes: [BottleProcess], in id: Bottle.ID, _ samples: Samples) async {
+        let prefix = samples.test.bottles.paths(id).prefix.path
+        samples.test.wine.state.withLock { $0.processes[prefix] = processes }
+        await samples.model.refresh()
+        samples.model.selection = .launcher(id)
     }
-    let id = launcher.model.launchers[0].id, prefix = launcher.test.bottles.paths(id).prefix.path
-    try TestLauncher.fill(launcher.test.bottles.paths(id))
-    launcher.test.wine.state.withLock { $0.processes[prefix] = [TestLauncher.process(1), TestLauncher.process(2, game: "Lunar Drift")] }
-    await launcher.model.refresh()
-    launcher.model.selection = .launcher(id)
-    try await draw("12-launcher", size: window, MainView(model: launcher.model))
-    launcher.model.selection = .library
-    try await draw("12-launcher-library", size: window, MainView(model: launcher.model))
+
+    // An engine that can't show it, and an installer that did nothing.
+    let old = try Samples()
+    await old.model.reloadEngines()
+    let failed = try await install(old, draws: true)
+    old.test.wine.state.withLock { $0.servers.removeAll() }
+    old.test.wine.state.withLock { $0.programs.last }?.end(.exited(0))
+    await run([], in: failed, old)
+    try await draw("12-launcher-not-installed", size: window, MainView(model: old.model))
+
+    // Just installed, with a window that may be black.
+    let new = try Samples()
+    try await new.addLauncherEngine()
+    let fresh = try await install(new)
+    try TestLauncher.fill(new.test.bottles.paths(fresh), icons: Samples.launcherIcons, hasGames: false)
+    await run([TestLauncher.process(1)], in: fresh, new)
+    try await draw("12-launcher-new", size: window, MainView(model: new.model))
+
+    // In use, next to other games.
+    try await library.addLauncherEngine()
+    let id = try await install(library)
+    try TestLauncher.fill(library.test.bottles.paths(id), icons: Samples.launcherIcons)
+    await run([TestLauncher.process(1), TestLauncher.process(2, game: "Lunar Drift")], in: id, library)
+    try await draw("12-launcher", size: window, MainView(model: library.model))
+    try await draw("12-launcher-small-window", size: NSSize(width: 720, height: 460), MainView(model: library.model))
+    library.model.selection = .library
+    try await draw("12-launcher-library", size: window, MainView(model: library.model))
 }
 
 let app = NSApplication.shared

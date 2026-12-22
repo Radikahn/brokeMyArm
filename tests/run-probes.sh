@@ -68,4 +68,8 @@ done
 status=0
 out=$("$root/tests/sandbox-test.sh" "$engine" "$work/bin/sandbox-32.exe" 2>&1) || status=$?
 report sandbox "$status" "$out"
+
+status=0
+out=$("$root/tests/sandbox-breakout-test.sh" 2>&1) || status=$?
+report sandbox-breakout "$status" "$out"
 exit $failed

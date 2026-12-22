@@ -16,7 +16,7 @@ Tested on 2026-12-21 on a Mac mini (Apple M6, 32 GB) running macOS 27.3. Unless 
 
 DXMT also reports support for the BC1, BC3, BC5 and BC7 texture formats, D24S8 depth and R11G11B10 render targets, in both 32-bit and 64-bit programs.
 
-The passing tests give the same result inside `tools/sandbox/sandboxed-wine`. The sandbox blocks reading, listing and writing the user's files, and connecting to the network.
+The passing tests give the same result inside `tools/sandbox/sandboxed-wine`. The sandbox blocks reading, listing and writing the user's files, and connecting to the network. It also holds against a program that makes macOS calls itself, past Wine: that can't reach the server of another Wine prefix, other programs, or their settings and temporary files (`tests/sandbox-breakout-test.sh`). It can still see which programs are running, with their arguments and environment variables.
 
 ## Drawing in a window
 

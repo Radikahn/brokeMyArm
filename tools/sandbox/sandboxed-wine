@@ -1,6 +1,7 @@
 #!/bin/bash
 # Runs a Windows program we don't trust. It gets no network, can't read your
-# files, and can only write inside its own run directory.
+# files, can't touch your other programs, and can only write inside its own run
+# directory.
 #
 #   sandboxed-wine --engine DIR --run-dir DIR [--read DIR]... -- PROGRAM [ARGS...]
 #
@@ -11,9 +12,13 @@
 # Never open the same prefix with plain wine while a sandboxed program is running.
 # Wine's server opens files on behalf of its clients, so a server started outside
 # the sandbox would hand the program files the sandbox is meant to block.
+#
+# What the program can still do: see which other programs are running, with their
+# arguments and environment variables, and use the clipboard. If the app you start
+# this from may record the screen or control the Mac, the program may do that too.
 set -euo pipefail
 
-usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 realdir() { (cd "$1" && pwd -P); }
 quote() { printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')"; }
 
@@ -29,17 +34,28 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$engine" ] && [ -n "$run" ] && [ $# -gt 0 ] || usage
 
+# An earlier program could have replaced these with links to somewhere else.
+for name in prefix home tmp; do
+  [ ! -L "$run/$name" ] || { echo "$run/$name is a link, not a folder. Nothing was started." >&2; exit 1; }
+done
 mkdir -p "$run/prefix" "$run/home" "$run/tmp"
 # The sandbox matches real paths, so resolve symlinks such as /tmp first.
 engine=$(realdir "$engine")
 run=$(realdir "$run")
-server_dir=/private/tmp/.wine-$(id -u)
 
-readable=("$engine" "$run")
+# Programs talk to their Wine server through a socket in a directory that Wine
+# names after the prefix's device and inode. All prefixes keep theirs side by side,
+# so allow only this one: through the server of a prefix that isn't sandboxed, the
+# program could open any file.
+servers=/private/tmp/.wine-$(id -u)
+read -r device inode < <(stat -f '%d %i' "$run/prefix")
+server_dir=$servers/$(printf 'server-%x-%x' "$device" "$inode")
+(umask 077 && mkdir -p "$server_dir")
+
+readable=("$engine" "$run" "$server_dir")
 for dir in ${reads[@]+"${reads[@]}"}; do readable+=("$(realdir "$dir")"); done
 
-profile=$run/sandbox.sb
-{
+profile() {
   # The last matching rule wins, so each section denies first and then allows.
   cat <<'EOF'
 (version 1)
@@ -49,13 +65,18 @@ profile=$run/sandbox.sb
 (deny lsopen)
 (deny appleevent-send)
 (deny process-exec*)
-(deny file-read* (subpath "/Users") (subpath "/Volumes"))
+(deny signal)
+(allow signal (target same-sandbox))
+; A system service reads and writes settings for programs, so the file rules below
+; don't cover them.
+(deny user-preference*)
+(allow user-preference-read (preference-domain "kCFPreferencesAnyApplication"))
+(deny file-read* (subpath "/Users") (subpath "/Volumes") (subpath "/private/tmp") (subpath "/private/var/folders"))
 (deny file-write*)
 (allow file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/dtracehelper") (literal "/dev/tty"))
 EOF
   echo "(allow process-exec* (subpath $(quote "$engine")))"
   echo "(allow file-write* (subpath $(quote "$run")) (subpath $(quote "$server_dir")))"
-  # Wine talks to its own server over a local socket kept in this directory.
   echo "(allow network-outbound network-inbound network-bind (subpath $(quote "$server_dir")))"
   for dir in "${readable[@]}"; do
     echo "(allow file-read* (subpath $(quote "$dir")))"
@@ -66,7 +87,7 @@ EOF
       parent=$(dirname "$parent")
     done
   done
-} > "$profile"
+}
 
 # Start from an empty environment so tokens in ours never reach the program.
 keep=()
@@ -76,7 +97,9 @@ while IFS= read -r name; do
   esac
 done < <(compgen -e)
 
+# The profile isn't put in a file, because a program that is already running in the
+# same directory could change it there.
 exec env -i ${keep[@]+"${keep[@]}"} \
   PATH=/usr/bin:/bin USER="$(id -un)" HOME="$run/home" TMPDIR="$run/tmp" \
   WINEPREFIX="$run/prefix" DXMT_SHADER_CACHE_PATH="$run/tmp" \
-  /usr/bin/sandbox-exec -f "$profile" "$engine/bin/wine" "$@"
+  /usr/bin/sandbox-exec -p "$(profile)" "$engine/bin/wine" "$@"

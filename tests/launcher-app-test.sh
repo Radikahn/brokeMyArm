@@ -100,5 +100,12 @@ check "the game ends" wait_games "Tiny Orbit  *ready"
 check "the launcher still runs" wait_games "Moonbase: running" 5
 limit 30 "$bma" launcher quit "$bottle" || true
 check "the launcher quits" wait_games "Moonbase: not running"
+if grep -q '"cross-process-windows"' "$engine/engine.json"; then
+  limit 30 "$bma" launcher browser "$bottle" separate-process || true
+  limit 30 "$bma" launcher open "$bottle" >/dev/null 2>&1 || true
+  check "without switches, its browser draws from a second process" logged "page drawn from a second process: ok"
+  limit 30 "$bma" launcher quit "$bottle" || true
+  check "and the launcher quits again" wait_games "Moonbase: not running"
+fi
 [ "$failed" = 0 ] || { echo "--- moonbase.log"; log; echo "--- games"; games; }
 exit $failed

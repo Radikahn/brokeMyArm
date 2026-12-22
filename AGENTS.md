@@ -20,7 +20,7 @@ engine=$(tools/fetch-prebuilt-engine.sh)     # ready-made Wine + DXMT
 tests/run-probes.sh "$engine"                # four PASS lines and two KNOWN ones
 ```
 
-DXMT can't draw in a window with that engine. When you need it to, use the older Wine that DXMT's own CI uses (five PASS and one KNOWN: it can't run 32-bit DirectX 9 and older):
+If only `d3d8-32` fails, run it again: that engine has a known random crash in 32-bit programs (see [docs/feasibility.md](docs/feasibility.md)). DXMT can't draw in a window with that engine. When you need it to, use the older Wine that DXMT's own CI uses (five PASS and one KNOWN: it can't run 32-bit DirectX 9 and older):
 
 ```sh
 engine=$(tools/fetch-prebuilt-engine.sh wine-8.16-3shain)

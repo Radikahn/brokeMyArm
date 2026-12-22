@@ -66,15 +66,17 @@ Directories appear when they have something in them.
 3. **Core and tests.** `bma` creates bottles and runs programs with a chosen method. `tools/game-test` takes pictures and counts frames with nobody watching.
 4. **App.** It installs games or adds installed ones, plays them, and changes their settings.
 
-**Phase two:**
+**Phase two** was built in the early hours of 22 December 2026, with the display off. What only a person can check is listed [below](#what-to-check-in-person).
 
-5. **Launchers.** Steam, the EA app, GOG Galaxy, the Epic Games Launcher, Ubisoft Connect and Battle.net, with games installed anywhere on the Mac.
+5. **Launchers.** Steam, the EA app, GOG Galaxy, the Epic Games Launcher, Ubisoft Connect and Battle.net, with games installed anywhere on the Mac. Tested with a pretend launcher and with real Chromium, not with a real launcher.
 6. **MCP server.** An assistant such as Claude can set up, start and debug everything the app can.
 7. **Windows and logs.** Game windows that can be resized or fill the screen, and the logs of everything that runs.
 
+It also added games on any disk and moving them, what takes space, snapshots, engines installed from the app, and help.
+
 **Later:**
 
-8. **Mods for Most Wanted.** This is what the owner wants to do with it. Files that replace the game's own, DLLs such as an ASI loader's `dinput8.dll`, a clean copy to go back to, and mod tools in the game's bottle.
+8. **Mods for Most Wanted.** This is what the owner wants to do with it. Files that replace the game's own, DLLs such as an ASI loader's `dinput8.dll`, and mod tools in the game's bottle. Snapshots already are the way back.
 9. **Breadth.** DXVK, D3DMetal import, Silent Hill 2, a 64-bit game, packaged builds.
 10. **ARM64 engine,** before macOS 28.
 
@@ -113,7 +115,7 @@ Do these with the display on. Build the app with `app/build.sh` and an engine wi
 5. **Real clicks.** In the app, add a game with the file dialog, add another by dragging its folder onto the window, and use the menus and their shortcuts.
 6. **Keys with the screen locked.** This one is only needed if you want unattended tests that press keys: [recipes/nfs-most-wanted-2012](../recipes/nfs-most-wanted-2012/README.md) has `keys.sh`.
 7. **Launchers:** follow [The first real try](launchers.md#the-first-real-try).
-8. **Snapshots with a real game.** In the app, take one of Most Wanted (⋯, Snapshots…), change a setting in the game, go back, and check that the setting and the saved game are as before. Only made-up bottles have been tried.
+8. **Snapshots with a real game.** In the app, take one of Most Wanted (⋯, Snapshots…), change a setting in the game, go back, and check that the setting and the saved game are as before. With `bma` this worked on a copy of the game: a deleted saved game, a changed file and the engine came back, and the game ran.
 
 ### Before the repo goes public
 

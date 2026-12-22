@@ -79,6 +79,11 @@ extension BottleStore {
         if deletingFiles {
             _ = try await sessions.waitUntilStopped(bottle.paths, timeout: .seconds(6))
             try requireStopped(bottleID, name: bottle.name, action: "delete files of")
+            // "Not one that BrokeMyArm made" would be the wrong thing to say about a disk that isn't there.
+            if let letter = game.folder?.prefix(1).uppercased(), let drive = bottle.settings.folders.first(where: { $0.letter == letter }) {
+                let state = drive.state
+                if !state.isUsable { throw CoreError.folderUnavailable(letter: letter, path: drive.path, reason: state.problem!) }
+            }
             guard let folder = try ownedFolder(game, bottle) else {
                 throw CoreError.invalidSetting(reason: "the files of \"\(game.name)\" aren't in a folder that BrokeMyArm made, so it won't delete them")
             }

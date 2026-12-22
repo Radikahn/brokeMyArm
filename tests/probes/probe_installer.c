@@ -1,6 +1,7 @@
 /* A tiny installer. Copies the file next to it called payload.bin to
  * "C:\Program Files\<name>\bin\play.exe", adds an uninstaller, and makes a
- * shortcut in the Start menu, as real installers do. Opens no window.
+ * shortcut in the Start menu, as real installers do. Opens no window. A file
+ * next to it called into.txt names another folder than "C:\Program Files".
  *
  *   probe_installer.exe [NAME]      default: Test Game */
 #define COBJMACROS
@@ -22,7 +23,14 @@ int main(int argc, char **argv)
 
     GetModuleFileNameA(NULL, source, sizeof(source));
     strcpy(strrchr(source, '\\') + 1, "payload.bin");
-    snprintf(folder, sizeof(folder), "C:\\Program Files\\%s", name);
+    char into[MAX_PATH] = "C:\\Program Files";
+    snprintf(path, sizeof(path), "%.*sinto.txt", (int)(strlen(source) - strlen("payload.bin")), source);
+    FILE *choice = fopen(path, "r");
+    if (choice) {
+        if (fgets(into, sizeof(into), choice)) into[strcspn(into, "\r\n")] = 0;
+        fclose(choice);
+    }
+    snprintf(folder, sizeof(folder), "%s\\%s", into, name);
     CreateDirectoryA(folder, NULL);
     snprintf(path, sizeof(path), "%s\\bin", folder);
     CreateDirectoryA(path, NULL);

@@ -476,9 +476,10 @@ class Run:
         env["WINEDEBUG"] = self.wanted_debug + "," + faults.DEBUG_CHANNELS
         env.setdefault("MVK_CONFIG_LOG_LEVEL", "1")
         env.setdefault("DXMT_LOG_PATH", windows_path(self.session))
-        # No Mono, Gecko, desktop menu entries or crash dialogs, unless asked for.
+        # No Mono, Gecko, desktop menu entries or crash dialogs, unless asked for, and
+        # never a window offering to install them, which would wait for a click.
         overrides = env.get("WINEDLLOVERRIDES", "")
-        for dll, value in (("mscoree", ""), ("mshtml", ""), ("winemenubuilder.exe", "d"), ("winedbg.exe", "d")):
+        for dll, value in (("mscoree", ""), ("mshtml", ""), ("appwiz.cpl", ""), ("winemenubuilder.exe", "d"), ("winedbg.exe", "d")):
             if dll not in overrides:
                 overrides += f";{dll}={value}"
         env["WINEDLLOVERRIDES"] = overrides.lstrip(";")

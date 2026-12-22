@@ -8,6 +8,10 @@
 
 Run `tools/fetch-prebuilt-engine.sh` first. It installs the compiler these use.
 
+All of these open windows, so on a shared Mac take a turn for them:
+`tools/test-turn tests/capture-test.py "$engine"`. Wrap `game-test run` the same
+way, but not `game-test shot`, which would wait for the run's own turn to end.
+
 ## game-test
 
 Runs a Windows program in the sandbox with nobody watching, saves pictures of

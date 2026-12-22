@@ -139,7 +139,7 @@ extension BottleStore {
         guard let installation = bottle.settings.installation else { return [] }
         try bottle.paths.checkFolders()
         let root = bottle.paths.driveC, prefix = root.path + "/"
-        let keys: Set<URLResourceKey> = [.isRegularFileKey, .creationDateKey, .fileSizeKey]
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .attributeModificationDateKey, .fileSizeKey]
         var programs: [URL] = [], links: [URL] = [], count = 0
         // This doesn't follow links, so it stays in the bottle.
         let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: Array(keys))
@@ -153,8 +153,10 @@ extension BottleStore {
             }
             let type = file.pathExtension.lowercased()
             guard type == "exe" || type == "lnk", let values = try? file.resourceValues(forKeys: keys), values.isRegularFile == true else { continue }
+            // Not the creation date: installers give files their old dates, and macOS
+            // then moves the creation date back too. Nothing can set this one back.
             // Settings store whole seconds.
-            guard let created = values.creationDate, created >= installation.started.addingTimeInterval(-1) else { continue }
+            guard let changed = values.attributeModificationDate, changed >= installation.started.addingTimeInterval(-1) else { continue }
             if type == "exe" { if programs.count < 500 { programs.append(file) } } else if links.count < 500 { links.append(file) }
         }
 

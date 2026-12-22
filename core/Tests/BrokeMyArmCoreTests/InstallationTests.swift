@@ -89,6 +89,9 @@ struct InstallationTests {
         try put("Program Files (x86)/Tiny Orbit/bin/o2.exe", in: id)
         try put("Program Files (x86)/Tiny Orbit/bigger tool.exe", PEBuilder(is64: true, imports: ["d3d11.dll"]).build() + Data(count: 3_000_000), in: id)
         try put("Program Files (x86)/Tiny Orbit/unins000.exe", in: id)
+        // Installers keep the dates that files had when the game was made.
+        let old = store.paths(id).driveC.appending(path: "Program Files (x86)/Tiny Orbit/bin/o2.exe")
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_350_000_000)], ofItemAtPath: old.path)
         try put("Program Files (x86)/Tiny Orbit/redist/vcredist.exe", in: id)
         try put("windows/system32/new.exe", in: id)
         try put(users + "Tiny Orbit™.lnk", Self.shortcut(to: #"C:\Program Files (x86)\TINY Orbit\bin\o2.exe"#, arguments: #"-w "a b""#), in: id)

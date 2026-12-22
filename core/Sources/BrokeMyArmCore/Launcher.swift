@@ -120,7 +120,8 @@ extension ProgramRunner {
         guard let program = store.launcherProgram(recipe, in: id) else { throw CoreError.fileNotFound(path: recipe.programs[0]) }
         let list = try arguments(recipe)
         try await setUpLauncher(in: id)
-        try await setUpGameWindows(in: id)
+        // A list of games that can't be read mustn't keep the launcher from opening. It may repair the list itself.
+        try? await setUpGameWindows(in: id)
         if bottle.settings.installation != nil { _ = try await store.updateSettings(id) { $0.installation = nil } }
         // The games it starts inherit its graphics method. DXMT suits all of them:
         // DirectX 9 and older go through Wine while it's on.

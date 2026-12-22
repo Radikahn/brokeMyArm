@@ -84,6 +84,18 @@ struct LauncherToolTests {
         #expect(try test.store.bottle(named: "Moonbase").settings.launcher?.gameWindows == nil)
     }
 
+    @Test func aBrokenListOfGamesDoesNotKeepTheLauncherClosed() async throws {
+        let test = try await server()
+        let id = try await install(test)
+        _ = try await test.call("set_launcher_game_window", ["game": "Lunar Drift", "window": "1024x768"])
+        let list = test.store.paths(id).driveC.appending(path: "Program Files/Moonbase/steamapps/libraryfolders.vdf")
+        try FileManager.default.createSymbolicLink(at: list, withDestinationURL: test.test.directory.path("elsewhere"))
+        let recipe = try #require(try test.test.runner.launcher(in: id))
+        await #expect(throws: (any Error).self) { try await test.store.launcherLibrary(recipe, in: id) }
+        _ = try await test.test.runner.openLauncher(in: id)
+        try await test.started()
+    }
+
     @Test func aBlackWindowCanBeTriedTheOtherWay() async throws {
         let test = try await server()
         _ = try await install(test)

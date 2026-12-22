@@ -67,7 +67,7 @@ extension BottleStore {
         let (handle, lock) = try await lock(id)
         defer { lock.release() }
         let bottle = try await readyForSnapshots(id, action: "go back to a snapshot of")
-        let (settings, notes) = restored(try settings(of: snapshot, in: bottle), over: bottle)
+        var (settings, notes) = restored(try settings(of: snapshot, in: bottle), over: bottle)
         try settings.validate()
         let kept = try keep(bottle, handle, name: "Before going back")
         try reached(.kept)
@@ -78,6 +78,11 @@ extension BottleStore {
             // A copy, so that the snapshot can be gone back to again.
             try Self.clone(bottle.paths.snapshots.appending(path: "\(snapshot.uuidString)/data").path, to: scratch.path + "/data")
             guard let number = scratch.info("data")?.st_ino else { throw CoreError.snapshotProblem(reason: "it has no files") }
+            // The copy's folders have new numbers. Those that we made on drive C: are still ours.
+            for index in settings.games.indices where settings.games[index].madeFolder != nil {
+                guard let folder = settings.games[index].folder, folder.uppercased().hasPrefix("C:\\") else { continue }
+                settings.games[index].made(scratch.path + "/data/prefix/drive_c/" + folder.dropFirst(3).replacing("\\", with: "/"))
+            }
             try scratch.replaceFile(BottleSettings.fileName, with: settings.encoded())
             // From here on, `finishGoingBack` knows from the number whether the swap happened.
             try scratch.replaceFile(Self.swapMark, with: Data(String(number).utf8))

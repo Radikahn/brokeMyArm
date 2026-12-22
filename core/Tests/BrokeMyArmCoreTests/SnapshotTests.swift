@@ -43,6 +43,8 @@ struct SnapshotTests {
 
         let result = try await store.goBack(to: snapshot.id, in: ref.bottle)
         try expectState(ref, isModded: false)
+        // Its folder is a copy now, and still one that BrokeMyArm may delete.
+        #expect(try store.files(of: ref.game, in: ref.bottle).canDelete)
         #expect(result.kept.name == "Before going back")
         #expect(try store.snapshots(of: ref.bottle).map(\.id) == [result.kept.id, snapshot.id])
         // The snapshot stays as it was, however much the bottle changes.

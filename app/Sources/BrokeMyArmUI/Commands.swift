@@ -18,7 +18,7 @@ public struct AppCommands: Commands {
             Button("Play") { if let entry { Task { await model.play(entry.id) } } }.keyboardShortcut("r").disabled(state != .stopped)
             Button("Stop…") { if let entry { StopAlert.ask(entry, model: model) } }.keyboardShortcut(".").disabled(state != .running && state != .bottleBusy)
             Divider()
-            Button("Open Game Folder") { Finder.open(entry?.folderURL) }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(entry == nil)
+            Button("Show in Finder") { Finder.showFiles(of: entry) }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(entry == nil)
             Button("Show Logs") { if let entry { openWindow(value: LogTarget(entry)) } }.keyboardShortcut("l").disabled(entry == nil)
             Button("Run Another Program…") { if let entry { RunProgramPanel.show(for: entry, model: model) } }.disabled(entry == nil)
             Divider()

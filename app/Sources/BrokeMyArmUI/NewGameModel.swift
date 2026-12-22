@@ -70,8 +70,9 @@ public final class NewGameModel: Identifiable {
     public var obstacle: String? {
         guard let found, let estimate else { return nil }
         if engines.isEmpty { return CoreError.noEngines(directory: workspace.engines.directory.path).description }
-        if found.isInstaller {
-            return "This looks like an installer, not an installed game. BrokeMyArm can't run installers from here yet. Choose the folder of a game that is already installed."
+        if program?.role == .installer {
+            return "This looks like an installer, not an installed game. BrokeMyArm can't run installers from here yet. "
+                + (found.candidates.contains { $0.role == .game } ? "Pick the game's own program instead." : "Choose the folder of a game that is already installed.")
         }
         if !estimate.fits { return CoreError.notEnoughSpace(needed: estimate.needed, available: estimate.available).description }
         do { try Game.validateName(name) } catch { return (error as? CoreError)?.description }

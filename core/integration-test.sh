@@ -207,7 +207,7 @@ expect "stop the copy" 0 "topped" "$bma" stop "Second"
 
 # Games: the same calls as in the app, in a Windows desktop and in the sandbox.
 for bits in 32 64; do
-  game="Test Game $bits"
+  game="TEST do not play $bits"
   mkdir -p "$work/installed/$game/Redist"
   cp "$work/bin/sleep-$bits.exe" "$work/installed/$game/play me.exe"
   cp "$work/bin/crash-$bits.exe" "$work/installed/$game/crash.exe"
@@ -218,7 +218,7 @@ for bits in 32 64; do
   player=$!
   check "$bits-bit game shows as running" wait_for_game "$game" running
   sleep 3
-  check "$bits-bit game runs in a desktop" pgrep -qf '^explorer /desktop=playme,1280x720 '
+  check "$bits-bit game runs in a desktop" pgrep -qf "explorer(\.exe)? /desktop=TEST-do-not-play-$bits,1280x720 C:"
   check "$bits-bit game is still running" wait_for_game "$game" running
   expect "$bits-bit game is stopped" 0 "Stopped" "$bma" stop "$game"
   wait "$player" 2>/dev/null || true
@@ -232,8 +232,8 @@ for bits in 32 64; do
   sleep 1
   check "$bits-bit game carries on after bma is gone" wait_for_game "$game" running
   expect "$bits-bit game can still be stopped" 0 "Stopped" "$bma" stop "$game"
-  expect "a crash of a $bits-bit game is added" 0 'Added "Crash' "$bma" game add "$work/installed/$game" --name "Crash $bits" --program crash.exe --bottle "$game"
-  expect "a crash of a $bits-bit game is explained" 1 "Crash $bits crashed" "$bma" game play "Crash $bits"
+  expect "a crash of a $bits-bit game is added" 0 'Added "TEST crash' "$bma" game add "$work/installed/$game" --name "TEST crash $bits" --program crash.exe --bottle "$game"
+  expect "a crash of a $bits-bit game is explained" 1 "TEST crash $bits crashed" "$bma" game play "TEST crash $bits"
   expect "$bits-bit bottle stops" 0 "topped" "$bma" stop "$game"
 done
 

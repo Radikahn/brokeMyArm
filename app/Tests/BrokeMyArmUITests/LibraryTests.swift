@@ -45,6 +45,12 @@ struct LibraryTests {
         #expect(await sheet(game, engines: []).obstacle != nil)
         try app.test.directory.file("download/setup.exe", PEBuilder().build())
         #expect(await sheet(app.test.directory.path("download")).obstacle?.contains("installer") == true)
+        // Someone dropped the installer that came with a game, then picked the game itself.
+        try app.test.directory.file("installed/Tiny Orbit/setup.exe", PEBuilder().build())
+        let dropped = await sheet(app.test.directory.path("installed/Tiny Orbit/setup.exe"))
+        #expect(dropped.program?.role == .installer && dropped.obstacle?.contains("Pick the game") == true)
+        dropped.programID = try #require(dropped.likely.first { $0.relativePath == "Tiny Orbit.exe" }).id
+        #expect(dropped.canAdd)
         try app.test.directory.file("empty/readme.txt")
         guard case .failed = await sheet(app.test.directory.path("empty")).phase else { Issue.record("An empty folder has no game"); return }
     }
@@ -149,6 +155,12 @@ struct LibraryTests {
         let details = try #require(model.details[ref])
         #expect(details.program?.bitness == .bits32 && details.problem == nil && details.others.map(\.lastPathComponent) == ["Settings.exe"])
         #expect(details.choices.allSatisfy { $0.hasPrefix(#"C:\"#) } && model.advice(for: entry)?.recommended?.id == .dxmt)
+        // Settings written by hand may leave out the folder.
+        try await app.test.bottles.updateGame(ref.game, in: ref.bottle) { $0.folder = nil }
+        await model.refresh()
+        await model.loadDetails(ref)
+        #expect(model.details[ref] == details && details.choices.count == 1)
+        #expect(model.entry(ref)?.folderURL?.path == folder.path)
         try FileManager.default.removeItem(at: #require(entry.programURL))
         await model.loadDetails(ref)
         #expect(model.details[ref]?.problem != nil && model.advice(for: entry) == nil)

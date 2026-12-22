@@ -122,7 +122,8 @@ struct GamePage: View {
 
     /// A program's path without the game's folder in front.
     private func shortName(_ path: String) -> String {
-        guard let folder = entry.game.folder, path.hasPrefix(folder + "\\") else { return path }
+        let folder = entry.folderPath
+        guard path.hasPrefix(folder + "\\") else { return path }
         return String(path.dropFirst(folder.count + 1))
     }
 
@@ -138,7 +139,7 @@ struct GamePage: View {
 
     private var files: some View {
         Section("Files") {
-            LabeledContent("Game folder") { Button("Open in Finder") { Finder.open(entry.folderURL) } }
+            LabeledContent("Game folder") { Button("Show in Finder") { Finder.showFiles(of: entry) } }
             LabeledContent("Logs") { Button("Show Logs") { openWindow(value: LogTarget(entry)) } }
             LabeledContent("Other programs") {
                 Menu("Run Another Program") { OtherPrograms(entry: entry, model: model, details: details) }.fixedSize()
@@ -149,7 +150,7 @@ struct GamePage: View {
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem {
             Menu("More", systemImage: "ellipsis.circle") {
-                Button("Open Game Folder") { Finder.open(entry.folderURL) }
+                Button("Show in Finder") { Finder.showFiles(of: entry) }
                 Button("Show Logs") { openWindow(value: LogTarget(entry)) }
                 Menu("Run Another Program") { OtherPrograms(entry: entry, model: model, details: details) }
                 Divider()

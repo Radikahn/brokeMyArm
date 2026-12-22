@@ -22,13 +22,22 @@ struct PlayTests {
         let ref = try await addGame()
         let running = try await runner.launch(game: ref.game, in: ref.bottle)
         #expect(running.plan.isSandboxed && running.plan.desktop == .standard)
-        #expect(running.plan.process.arguments.drop { $0 != "--" } == ["--", "explorer", "/desktop=orbit,1280x720", #"C:\Games\Tiny Orbit\orbit.exe"#, "-x"])
+        #expect(running.plan.process.arguments.drop { $0 != "--" } == ["--", "explorer", "/desktop=Tiny-Orbit,1280x720", #"C:\Games\Tiny Orbit\orbit.exe"#, "-x"])
         #expect(running.plan.process.workingDirectory.lastPathComponent == "Tiny Orbit")
         let game = try store.game(ref.game, in: ref.bottle)
         #expect(game.lastPlayed != nil)
         #expect(runner.isRunning(game, in: ref.bottle, activity: store.activity(ref.bottle)))
         try await runner.stop(ref.bottle)
         #expect(!runner.isRunning(game, in: ref.bottle, activity: store.activity(ref.bottle)))
+    }
+
+    @Test func theWindowIsNamedAfterTheGame() async throws {
+        let ref = try await addGame()
+        for (name, title) in [("Pokémon, Édition 2™", "Pokemon-Edition-2"), ("TEST do not play", "TEST-do-not-play"), ("大航海", "orbit")] {
+            try await store.updateGame(ref.game, in: ref.bottle) { $0.name = name }
+            let plan = try runner.plan(LaunchRequest(store.game(ref.game, in: ref.bottle)), in: ref.bottle)
+            #expect(plan.process.arguments.contains("/desktop=\(title),1280x720"))
+        }
     }
 
     @Test func playWithoutADesktop() async throws {
@@ -43,7 +52,7 @@ struct PlayTests {
         let bottle = try await store.create(name: "A")
         let program = try test.program("tools/mod tool.exe")
         let plan = try runner.plan(LaunchRequest(program: program, desktop: .standard), in: bottle.id)
-        #expect(plan.process.arguments == ["explorer", "/desktop=modtool,1280x720", "Z:" + program.replacing("/", with: "\\")])
+        #expect(plan.process.arguments == ["explorer", "/desktop=mod-tool,1280x720", "Z:" + program.replacing("/", with: "\\")])
     }
 
     @Test func aChosenMethodIsUsedEvenIfItDoesntFit() async throws {

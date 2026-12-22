@@ -18,9 +18,11 @@ public struct LaunchRequest: Sendable, Hashable {
     /// Run in a Windows desktop of this size, which is one Mac window. Nil lets the
     /// program make its own windows.
     public var desktop: DesktopSize?
+    /// What to call that window. Nil for the program's name.
+    public var title: String?
 
     public init(program: String, arguments: [String] = [], workingDirectory: URL? = nil, method: MethodChoice? = nil,
-                forceMethod: Bool = false, isSandboxed: Bool = false, desktop: DesktopSize? = nil) {
+                forceMethod: Bool = false, isSandboxed: Bool = false, desktop: DesktopSize? = nil, title: String? = nil) {
         self.program = program
         self.arguments = arguments
         self.workingDirectory = workingDirectory
@@ -28,12 +30,13 @@ public struct LaunchRequest: Sendable, Hashable {
         self.forceMethod = forceMethod
         self.isSandboxed = isSandboxed
         self.desktop = desktop
+        self.title = title
     }
 
     /// A game with its own settings. A method that someone picked is used even if it
     /// doesn't seem to fit: they chose it with the reasons in front of them.
     public init(_ game: Game) {
-        self.init(program: game.program, arguments: game.arguments, method: game.graphicsMethod, forceMethod: true, desktop: game.desktop)
+        self.init(program: game.program, arguments: game.arguments, method: game.graphicsMethod, forceMethod: true, desktop: game.desktop, title: game.name)
     }
 }
 
@@ -77,10 +80,9 @@ public struct LaunchPlan: Sendable, Hashable {
         if let desktop = request.desktop {
             guard desktop.isValid else { throw CoreError.invalidSetting(reason: "a window of \(desktop) isn't possible") }
             // Wine's explorer makes the desktop and starts the program in it. It only
-            // understands Windows paths. The name shows in the window's title and
-            // can't have spaces.
-            let name = String(program.name.prefix { $0 != "." }.filter { $0.isASCII && ($0.isLetter || $0.isNumber) })
-            command = ["explorer", "/desktop=\(name.isEmpty ? "Game" : name),\(desktop)", paths.windowsPath(file)]
+            // understands Windows paths. The name is the window's title.
+            let name = [request.title ?? "", String(program.name.prefix { $0 != "." })].lazy.map(Self.desktopName).first { !$0.isEmpty } ?? "Game"
+            command = ["explorer", "/desktop=\(name),\(desktop)", paths.windowsPath(file)]
         }
         command += request.arguments
 
@@ -115,6 +117,13 @@ public struct LaunchPlan: Sendable, Hashable {
         self.isSandboxed = isSandboxed
         self.desktop = request.desktop
         self.notes = notes
+    }
+
+    /// Wine reads a desktop's name up to a comma or space, so keep plain letters and
+    /// put hyphens for the rest: "Need for Speed™" becomes "Need-for-Speed".
+    private static func desktopName(_ title: String) -> String {
+        title.folding(options: .diacriticInsensitive, locale: nil).prefix(80)
+            .split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.joined(separator: "-")
     }
 
     private static func chooseMethod(request: LaunchRequest, bottle: Bottle, program: WindowsProgram, engine: Engine) throws -> (GraphicsMethod, String) {

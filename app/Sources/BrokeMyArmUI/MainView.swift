@@ -116,7 +116,7 @@ struct GameCommands: View {
             Button("Play") { Task { await model.play(entry.id) } }
         }
         Button("Show Settings") { model.selection = .game(entry.id) }
-        Button("Open Game Folder") { Finder.open(entry.folderURL) }
+        Button("Show in Finder") { Finder.showFiles(of: entry) }
     }
 }
 
@@ -157,8 +157,15 @@ struct GameIcon: View {
 }
 
 enum Finder {
-    @MainActor static func open(_ folder: URL?) {
-        if let folder { NSWorkspace.shared.open(folder) }
+    /// Shows a game's files, with its program selected.
+    ///
+    /// Never use `NSWorkspace.open` for a path in a bottle. It starts whatever is
+    /// there, and a sandboxed program can put a link to an app of its own in place
+    /// of the game's folder. That app would then run outside the sandbox. Selecting
+    /// a file only ever shows it.
+    @MainActor static func showFiles(of entry: GameEntry?) {
+        let program = entry?.programURL.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+        if let file = program ?? entry?.folderURL { reveal(file) }
     }
     @MainActor static func reveal(_ file: URL) { NSWorkspace.shared.activateFileViewerSelecting([file]) }
 }

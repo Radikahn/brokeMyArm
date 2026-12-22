@@ -10,7 +10,9 @@ public struct GameEntry: Identifiable, Hashable, Sendable {
     public var id: GameRef { GameRef(bottle: bottle.id, game: game.id) }
     public var name: String { game.name }
     public var programURL: URL? { bottle.paths.macURL(windowsPath: game.program) }
-    public var folderURL: URL? { (game.folder ?? game.program.split(separator: "\\").dropLast().joined(separator: "\\")).nilIfEmpty.flatMap(bottle.paths.macURL) }
+    /// The game's folder as a Windows path. A game added by hand may only name its program.
+    public var folderPath: String { game.folder ?? game.program.split(separator: "\\").dropLast().joined(separator: "\\") }
+    public var folderURL: URL? { bottle.paths.macURL(windowsPath: folderPath) }
     public var isSandboxed: Bool { bottle.settings.sandbox }
 }
 
@@ -453,9 +455,8 @@ public struct GameDetails: Hashable, Sendable {
             let program = try WindowsProgram(url: url)
             let found = entry.folderURL == nil ? [] : ((try? await GameScan.scan(entry.folderURL!))?.candidates ?? [])
             let useful = found.filter { $0.role != .support && $0.program.url.path != url.path }
-            let folder = entry.game.folder ?? ""
             return GameDetails(program: program, problem: nil, others: useful.prefix(10).map(\.program.url),
-                               choices: useful.filter { $0.role != .installer }.map { folder + "\\" + $0.relativePath.replacing("/", with: "\\") })
+                               choices: useful.filter { $0.role != .installer }.map { entry.folderPath + "\\" + $0.relativePath.replacing("/", with: "\\") })
         } catch {
             return GameDetails(program: nil, problem: (error as? CoreError)?.description ?? error.localizedDescription, others: [], choices: [])
         }

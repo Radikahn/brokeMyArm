@@ -31,8 +31,10 @@ func start(_ folder: URL, seconds: Int) async throws {
     model.startAdding(folder)
     guard let sheet = model.newGame else { fail("there is no sheet") }
     await sheet.finishScanning()
+    // The name is the window's title, and the owner of this Mac plays the same games.
+    sheet.name = "TEST do not play"
     guard let new = sheet.result, let program = sheet.program else { fail("the game can't be added: \(sheet.obstacle ?? "\(sheet.phase)")") }
-    print("      \(new.name), \(program.relativePath), \(program.program.bitness), icon: \(sheet.icon != nil)")
+    print("      \(sheet.found?.suggestedName ?? ""), \(program.relativePath), \(program.program.bitness), icon: \(sheet.icon != nil)")
     print("      engine: \(sheet.engine?.id ?? "none"), method: \(sheet.advice?.recommended?.name ?? "none"), clone: \(sheet.estimate?.isClone == true)")
 
     let began = Date.now
@@ -43,8 +45,11 @@ func start(_ folder: URL, seconds: Int) async throws {
     }
     check("added in \(Int(Date.now.timeIntervalSince(began))) seconds", model.games.count == 1, model)
     let ref = model.games[0].id
-    // Someone may be working at this Mac.
+    // Someone may be working at this Mac. Wine 8.16 goes by the override, Wine 12 by the registry.
     model.updateBottle(ref.bottle) { $0.dllOverrides["winecoreaudio.drv"] = .disabled }
+    await model.finishSaving()
+    let mute = LaunchRequest(program: #"C:\windows\system32\reg.exe"#, arguments: ["add", #"HKCU\Software\Wine\Drivers"#, "/v", "Audio", "/d", "", "/f"])
+    check("sound is off", try await model.workspace.runner.launch(mute, in: ref.bottle).waitUntilEnded() == .exited(0), model)
     await model.play(ref)
     check("it starts", model.entry(ref).map(model.state) == .running, model)
     for _ in 0..<seconds {

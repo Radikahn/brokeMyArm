@@ -182,6 +182,7 @@ struct LogTests {
     @Test func errorsOfEveryStartAreNotErrors() {
         #expect(LogReader.isUsual(#"0028:002c:err:wineboot:process_run_key Error running cmd L"C:\\windows\\system32\\winemenubuilder.exe -a -r" (126)."#))
         #expect(LogReader.isUsual(#"00ac:00bc:err:ntoskrnl:ZwLoadDriver failed to create driver L"\\Registry\\Machine\\System\\CurrentControlSet\\Services\\winebth": c00000e5"#))
+        #expect(LogReader.isUsual("0104:0108:err:winediag:wined3d_dll_init Using the OpenGL renderer."))
         #expect(!LogReader.isUsual(#"00ac:00bc:err:ntoskrnl:ZwLoadDriver failed to create driver L"\\Registry\\Machine\\System\\CurrentControlSet\\Services\\other": c00000e5"#))
     }
 

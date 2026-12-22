@@ -40,7 +40,7 @@ struct StorageTests {
     @Test func aLaunchersGames() async throws {
         let test = try TestWorkspace(launcher: TestLauncher.recipe)
         let setup = try test.directory.file("downloads/MoonbaseSetup.exe", PEBuilder().build()), recipe = try #require(test.runner.recipes.launcher("moonbase"))
-        let id = try await test.runner.install(NewInstallation(name: "Moonbase", installer: setup, isSandboxed: false, launcher: recipe)).bottle
+        let id = try await test.runner.install(NewInstallation(name: "Moonbase", installer: setup, sandbox: .off, launcher: recipe)).bottle
         try TestLauncher.fill(test.bottles.paths(id))
         let items = try await test.bottles.storage(test.workspace.recipes).flatMap(\.items)
         #expect(items.contains { $0.kind == .launcher(id) } && items.contains { $0.kind == .launcherGame(id, "12") && $0.name == "Lunar Drift" && $0.bytes! > 0 })

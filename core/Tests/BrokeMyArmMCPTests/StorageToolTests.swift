@@ -47,7 +47,7 @@ struct StorageToolTests {
     @Test func aLaunchersGameIsMovedThere() async throws {
         let test = try await TestServer(launcher: TestLauncher.recipe), recipe = try #require(test.test.runner.recipes.launcher("moonbase"))
         let setup = try test.test.directory.file("downloads/MoonbaseSetup.exe", PEBuilder().build())
-        let id = try await test.test.runner.install(NewInstallation(name: "Moonbase", installer: setup, isSandboxed: false, launcher: recipe)).bottle
+        let id = try await test.test.runner.install(NewInstallation(name: "Moonbase", installer: setup, sandbox: .off, launcher: recipe)).bottle
         try TestLauncher.fill(test.store.paths(id))
         #expect(try await test.error("move_game", ["game": "Lunar Drift", "into_bottle": true]).contains("Moonbase moves its games itself"))
     }

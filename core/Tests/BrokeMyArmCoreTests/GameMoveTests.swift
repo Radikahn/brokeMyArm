@@ -26,7 +26,7 @@ struct GameMoveTests {
         new.name = name
         new.destination = destination
         new.bottle = bottle
-        new.isSandboxed = sandbox
+        new.sandbox = sandbox ? .on : .off
         return try await store.addGame(new)
     }
     /// As if an installer had put it there.
@@ -343,7 +343,7 @@ struct GameMoveTests {
         // Shared with a bottle that has the sandbox.
         let boxed = try await store.create(name: "Boxed")
         _ = try await store.addFolder(library, to: boxed.id)
-        await #expect(throws: CoreError.folderSharedAcrossSandbox(path: library.path, bottle: "Boxed", isSandboxed: true)) { try await store.moveGame(ref, to: .folder(library)) }
+        await #expect(throws: CoreError.folderSharedAcrossSandbox(path: library.path, bottle: "Boxed", sandbox: .on)) { try await store.moveGame(ref, to: .folder(library)) }
         // Not a place for games.
         for path in ["/", store.paths(ref.bottle).driveC.path, test.directory.path("missing").path] {
             await #expect(throws: CoreError.self) { try await store.moveGame(ref, to: .folder(URL(filePath: path))) }

@@ -163,6 +163,7 @@ extension JSON {
                 .fields([
                     "id": .string(game.id), "name": .name(game.name), "installed": .bool(game.isInstalled),
                     "state": status.runningGames.contains(game.id) ? "running" : "stopped",
+                    "last_played": game.lastPlayed.map(JSON.date),
                     "download": game.download.map { .fields(["percent": .int(Int($0.fraction * 100)), "paused": .bool($0.isPaused)]) },
                 ])
             }),

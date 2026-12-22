@@ -49,6 +49,8 @@ args=("Z:$probe" "Z:$work/canary/secret.txt" "Z:$work/canary" "$port")
 open=$(HOME=$work/open/home WINEPREFIX=$work/open/prefix "$engine/bin/wine" "${args[@]}" 2>"$work/open.err" | tr -d '\r') || true
 boxed=$("$root/tools/sandbox/sandboxed-wine" --engine "$engine" --run-dir "$work/boxed" --read "$probe_dir" -- "${args[@]}" 2>"$work/boxed.err" | tr -d '\r') || true
 
+# The server opens the files, and keeps the rules that it was started with.
+WINEPREFIX=$work/boxed/prefix "$engine/bin/wineserver" -w
 work_real=$(cd "$work" && pwd -P)
 args[1]="Z:$work_real/canary/secret.txt" args[2]="Z:$work_real/games"
 games=$("$root/tools/sandbox/sandboxed-wine" --engine "$engine" --run-dir "$work/boxed" --read "$probe_dir" --write "$work_real/games" -- "${args[@]}" 2>"$work/games.err" | tr -d '\r') || true

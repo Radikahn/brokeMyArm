@@ -19,6 +19,9 @@ enum Stage {
     @MainActor private static var chosen: [ObjectIdentifier: URL] = [:]
 
     @MainActor static func prepare() {
+        // With the display on, macOS lets a dialog grow out of a small picture of it. That is
+        // a window of its own, which the change below doesn't reach. This turns it off.
+        UserDefaults.standard.setVolatileDomain(["NSAutomaticWindowAnimationsEnabled": false], forName: UserDefaults.argumentDomain)
         typealias SetAlpha = @convention(c) (NSWindow, Selector, CGFloat) -> Void
         replace(NSWindow.self, #selector(setter: NSWindow.alphaValue)) { old, selector in
             let original = unsafeBitCast(old, to: SetAlpha.self)

@@ -106,16 +106,15 @@ Found by a second look at our changes to Wine and DXMT, and not fixed:
 
 ### What to check in person
 
-Do these with the display on. Build the app with `app/build.sh` and an engine with `engine/build.sh`, which prints its folder (`$engine` below).
+Do these with the display on, with the app from `app/build.sh` and an engine from `engine/build.sh`.
 
 1. **Most Wanted's speed in a race.** In the app, turn on **Show frame rate** on the game's page, play, drive a race and note the frame rate in the overlay. Then quit, choose 1920 × 1080 as the window size and in the game's own settings, and repeat. Without the app: run `BMA_HUD=1 recipes/nfs-most-wanted-2012/play.sh`, drive a race and note the frame rate in the overlay. Then quit and repeat with `BMA_DESKTOP=1920x1080 BMA_HUD=1 recipes/nfs-most-wanted-2012/play.sh`.
-2. **Pictures in windows.** `tools/test-turn engine/window-test/run.sh "$engine"` must finish without FAIL.
-3. **Resizing and full screen.** Both work with Most Wanted. What nobody has tried yet is listed [in the engine's README](../engine/README.md#what-a-person-has-to-check).
-4. **VoiceOver.** Open the app, press Command-F5 and go through the library, a game's page and Settings with Control-Option and the arrow keys. Every control should say what it is.
-5. **Real clicks.** In the app, add a game with the file dialog, add another by dragging its folder onto the window, and use the menus and their shortcuts.
-6. **Keys with the screen locked.** This one is only needed if you want unattended tests that press keys: [recipes/nfs-most-wanted-2012](../recipes/nfs-most-wanted-2012/README.md) has `keys.sh`.
-7. **The other four launchers:** follow [Setting one up](launchers.md#setting-one-up). Steam and the EA app work. Nobody has downloaded a game in the EA app yet, or chosen a folder on a network disk.
-8. **Snapshots with a real game.** In the app, take one of Most Wanted (⋯, Snapshots…), change a setting in the game, go back, and check that the setting and the saved game are as before. With `bma` this worked on a copy of the game: a deleted saved game, a changed file and the engine came back, and the game ran.
+2. **Game windows.** Resizing and full screen work with Most Wanted. What nobody has tried yet, such as the mouse in menus, is listed [in the engine's README](../engine/README.md#what-a-person-has-to-check).
+3. **VoiceOver.** Open the app, press Command-F5 and go through the library, a game's page and Settings with Control-Option and the arrow keys. Every control should say what it is.
+4. **Real clicks.** In the app, add a game by dragging its folder onto the window, and use the menus and their shortcuts. The owner has clicked through installing launchers and changing an engine.
+5. **Keys with the screen locked.** This one is only needed if you want unattended tests that press keys: [recipes/nfs-most-wanted-2012](../recipes/nfs-most-wanted-2012/README.md) has `keys.sh`.
+6. **The other four launchers:** follow [Setting one up](launchers.md#setting-one-up). Steam and the EA app work. Nobody has downloaded a game in the EA app yet, or chosen a folder on a network disk.
+7. **Snapshots with a real game.** In the app, take one of Most Wanted (⋯, Snapshots…), change a setting in the game, go back, and check that the setting and the saved game are as before. With `bma` this worked on a copy of the game: a deleted saved game, a changed file and the engine came back, and the game ran.
 
 ### Before the repo goes public
 

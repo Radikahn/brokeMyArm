@@ -9,7 +9,7 @@
 # Then a bottle in which nothing happens mustn't keep the processor busy.
 set -euo pipefail
 
-[ $# -eq 2 ] || { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+[ $# -eq 2 ] || { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 engine=$(cd "$1" && pwd -P)
 probe_dir=$(cd "$(dirname "$2")" && pwd -P)

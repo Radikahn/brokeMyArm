@@ -48,6 +48,9 @@ public final class Job: Sendable {
     public func ask(_ title: String, message: String) async throws {
         let store = server.workspace.assistants
         guard store.settings().asksFirst else { return }
+        guard Approval.fits(title: title, message: message) else {
+            throw ToolError("The question to the person would be too long to show, so nothing was done. Use shorter arguments or fewer changes at once.")
+        }
         report("Waiting for a person to answer a question in the BrokeMyArm app: \(title)", advice: "Tell the person to look at the app. No answer within \(server.approvalLimit.components.seconds / 60) minutes means no.")
         let answer = try await store.ask(title, message: message, client: client, limit: server.approvalLimit) { [self] in
             do {

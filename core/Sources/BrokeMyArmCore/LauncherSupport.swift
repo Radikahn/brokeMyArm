@@ -66,7 +66,7 @@ extension BottleStore {
     }
 
     /// The programs that run from a launcher game's folder.
-    func processes(of game: LauncherGame, in id: Bottle.ID) -> [BottleProcess] {
+    public func processes(of game: LauncherGame, in id: Bottle.ID) -> [BottleProcess] {
         processes(in: id).filter { !runningGames([game], in: id, processes: [$0]).isEmpty }
     }
 

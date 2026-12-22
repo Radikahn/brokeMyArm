@@ -18,11 +18,10 @@ extension Tool {
             .text("engine", "An engine id from list_library. Defaults to the best one."),
         ]
     ) { call in
-        let id = try call.required("launcher"), file = try call.macPath("installer"), engine = call.text("engine")
+        let id = try call.required("launcher"), asked = try AskedFile(call.macPath("installer")), file = asked.url, engine = call.text("engine")
         guard let recipe = call.workspace.recipes.launcher(id) else {
             throw ToolError("There is no launcher \"\(PlainText.clean(id, limit: 100))\". There are: \(call.workspace.recipes.launchers.map(\.id).joined(separator: ", ")).")
         }
-        guard FileManager.default.fileExists(atPath: file.path) else { throw CoreError.fileNotFound(path: file.path) }
         let folder = try call.text("games_folder").map { _ in try call.macPath("games_folder") }
         // A folder that isn't there yet is made, and there is nothing in it to warn about.
         let shared = try folder.flatMap { FileManager.default.fileExists(atPath: $0.path) ? try call.shared($0, with: nil) : nil }
@@ -32,14 +31,16 @@ extension Tool {
             let names = try call.workspace.bottles.list().bottles.map { $0.name.lowercased() }
             var name = recipe.name, number = 2
             while names.contains(name.lowercased()) { (name, number) = ("\(recipe.name) \(number)", number + 1) }
-            var message = "BrokeMyArm will run \(file.path) to install \(recipe.name). \(recipe.name) and every game it installs run without a sandbox: they can use the internet, and read, change and delete your files."
-            if let shared { message += Tool.access(shared.folder, nil, shared.notes) } else if let folder { message += " It gets a new folder for its games: \(folder.path)" }
+            var message = "BrokeMyArm will run \(PlainText.visible(file.path)) to install \(recipe.name). \(recipe.name) and every game it installs run without a sandbox: they can use the internet, and read, change and delete your files."
+            if let shared { message += Tool.access(shared.folder, nil, shared.notes) } else if let folder { message += " It gets a new folder for its games: \(PlainText.visible(folder.path))" }
             if !chosen.showsLaunchers { message += " \(Engine.launcherCaution)" }
             try await job.ask("Install \(recipe.name)?", message: message)
+            try asked.requireSame()
             if let shared { try Tool.requireSame(shared.folder) }
             let new = NewInstallation(name: name, installer: file, engine: chosen.id, isSandboxed: false, launcher: recipe, folder: shared?.folder ?? folder)
             let running = try await call.workspace.runner.install(new) { job.report($0) }
             let bottle = running.bottle
+            await call.server.started.note(bottle, call.workspace.bottles)
             job.report("The installer is running. The person follows its steps in its window", advice: "Ask the person to click through the installer, then wait_for_job.")
             _ = await running.waitUntilEnded()
             // Many installers hand over to another program, and the launcher itself keeps running.
@@ -61,14 +62,14 @@ extension Tool {
         parameters: [.bottle]
     ) { call in
         let bottle = try call.bottle()
-        _ = try await call.workspace.runner.openLauncher(in: bottle.id)
+        _ = try await call.server.started.start(in: bottle.id, call.workspace.bottles) { try await call.workspace.runner.openLauncher(in: bottle.id) }
         return ["bottle": .name(bottle.name), "state": "opening"]
     }
 
     private static let quitLauncher = Tool(
         "quit_launcher", title: "Quit a launcher or its game", .destroys,
         """
-        With "game", force quits that game and leaves the launcher and its downloads running; unsaved progress is lost, so ask the person first if they may be playing. \
+        With "game", force quits that game and leaves the launcher and its downloads running; unsaved progress is lost, so the person is asked first unless you started it. \
         Without it, asks the launcher to end as its own menu does, which also stops its downloads and may end its games. get_bottle says what runs. \
         Some launchers can't be asked: stop_bottle forces them.
         """,
@@ -78,15 +79,29 @@ extension Tool {
         if let wanted = call.text("game") {
             let status = try await call.launcherStatus(bottle)
             let game = try status.game(wanted)
-            let ran = try await call.workspace.runner.quitGame(game, in: bottle.id)
-            return ["bottle": .name(bottle.name), "game": .name(game.name), "was_running": .bool(ran)]
+            @Sendable func quit() async throws -> JSON {
+                let ran = try await call.workspace.runner.quitGame(game, in: bottle.id)
+                return ["bottle": .name(bottle.name), "game": .name(game.name), "was_running": .bool(ran)]
+            }
+            if try await call.launcherGamesAreOurs(bottle, only: game) { return try await quit() }
+            return try await call.job("Quit \(game.name)") { job in
+                try await call.ask(job, about: bottle, "Quit \(game.name)?", message: "It isn't asked to save first, so progress that isn't saved is lost.")
+                return try await quit()
+            }
         }
         let status = try await call.launcherStatus(bottle)
-        let asked = try await call.workspace.runner.quitLauncher(in: bottle.id)
-        return .fields([
-            "bottle": .name(bottle.name), "asked_to_quit": .bool(asked),
-            "note": asked ? status.whatElseEnds.map(JSON.name) : "This launcher can't be asked to quit. Use its own menu, or stop_bottle.",
-        ])
+        @Sendable func quit() async throws -> JSON {
+            let asked = try await call.workspace.runner.quitLauncher(in: bottle.id)
+            return .fields([
+                "bottle": .name(bottle.name), "asked_to_quit": .bool(asked),
+                "note": asked ? status.whatElseEnds.map(JSON.name) : "This launcher can't be asked to quit. Use its own menu, or stop_bottle.",
+            ])
+        }
+        if try await call.launcherGamesAreOurs(bottle) { return try await quit() }
+        return try await call.job("Quit \(status.recipe.name)") { job in
+            try await call.ask(job, about: bottle, "Quit \(status.recipe.name)?", message: PlainText.visible(status.whatElseEnds ?? "Its games may end too, without saving."))
+            return try await quit()
+        }
     }
 }
 
@@ -124,13 +139,14 @@ extension ToolCall {
 
     /// Has a launcher start its game and waits a little for the game to show up.
     func play(_ game: LauncherGame, of status: LauncherStatus, watching patience: Duration) async throws -> JSON {
-        _ = try await workspace.runner.play(game.id, withLauncherIn: status.id)
+        _ = try await server.started.start(in: status.id, workspace.bottles) { try await workspace.runner.play(game.id, withLauncherIn: status.id) }
         let deadline = ContinuousClock.now + patience
         var running = false
         repeat {
             try await Task.sleep(for: .milliseconds(500))
             running = await workspace.bottles.launcherStatus(of: status.bottle, recipe: status.recipe).runningGames.contains(game.id)
         } while !running && ContinuousClock.now < deadline
+        if running { await server.started.note(workspace.bottles.processes(of: game, in: status.id)) }
         return .fields([
             "game": .name(game.name), "bottle": .name(status.bottle.name), "state": running ? "working" : "starting",
             "note": running ? nil : "\(status.recipe.name) was asked to start it. It may update first or ask for a sign-in; list_library shows when it runs.",

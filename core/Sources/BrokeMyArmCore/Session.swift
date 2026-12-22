@@ -11,6 +11,9 @@ public struct BottleSession: Hashable, Sendable, Codable {
     /// Every program started since the bottle was last stopped, including ended ones.
     var processes: [StartedProgram]
 
+    /// How many programs were started from outside the bottle, by the app, `bma` or a tool.
+    public var startedCount: Int { processes.count }
+
     enum ProgramState { case notStarted, running, ended }
 
     /// What became of a program that we started. When it has ended, but something

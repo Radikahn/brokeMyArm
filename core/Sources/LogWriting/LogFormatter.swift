@@ -78,6 +78,11 @@ public struct LogFormatter {
         if isComplete { endLine(&output) }
     }
 
+    /// Ends an unfinished line, so that a new part can start.
+    mutating func breakLine(into output: inout [UInt8]) {
+        if !isAtLineStart { endLine(&output) }
+    }
+
     private mutating func endLine(_ output: inout [UInt8]) {
         output.append(0x0a)
         isAtLineStart = true

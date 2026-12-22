@@ -110,6 +110,8 @@ struct LogTests {
 
     @Test func aFloodDoesntHoldUpTheProgram() async throws {
         var options = smallLimits()
+        // Enough to keep the note about lost lines, whenever the first ones are lost.
+        options.limits.parts = 100
         options.queue = 1 << 20
         options.burst = 1 << 20
         options.rate = 1 << 16
@@ -123,6 +125,16 @@ struct LogTests {
         #expect(clock.now - start < .seconds(20))
         let lines = all(log, .later, limit: 5000)
         #expect(lines.last?.text == "the end" && lines.contains { $0.text.contains("lines were left out here") })
+    }
+
+    /// A program can print for hours without a new line, such as a counter with only \r.
+    @Test func aLogWithoutLinesHasALimitToo() async throws {
+        var options = smallLimits()
+        options.rate = 1 << 30
+        let log = try await write(options) { pipe in
+            for _ in 0..<64 { try pipe.write(contentsOf: Data(repeating: UInt8(ascii: "x"), count: 1 << 16)) }
+        }
+        #expect(log.size < 2 << 20, "\(log.size)")
     }
 
     @Test func aProblemWithTheDiskDoesntStopTheProgram() async throws {

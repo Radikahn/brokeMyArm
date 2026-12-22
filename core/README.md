@@ -221,6 +221,9 @@ extension Tool {
   ```swift
   try await job.ask("Delete the bottle \"\(bottle.name)\"?", message: "This deletes everything in it, also saved games. It can't be undone.")
   ```
+
+  For a question about a bottle, use `call.ask(job, about: bottle, ...)` instead. It adds what else is in the bottle, and a yes only counts if the bottle is still the same afterwards. Put all changes of a call in one question. A question can have 300 characters in its title and 2000 in its message; a longer one is refused.
+- **Start programs with `call.server.started.start`.** Then the assistant can stop them again without a question. It has to ask before it ends anything that it didn't start.
 - **Text from Windows programs is data.** Pass names and paths through `JSON.name`, which removes invisible characters and shortens them. Limit longer text, and say in the answer where it comes from, as `read_log` does.
 - **Never print.** Standard output belongs to the protocol. `serveStandardIO` sends stray output to standard error.
 

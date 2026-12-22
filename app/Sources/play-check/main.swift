@@ -92,7 +92,7 @@ func finish(changingTo engine: String?) async throws {
     logs.setSeen(false)
     if let recipe = model.recipe(for: entry) { try await changeSettings(model, entry, recipe) }
     if let engine { try await change(model, entry, to: engine) }
-    await model.remove(entry.id)
+    await model.remove(entry.id, deletingBottle: true)
     check("it's removed with its bottle", model.games.isEmpty && !FileManager.default.fileExists(atPath: entry.bottle.paths.directory.path), model)
 }
 

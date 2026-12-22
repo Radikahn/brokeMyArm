@@ -94,7 +94,7 @@ extension Tool {
         let patience = call.number("watch_seconds").map { Duration.seconds($0) } ?? min(.seconds(10), call.server.patience)
         // Whatever else it was called with, the same game is the same job.
         return try await call.job("Play \(found.game.name)", key: "play \(found.ref)", patience: patience, canCancel: false) { job in
-            try await call.server.runs.play(found, call.workspace, job, logDetail: isDetailed ? .detailed : nil)
+            try await call.server.runs.play(found, call.workspace, job, ours: call.server.started, logDetail: isDetailed ? .detailed : nil)
         }
     }
 
@@ -102,7 +102,7 @@ extension Tool {
         "update_game", title: "Change a game's settings", .changes,
         """
         Changes how a game is started. Only what you pass changes, and it counts from the next time the game starts. Returns the new settings. \
-        A game's engine belongs to its bottle: change_engine changes it.
+        A game's engine belongs to its bottle: change_engine changes it. In a bottle without a sandbox, the person is asked before the arguments or the program change.
         """,
         parameters: Parameter.game + [
             .text("method", "The graphics method, which turns DirectX into Metal. get_game says which ones suit the game.", choices: MethodChoice.allTexts),
@@ -118,12 +118,14 @@ extension Tool {
         if let window, window != "game", size?.isValid != true { throw ToolError("\"window\" has to be a size such as 1280x720, or \"game\".") }
         let name = call.text("new_name"), arguments = call.texts("arguments")
         if let name { try Game.validateName(name) }
-        var program: String?
+        let program: String?
         if let wanted = call.text("program") {
             // Only what is in the game's folder, as in the app. Anything else is a new program, which a person has to allow.
             let choices = await call.otherPrograms(of: found) + [found.game.program]
             program = choices.first { $0.caseInsensitiveCompare(wanted) == .orderedSame }
             if program == nil { throw ToolError("\"program\" can be: \(choices.map { PlainText.clean($0, limit: 400) }.joined(separator: ", ")).") }
+        } else {
+            program = nil
         }
         var changes: [(GameRecipe, GameRecipe.Setting, String)] = []
         if let wanted = call.map("game_settings"), !wanted.isEmpty {
@@ -143,19 +145,33 @@ extension Tool {
         guard method != nil || window != nil || name != nil || arguments != nil || program != nil || !changes.isEmpty else {
             throw ToolError("Nothing to change. Pass at least one of: method, window, arguments, program, new_name, game_settings.")
         }
-        for (recipe, setting, value) in changes { try await call.workspace.bottles.setGameSetting(setting, of: recipe, to: value, in: found.bottle.id) }
-        let game = try await call.workspace.bottles.updateGame(found.game.id, in: found.bottle.id) { [program] game in
-            if let method { game.graphicsMethod = method }
-            if window != nil { game.desktop = size }
-            if let arguments { game.arguments = arguments }
-            if let program { game.program = program }
-            if let name { game.name = name }
+        let update: @Sendable () async throws -> JSON = { [changes] in
+            for (recipe, setting, value) in changes { try await call.workspace.bottles.setGameSetting(setting, of: recipe, to: value, in: found.bottle.id) }
+            let game = try await call.workspace.bottles.updateGame(found.game.id, in: found.bottle.id) { game in
+                if let method { game.graphicsMethod = method }
+                if window != nil { game.desktop = size }
+                if let arguments { game.arguments = arguments }
+                if let program { game.program = program }
+                if let name { game.name = name }
+            }
+            return .fields([
+                "name": .name(game.name), "program": .name(game.program), "arguments": .array(game.arguments.map(JSON.name)),
+                "method": .string(game.graphicsMethod.text), "window": .string(game.desktop?.description ?? "game"),
+                "note": call.isRunning(found) ? "The game is running. The change counts from its next start." : nil,
+            ])
         }
-        return .fields([
-            "name": .name(game.name), "program": .name(game.program), "arguments": .array(game.arguments.map(JSON.name)),
-            "method": .string(game.graphicsMethod.text), "window": .string(game.desktop?.description ?? "game"),
-            "note": call.isRunning(found) ? "The game is running. The change counts from its next start." : nil,
-        ])
+        // Without a sandbox, these decide what gets at the person's files.
+        var asked: [String] = []
+        if let program, program != found.game.program { asked.append("Play will run:\n\(PlainText.visible(program))") }
+        if let arguments, arguments != found.game.arguments {
+            asked.append(arguments.isEmpty ? "It gets no arguments any more." : "It gets the arguments:\n\(PlainText.visible(ArgumentText.join(arguments)))")
+        }
+        guard !found.bottle.settings.sandbox, !asked.isEmpty else { return try await update() }
+        return try await call.job("Change \(found.game.name)") { [asked] job in
+            try await call.ask(job, about: found.bottle, "Change what Play runs for \"\(found.game.name)\"?",
+                               message: "The bottle has no sandbox, so what runs in it can read, change and delete your files, and use the internet.\n\n" + asked.joined(separator: "\n\n"))
+            return try await update()
+        }
     }
 }
 
@@ -232,12 +248,12 @@ actor Runs {
     func willStop(_ id: Bottle.ID) { stopped.insert(id) }
 
     /// Plays a game until it ends, and says how that went.
-    func play(_ found: FoundGame, _ workspace: Workspace, _ job: Job, logDetail: LogDetail? = nil) async throws -> JSON {
+    func play(_ found: FoundGame, _ workspace: Workspace, _ job: Job, ours: Started, logDetail: LogDetail? = nil) async throws -> JSON {
         following.insert(found.ref)
         defer { following.remove(found.ref) }
         stopped.remove(found.bottle.id)
         let started = Date.now, id = found.bottle.id
-        let running = try await workspace.runner.launch(game: found.game.id, in: id, logDetail: logDetail)
+        let running = try await ours.start(in: id, workspace.bottles) { try await workspace.runner.launch(game: found.game.id, in: id, logDetail: logDetail) }
         job.report("The game is running", advice: "read_log shows its messages, wait_for_job tells when and how it ends, and stop_bottle ends it.")
         var status: ExitStatus? = await running.waitUntilEnded()
         let duration = Date.now.timeIntervalSince(started)

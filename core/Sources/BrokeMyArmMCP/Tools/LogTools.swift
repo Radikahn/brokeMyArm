@@ -79,7 +79,7 @@ extension Tool {
     private static let quitProgram = Tool(
         "quit_program", title: "Quit one program", .destroys,
         """
-        Ends one Windows program and leaves the others in its bottle running. Nothing gets to save, so unsaved progress is lost, and the person is asked first. \
+        Ends one Windows program and leaves the others in its bottle running. Nothing gets to save, so unsaved progress is lost, and the person is asked first unless you started it. \
         get_bottle lists what runs. stop_bottle ends everything.
         """,
         parameters: [.bottle, .text("program", "The program's file name, such as game.exe, or its pid, from get_bottle.").required]
@@ -91,7 +91,9 @@ extension Tool {
         guard !processes.isEmpty else { throw ToolError("\(PlainText.clean(wanted, limit: 100)) isn't running in \"\(bottle.name)\". get_bottle lists what is.") }
         let names = processes.map { PlainText.clean($0.name, limit: 100) }.joined(separator: ", ")
         return try await call.job("Quit \(names) in \(bottle.name)") { job in
-            try await job.ask("Quit \(names) in \"\(bottle.name)\"?", message: "It isn't asked to save first, so progress that isn't saved is lost.")
+            let isOurs = await call.server.started.isOurs(bottle.id, call.workspace.bottles)
+            let mayCostProgress = try await call.mayEndSomeonesGame(bottle)
+            if !isOurs || mayCostProgress { try await job.ask("Quit \(names) in \"\(bottle.name)\"?", message: "It isn't asked to save first, so progress that isn't saved is lost.") }
             for process in processes { try await call.workspace.runner.quit(process, in: bottle.id) }
             return ["bottle": .name(bottle.name), "quit": .array(processes.map { .name($0.name) })]
         }

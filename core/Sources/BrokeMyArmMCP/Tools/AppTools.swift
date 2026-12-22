@@ -18,14 +18,19 @@ extension Tool {
     ) { call in
         let bottle = try call.bottle(), program = try call.required("program"), arguments = call.texts("arguments") ?? []
         let isWindowsPath = program.wholeMatch(of: /[A-Za-z]:\\.+/) != nil
-        let path = isWindowsPath ? program : try call.macPath("program").path
-        let file = isWindowsPath ? bottle.macURL(windowsPath: path) : URL(filePath: path)
-        guard let file, FileManager.default.fileExists(atPath: file.path) else { throw CoreError.fileNotFound(path: path) }
+        guard let url = isWindowsPath ? bottle.macURL(windowsPath: program) : try call.macPath("program") else { throw CoreError.fileNotFound(path: program) }
+        let asked = try AskedFile(url), file = asked.url
+        let path = isWindowsPath ? program : file.path
         return try await call.job("Run \(file.lastPathComponent) in \(bottle.name)", canCancel: false) { job in
-            var message = "BrokeMyArm will run \(path)\(arguments.isEmpty ? "" : " with the arguments \(ArgumentText.join(arguments))") in the bottle \"\(bottle.name)\"."
-            if !bottle.settings.sandbox { message += " The bottle has no sandbox, so it can read, change and delete your files, and use the internet." }
-            try await job.ask("Run \(file.lastPathComponent)?", message: message)
-            let running = try await call.workspace.runner.launch(LaunchRequest(program: path, arguments: arguments), in: bottle.id)
+            // What we have to say comes before what the assistant wrote.
+            var message = bottle.settings.sandbox ? "" : "The bottle has no sandbox, so the program can read, change and delete your files, and use the internet.\n\n"
+            message += "BrokeMyArm will run:\n\(PlainText.visible(path))"
+            if !arguments.isEmpty { message += "\n\nWith the arguments:\n\(PlainText.visible(ArgumentText.join(arguments)))" }
+            try await call.ask(job, about: bottle, "Run \(file.lastPathComponent)?", message: message)
+            try asked.requireSame()
+            let running = try await call.server.started.start(in: bottle.id, call.workspace.bottles) {
+                try await call.workspace.runner.launch(LaunchRequest(program: path, arguments: arguments), in: bottle.id)
+            }
             job.report("The program is running", advice: "read_log shows its messages, wait_for_job tells when it ends, and stop_bottle ends it.")
             let status = await running.waitUntilEnded()
             try await Task.sleep(for: .milliseconds(200))

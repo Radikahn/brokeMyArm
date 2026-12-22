@@ -62,6 +62,10 @@ public struct LogOutput: ~Copyable {
         close(folder)
     }
 
+    /// Whether a new part is long due. It only waits for the end of a line, and a program
+    /// that never ends one would fill the disk.
+    var waitsTooLong: Bool { currentSize >= 2 * (current == first ? limits.beginning : limits.part) }
+
     /// Adds whole or unfinished lines. Returns false if the disk didn't take all of it.
     public mutating func write(_ data: [UInt8], startsLine: Bool) -> Bool {
         if data.isEmpty { return true }

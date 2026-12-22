@@ -138,7 +138,7 @@ public final class AppModel {
         let activity = monitor.activity(entry.bottle.id)
         guard activity.isRunning else { return .stopped }
         if stopping.contains(entry.bottle.id) { return .stopping }
-        return workspace.runner.isRunning(entry.game, in: entry.bottle.id, activity: activity) ? .running : .bottleBusy
+        return workspace.runner.isRunning(entry.game, in: entry.bottle.id, activity: activity, processes: monitor.processes[entry.bottle.id] ?? []) ? .running : .bottleBusy
     }
 
     public var selectedGame: GameEntry? {

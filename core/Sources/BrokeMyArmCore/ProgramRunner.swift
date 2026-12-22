@@ -87,10 +87,26 @@ public struct ProgramRunner: Sendable {
         return running
     }
 
-    /// Whether this game runs, as opposed to something else in its bottle.
-    public func isRunning(_ game: Game, in id: Bottle.ID, activity: BottleActivity) -> Bool {
-        guard case .running(let session?) = activity, let file = try? LaunchPlan.locate(game.program, paths: store.paths(id)) else { return false }
-        return session.isRunning(file.path)
+    /// Whether this game runs, as opposed to something else in its bottle. A program
+    /// that has ended still counts while others run that aren't games themselves,
+    /// because it may have started them.
+    /// - Parameter processes: What runs in the bottle, or nil to look.
+    public func isRunning(_ game: Game, in id: Bottle.ID, activity: BottleActivity, processes: [BottleProcess]? = nil) -> Bool {
+        guard case .running(let session) = activity else { return false }
+        let paths = store.paths(id)
+        let programs = (processes ?? store.processes(in: id)).filter { !$0.isPartOfWindows }
+        let running = Set(programs.compactMap { paths.fileIdentity(windowsPath: $0.program) })
+        if let file = paths.fileIdentity(windowsPath: game.program), running.contains(file) { return true }
+        guard let session, let file = try? LaunchPlan.locate(game.program, paths: paths) else { return false }
+        switch session.state(of: file.path) {
+        case .running: return true
+        case .notStarted: return false
+        case .ended:
+            // While a bottle starts or winds down, only parts of Windows run.
+            if programs.isEmpty { return true }
+            let games = ((try? store.bottle(id).settings.games) ?? []).compactMap { paths.fileIdentity(windowsPath: $0.program) }
+            return !running.isSubset(of: games)
+        }
     }
 
     /// Moves a bottle to another engine. Wine's own files belong to one version, so

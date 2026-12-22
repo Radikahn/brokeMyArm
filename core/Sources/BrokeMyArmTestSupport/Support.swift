@@ -193,23 +193,47 @@ public final class FakeProcess: LaunchedProcess {
 }
 
 /// Behaves like Wine as far as the core can tell, without starting anything.
-public final class FakeWine: ProcessLauncher, WineServerLocator {
+public final class FakeWine: ProcessLauncher, WineServerLocator, BottleProcessTable {
     public struct State {
         public var specs: [ProcessSpec] = []
         public var programs: [FakeProcess] = []
         public var servers: Set<String> = []
         public var setupStatus = ExitStatus.exited(0)
         public var setupHangs = false
+        /// What `BottleStore.processes` finds, by the path of the prefix. Tests fill it
+        /// in, because starting a program here doesn't make a process.
+        public var processes: [String: [BottleProcess]] = [:]
+        public var signals: [(pid: Int32, signal: Int32)] = []
+        /// Programs that only end when they are killed.
+        public var stubborn: Set<Int32> = []
     }
     public let state = Mutex(State())
 
     public func isServerRunning(prefix: URL) -> Bool { state.withLock { $0.servers.contains(prefix.path) } }
 
+    public func processes(in bottles: [BottlePaths]) -> [BottlePaths: [BottleProcess]] {
+        let all = state.withLock { $0.processes }
+        return Dictionary(uniqueKeysWithValues: bottles.compactMap { paths in all[paths.prefix.path].map { (paths, $0) } })
+    }
+
+    public func send(signal: Int32, to process: BottleProcess) {
+        state.withLock { state in
+            state.signals.append((process.pid, signal))
+            if signal != SIGKILL && state.stubborn.contains(process.pid) { return }
+            state.processes = state.processes.mapValues { $0.filter { $0 != process } }
+        }
+    }
+
     public func launch(_ spec: ProcessSpec) throws -> any LaunchedProcess {
         let prefix = spec.environment["WINEPREFIX"]!
         state.withLock { $0.specs.append(spec) }
         if spec.executable.lastPathComponent == "wineserver" {
-            if spec.arguments == ["-k"] { state.withLock { _ = $0.servers.remove(prefix) } }
+            if spec.arguments == ["-k"] {
+                state.withLock { state in
+                    state.servers.remove(prefix)
+                    state.processes[prefix] = nil
+                }
+            }
             return FakeProcess(status: .exited(0))
         }
         if spec.arguments.contains("wineboot") {
@@ -257,7 +281,7 @@ public struct TestWorkspace {
         workspace = Workspace(
             enginesDirectory: directory.path("engines"), bottlesDirectory: directory.path("bottles"),
             sandboxTool: directory.path("sandboxed-wine"), recipesDirectory: directory.path("recipes"),
-            runtime: WineRuntime(processes: wine, servers: wine))
+            runtime: WineRuntime(processes: wine, servers: wine, table: wine))
     }
 
     public static func addEngine(_ name: String, dxmt: Bool = true, windows: Bool = true, manifest: String? = nil, in directory: TemporaryDirectory) throws {

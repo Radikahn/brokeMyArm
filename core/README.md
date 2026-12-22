@@ -11,6 +11,8 @@ $bma bottle create "My game"          # sandboxed; launchers need --no-sandbox, 
 $bma inspect ~/Games/MyGame/game.exe
 $bma run "My game" ~/Games/MyGame/game.exe --method wine -- -windowed
 $bma logs "My game"
+$bma ps                               # what runs in any bottle, whatever started it
+$bma quit "My game" game.exe          # one program; `bma stop` ends the whole bottle
 ```
 
 The app's library is a list of games, each in a bottle. `bma` can add and play them too:
@@ -40,6 +42,7 @@ New bottles use the latest engine built from source, if there is one (`built` in
 ```sh
 swift test --package-path core         # the library, without Wine
 core/integration-test.sh "$engine"     # bma with a real engine
+core/logs-test.sh "$engine"            # what runs in a bottle, with a real engine
 ```
 
 The integration test prints `KNOWN ENGINE CRASH` when Wine 11.23 crashes in the 32-bit DirectX 8 test at one of two places that are known to be the engine's fault. Any other crash is a failure.
@@ -72,6 +75,10 @@ running.state                                       // observable: .running, the
 for await text in running.output() { }              // the log as it's written
 try await workspace.runner.stop(bottle.id)          // force quits the whole bottle
 
+// What runs, whatever started it
+let programs = workspace.bottles.processes(in: bottle.id).filter { !$0.isPartOfWindows }
+try await workspace.runner.quit(programs[0], in: bottle.id)     // one program, not the bottle
+
 // Games
 let scan = try await GameScan.scan(folder)          // .best, .candidates, .suggestedName
 let ref = try await workspace.bottles.addGame(NewGame(scan)) { progress in }
@@ -92,14 +99,16 @@ report.isProblem                                    // then show .title, .messag
 | `Game`, `NewGame`, `CopyEstimate` | A game in a bottle, and what adding one takes |
 | `GameRecipe`, `GameSettingValues` | Read and change a game's own settings, from `recipes/*/game.json` |
 | `NewInstallation`, `InstalledProgram` | Run an installer in a bottle of its own, and find what it installed |
+| `BottleProcess` | A Windows program that is running |
 | `RunReport` | Say in plain words why a program ended, and what to try |
-| `ActivityMonitor` | Observable list of running bottles, including ones started with `bma` |
+| `ActivityMonitor` | Observable list of running bottles and the programs in them, including ones started with `bma` |
 | `CoreError` | Every error, with a message that can be shown as it is |
 
 Things to know when you build on it:
 
 - **A program ending isn't the bottle stopping.** A launcher can exit while its game runs. `RunningProgram` follows the program you started, and `ActivityMonitor` follows the bottle.
 - **Programs outlive the app.** After a restart, `ActivityMonitor` shows what is still running, but there is no `RunningProgram` for it. `ProgramRunner.logs` still has its log.
+- **`BottleStore.processes` asks macOS, not Wine**, so it starts nothing and also sees what a launcher started. It takes about 2 milliseconds of processor time, and 5 more for each program it hasn't seen before. Call it off the main thread, or read `ActivityMonitor.processes`. The path comes from the file that the program has mapped, because its command line can claim anything. A hostile program can still hide itself or change what's shown, so never decide what's safe by it.
 - **Creating a bottle is slow**, about 13 seconds on an M6. Cancel the task to stop it. Nothing is left behind.
 - **In a Windows desktop the exit status is always 0**, even after a crash. `RunReport` goes by the log.
 - **An installation outlives the app.** `installation` in `bottle.json` marks a bottle whose installer runs, or has ended without anyone picking the game. `finishInstallation` removes it.

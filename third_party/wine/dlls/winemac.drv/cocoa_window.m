@@ -1127,8 +1127,18 @@ static inline BOOL stage_manager_enabled(void)
         [self adjustFeaturesForState];
         [[WineApplicationController sharedController] presentedWindowChanged:self];
 
+        if (presented) return;
+
         /* Back to the frame Wine believes in. */
-        if (!presented && !([self styleMask] & NSWindowStyleMaskFullScreen))
+        if ([self styleMask] & NSWindowStyleMaskFullScreen)
+        {
+            NSRect rect = presentedWineRect;
+            [[WineApplicationController sharedController] flipRect:&rect];
+            nonFullscreenFrame = [NSWindow frameRectForContentRect:rect
+                                                         styleMask:[self styleMask] & ~NSWindowStyleMaskFullScreen];
+            [super toggleFullScreen:nil];
+        }
+        else
             [self setFrameFromWine:presentedWineRect];
     }
 
@@ -2063,7 +2073,7 @@ static inline BOOL stage_manager_enabled(void)
     - (void) updateFullscreen
     {
         NSRect contentRect = [self contentRectForFrameRect:self.wine_fractionalFrame];
-        BOOL nowFullscreen = !([self styleMask] & NSWindowStyleMaskFullScreen) && screen_covered_by_rect(contentRect, [NSScreen screens]);
+        BOOL nowFullscreen = !presented && !([self styleMask] & NSWindowStyleMaskFullScreen) && screen_covered_by_rect(contentRect, [NSScreen screens]);
 
         if (nowFullscreen != fullscreen)
         {

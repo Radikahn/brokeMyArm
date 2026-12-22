@@ -122,6 +122,7 @@
     - (CGPoint) wineLocationFromScreen:(CGPoint)point clamp:(BOOL)clamp;
     - (CGPoint) screenLocationFromWine:(CGPoint)point;
     - (CGFloat) wineUnitsPerScreenPoint;
+    + (NSArray*) presentedWindows;
     + (WineWindow*) presentedWindowForWineLocation:(CGPoint)point;
     + (WineWindow*) presentedWindowForScreenLocation:(CGPoint)point;
 

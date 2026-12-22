@@ -79,6 +79,7 @@ enum {
 
     NSArray*    cursorFrames;
     int         cursorFrame;
+    CGFloat     cursorScale;
     NSTimer*    cursorTimer;
     NSCursor*   cursor;
     BOOL        cursorIsCurrent;

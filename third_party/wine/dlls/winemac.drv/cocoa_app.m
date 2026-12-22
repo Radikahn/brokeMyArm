@@ -970,18 +970,33 @@ static NSString* WineLocalizedString(unsigned int stringID)
         }
     }
 
+    /* The pointer grows and shrinks with the picture of a presented window. */
+    - (CGFloat) scaleForCursor
+    {
+        CGFloat units = [[[WineWindow presentedWindows] firstObject] wineUnitsPerScreenPoint];
+        return units > 0 ? 1 / units : 1;
+    }
+
     - (void) setCursor
     {
         NSDictionary* frame = cursorFrames[cursorFrame];
         CGImageRef cgimage = (CGImageRef)frame[@"image"];
         CGSize size = CGSizeMake(CGImageGetWidth(cgimage), CGImageGetHeight(cgimage));
-        NSImage* image = [[NSImage alloc] initWithCGImage:cgimage size:NSSizeFromCGSize(cgsize_mac_from_win(size))];
         CFDictionaryRef hotSpotDict = (CFDictionaryRef)frame[@"hotSpot"];
         CGPoint hotSpot;
+        NSImage* image;
+
+        cursorScale = [self scaleForCursor];
+        size = cgsize_mac_from_win(size);
+        size.width = MAX(1, size.width * cursorScale);
+        size.height = MAX(1, size.height * cursorScale);
+        image = [[NSImage alloc] initWithCGImage:cgimage size:NSSizeFromCGSize(size)];
 
         if (!CGPointMakeWithDictionaryRepresentation(hotSpotDict, &hotSpot))
             hotSpot = CGPointZero;
         hotSpot = cgpoint_mac_from_win(hotSpot);
+        hotSpot.x *= cursorScale;
+        hotSpot.y *= cursorScale;
         self.cursor = [[[NSCursor alloc] initWithImage:image hotSpot:NSPointFromCGPoint(hotSpot)] autorelease];
         [image release];
         [self unhideCursor];
@@ -1265,6 +1280,9 @@ static NSString* WineLocalizedString(unsigned int stringID)
     {
         if (haveWineCursorClipRect && self.clippingCursor)
             [self clipCursorToWineRect:wineCursorClipRect];
+
+        if ([cursorFrames count] && fabs([self scaleForCursor] - cursorScale) > 0.01)
+            [self setCursor];
     }
 
     - (BOOL) isKeyPressed:(uint16_t)keyCode

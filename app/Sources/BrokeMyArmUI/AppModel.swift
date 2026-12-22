@@ -45,6 +45,7 @@ public struct Notice: Identifiable, Equatable, Sendable {
 public final class AppModel {
     public let workspace: Workspace
     public let icons = IconStore()
+    public let engineList = EnginesModel()
     public private(set) var games: [GameEntry] = []
     /// Bottles where an installer runs, or ran without anyone picking the game yet.
     public private(set) var installations: [Bottle] = []

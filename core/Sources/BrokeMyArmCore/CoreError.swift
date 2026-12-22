@@ -88,7 +88,7 @@ extension CoreError: LocalizedError, CustomStringConvertible {
         case .gameNotFound(let bottle):
             "This game isn't in the bottle \"\(bottle)\" any more."
         case .noEngines(let directory):
-            "No engine is installed. An engine is what runs Windows programs. Install the ready-made one with tools/fetch-prebuilt-engine.sh. BrokeMyArm looks in \(directory)."
+            "No engine is installed. An engine is what runs Windows programs. Install a ready-made one in the app, with `bma engine install` or with the install_engine tool, or build our own with engine/build.sh. BrokeMyArm looks in \(directory)."
         case .engineNotFound(let name, let available):
             "The engine \"\(name)\" isn't installed. "
                 + (available.isEmpty ? "No other engines are installed either." : "Installed engines: \(available.joined(separator: ", ")).")

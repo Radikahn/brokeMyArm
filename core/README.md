@@ -50,7 +50,15 @@ $bma launcher quit "Steam" --game "Tiny Orbit"        # without --game, asks the
 $bma launcher browser "Steam" separate-process        # if its window stays black; then quit it and open it again
 ```
 
-New bottles use the latest engine built from source, if there is one (`built` in its `engine.json`, or else the date of its folder), and otherwise the ready-made one with the newest Wine. `bottle create --engine` picks another. For a game, `game add` and the app pick by program instead: an engine whose `engine.json` lists `"fixes": ["wow64-mode-switch"]` comes first for a 32-bit one, because the others crash 32-bit programs at random, and then Wine 8.16, which is the one that has been seen to run a 32-bit game well. The newest ready-made engine can't show DirectX 10 and 11 games in a window. `$bma engines` lists each engine's limits.
+New bottles use the latest engine built from source, if there is one (`built` in its `engine.json`, or else the date of its folder), and otherwise the ready-made one with the newest Wine. `bottle create --engine` picks another. For a game, `game add` and the app pick by program instead: an engine whose `engine.json` lists `"fixes": ["wow64-mode-switch"]` comes first for a 32-bit one, because the others crash 32-bit programs at random, and then Wine 8.16, which is the one that has been seen to run a 32-bit game well. The newest ready-made engine can't show DirectX 10 and 11 games in a window. `$bma engine list` lists each engine's limits.
+
+```sh
+$bma engine list                      # installed, with size and the bottles that use each, and what can be installed
+$bma engine install                   # the recommended ready-made one; or a name from the list
+$bma engine remove prebuilt-wine-11.23-dxmt-0.81   # refused while a bottle uses it
+```
+
+`install` runs [`tools/fetch-prebuilt-engine.sh`](../tools/fetch-prebuilt-engine.sh), the only place that knows where engines come from. It leaves nothing half done, also when it's cancelled or the program that runs it ends. Assistants have `list_engines`, `install_engine` and `remove_engine`, and the last two ask the person first.
 
 `bma help` lists the other commands. `bma run` exits with the program's exit code, or 125 if the program couldn't be started.
 

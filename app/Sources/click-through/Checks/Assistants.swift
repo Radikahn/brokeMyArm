@@ -6,6 +6,8 @@ import Synchronization
 let assistantChecks = [
     Check(name: "settings") { app in
         try app.key(",")
+        // The window remembers its tab.
+        try app.press("Assistants")
         try app.see("Let assistants use BrokeMyArm")
         try app.checkLabels("the Settings window")
         try app.press("Ask me before anything risky")

@@ -10,6 +10,7 @@ extension Tool {
         app,
         folders,
         logs,
+        engines,
         jobs,
     ].flatMap { $0 }
 }

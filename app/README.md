@@ -3,15 +3,15 @@
 `BrokeMyArm.app`: a library of Windows games. It's a SwiftUI app on top of [`core/`](../core/README.md), which does all the work. There is no Xcode project.
 
 ```sh
-tools/fetch-prebuilt-engine.sh wine-8.16-3shain   # an engine, if you have none
 app/build.sh                                      # prints where the app is
 open app/build/BrokeMyArm.app
 ```
 
-`build.sh` signs the app for this Mac only. It has the sandbox tool and `bma-log`, which writes the logs, inside but no engine: it uses the ones in `~/Library/Caches/brokemyarm/engines`.
+`build.sh` signs the app for this Mac only. It has the sandbox tool and `bma-log`, which writes the logs, inside and the script that installs engines, but no engine: it uses the ones in `~/Library/Caches/brokemyarm/engines`.
 
 ## What it does
 
+- **Get an engine.** Without one, the library says so and installs the recommended one with a click (a 308 MB download, 1.2 GB on the disk), with progress and a way to stop. Settings > Engines lists the installed ones with their size and the bottles that use them, removes one that no bottle uses, and installs the other ready-made one. Our own build, which can do the most, isn't published: run `engine/build.sh`.
 - **Add a game** that is already installed: press + or ⌘O, or drop its folder or `.exe` on the window or the Dock icon. The app finds the program to play, copies the folder into a new bottle and leaves the original alone. On the same disk the copy is a clone, which takes no space.
 - **Run an installer** (`.exe` or `.msi`), chosen or dropped in the same way. It runs in a new bottle, in its own windows. When it's done, the app offers the most likely of the programs that it installed.
 - **Choose whether a new bottle uses the sandbox,** when you add a game or run an installer. It's on unless you turn it off. In the sandbox a program has no internet, so launchers such as Steam and installers that download something need it off. They can then also read, change and delete every file you can. If an installer leaves nothing behind in the sandbox, the app offers to run it again without.

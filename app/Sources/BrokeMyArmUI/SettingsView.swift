@@ -51,6 +51,7 @@ public struct SettingsView: View {
     public var body: some View {
         TabView {
             Tab("Assistants", systemImage: "sparkles") { assistants }
+            Tab("Engines", systemImage: "shippingbox") { EnginesSettings(model: model) }
         }
         .frame(width: 560, height: 500)
     }

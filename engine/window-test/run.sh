@@ -6,6 +6,11 @@
 set -euo pipefail
 
 [ $# -eq 1 ] || { sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+# With the display off, macOS draws no windows, so every picture would be empty.
+if [ "$(osascript -l JavaScript -e 'ObjC.import("CoreGraphics"); $.CGDisplayIsAsleep($.CGMainDisplayID())')" = 1 ]; then
+  echo "Nothing was tested: the display is off, and then macOS has no picture of a window to check." >&2
+  exit 75
+fi
 here=$(cd "$(dirname "$0")" && pwd -P)
 engine=$(cd "$1" && pwd -P)
 cache=${BMA_CACHE:-$HOME/Library/Caches/brokemyarm}

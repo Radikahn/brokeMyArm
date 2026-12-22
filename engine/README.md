@@ -14,7 +14,7 @@ tools/test-turn tests/run-probes.sh "$engine"         # drawing and the sandbox
 tools/test-turn engine/window-test/run.sh "$engine"   # what a Direct3D 11 window shows on screen
 ```
 
-The window test loads a small library into Wine that reads back the picture macOS shows for the program's own window, which needs no permission. It covers resizing, moving, GDI drawing over the picture, several swap chains on one window, and child windows.
+The window test loads a small library into Wine that reads back the picture macOS shows for the program's own window, which needs no permission. It covers resizing, moving, GDI drawing over the picture, several swap chains on one window, and child windows. The display has to be on. If it's off, the test says so and exits with 75.
 
 You need Xcode, but not its Metal toolchain: the script gets the version it wants through `xcodebuild` and runs it from the cache.
 

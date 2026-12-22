@@ -368,8 +368,11 @@ def desktop_start(suite):
     command[at:] = ["explorer", "/desktop=TEST-do-not-play,640x480", "Z:" + command[at].replace("/", "\\"), *command[at + 1:]]
     result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, timeout=400)
     suite.finish("d3d9-32", out, result.returncode, result.stdout, 0)
-    events = [json.loads(line) for line in (out / "events.log").read_text().splitlines()]
-    started = [e["at_ms"] for e in events if e["event"] == "process" and e["exe"].endswith("d3d9-32.exe")]
+    # Other events can hold text from the program, which needn't be valid UTF-8.
+    started = []
+    for line in (out / "events.log").read_bytes().split(b"\n"):
+        if line.startswith(b'{"event":"process"') and b"d3d9-32.exe" in line:
+            started.append(json.loads(line.decode("utf-8", "replace"))["at_ms"])
     check(started and started[0] < 8000, f"the program started late: {started}")
 
 

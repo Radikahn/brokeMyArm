@@ -702,7 +702,9 @@ static DWORD WINAPI watch(void *unused)
     unsigned long last_request = 0;
     LONG reported = 0;
     for (unsigned tick = 0;; tick++) {
-        Sleep(100);
+        /* Keys are due to the millisecond, everything else can wait. */
+        ULONGLONG key = bma_next_key(), at = elapsed();
+        Sleep(key <= at ? 1 : key - at < 100 ? (DWORD)(key - at) : 100);
 
         if (!want.pending && next_shot < nshots && elapsed() >= shots[next_shot]) {
             char label[32];

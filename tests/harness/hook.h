@@ -51,6 +51,7 @@ void bma_save_frame(const bma_present *p, const char *api, const void *data, int
 void bma_capture_failed(const bma_present *p, const char *api, const char *step, HRESULT hr);
 void bma_add_key(const char *text);
 int bma_has_keys(void);
+ULONGLONG bma_next_key(void);
 void bma_press_keys(const wchar_t *session, HWND window, ULONGLONG elapsed_ms);
 void bma_silence(const wchar_t *session);
 void bma_report_swapchain(const char *api, int width, int height, int format, int windowed);

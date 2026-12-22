@@ -50,3 +50,6 @@ void bma_press_keys(const wchar_t *session, HWND window, ULONGLONG elapsed_ms)
 }
 
 int bma_has_keys(void) { return next_step < nsteps; }
+
+/* When the next key is due, in milliseconds since the start. */
+ULONGLONG bma_next_key(void) { return next_step < nsteps ? steps[next_step].at_ms : ~0ull; }

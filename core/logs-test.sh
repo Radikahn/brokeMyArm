@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests what bma says about running programs, with a real engine.
+# Tests what bma says about running programs and what it logs, with a real engine.
 #
 #   core/logs-test.sh ENGINE_DIR
 #
@@ -34,6 +34,7 @@ export BMA_CACHE=$work/cache BMA_BOTTLES=$work/bottles
 for arch in 32:i686 64:x86_64; do
   clang=$cc/${arch#*:}-w64-mingw32-clang
   "$clang" -O2 -o "$work/bin/launcher-${arch%%:*}.exe" "$root/tests/programs/starts_program.c"
+  "$clang" -O2 -o "$work/bin/prints-${arch%%:*}.exe" "$root/tests/programs/prints_lines.c"
   printf '#include <windows.h>\nint main(void) { Sleep(INFINITE); }\n' | "$clang" -x c -o "$work/bin/game-${arch%%:*}.exe" -
 done
 
@@ -56,6 +57,15 @@ runs() { # BOTTLE FILE...: waits until exactly these files of $work/bin run
 }
 start() { "$bma" run "$@" > "$work/out" 2>&1 < /dev/null & }
 
+log_of() { # BOTTLE: its newest log
+  "$bma" logs "$1" --list | head -n 1
+}
+size_of() { cat "$1" "$1".0* 2>/dev/null | wc -c | tr -d ' '; }
+finished() { # LOG: waits until nobody writes to it any more
+  for _ in $(seq 150); do pgrep -f "bma-log.*$(basename "$1")" > /dev/null || return 0; sleep 0.1; done
+  return 1
+}
+
 for mode in sandboxed normal; do
   flag=''
   [ "$mode" = sandboxed ] || flag=--no-sandbox
@@ -74,6 +84,33 @@ for mode in sandboxed normal; do
   "$bma" ps "$mode" --all | grep -q 'C:.windows.system32.services.exe' && echo "PASS  $mode: parts of Windows" || { echo "FAIL  $mode: parts of Windows"; failed=1; }
   check "$mode: stop" "$bma" stop "$mode"
   check "$mode: nothing runs afterwards" runs "$mode"
+
+  # What a program prints comes out of bma as it was, and goes in the log with a time and its name.
+  "$bma" run "$mode" "$work/bin/prints-64.exe" -- 1000 > "$work/out" 2>&1 < /dev/null || true
+  check "$mode: bma shows the output as it is" grep -q '^line 999: ' "$work/out"
+  check "$mode: the log says when and which program" grep -Eq '^20[0-9-]{8} [0-9:.]{12} \[prints-64.exe\] line 999: ' "$(log_of "$mode")"
+  check "$mode: the log leaves out the list of modules" eval '! grep -q :loaddll: "$(log_of "$mode")"'
+  start "$mode" "$work/bin/launcher-64.exe" --detailed-log -- end "Z:$work/bin/game-32.exe"
+  check "$mode: start with a detailed log" runs "$mode" game-32.exe
+  sleep 0.5
+  log=$(log_of "$mode")
+  check "$mode: Wine's messages of one program" grep -q '\[launcher-64.exe\] [0-9a-f]*:[0-9a-f]*:[a-z]*:' "$log"
+  check "$mode: and of one that it started" grep -q '\[game-32.exe\] [0-9a-f]*:[0-9a-f]*:[a-z]*:' "$log"
+  "$bma" stop "$mode" > /dev/null
+
+  # 600,000 lines are 45 MB. The program and its log carry on without bma.
+  "$bma" run "$mode" "$work/bin/prints-64.exe" -- 600000 60000 > "$work/out" 2>&1 < /dev/null &
+  runner=$!
+  check "$mode: a program that prints a lot" runs "$mode" prints-64.exe
+  kill -9 $runner
+  check "$mode: it carries on without bma" runs "$mode" prints-64.exe
+  log=$(log_of "$mode")
+  check "$mode: it ends" runs "$mode"
+  check "$mode: so does its log" finished "$log"
+  check "$mode: the log has the beginning" grep -q ' line 0: ' "$log"
+  check "$mode: and the end" grep -q 'printed 600000 lines' "$(ls "$log".0* | tail -n 1)"
+  size=$(size_of "$log")
+  check "$mode: and isn't larger than it may be ($size bytes)" [ "$size" -lt 17500000 ]
 done
 wait
 exit $failed

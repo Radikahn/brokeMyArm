@@ -320,6 +320,19 @@ A small program, `bma-log`, writes each log (`Sources/LogWriting`). It runs besi
 - **Each line says when it was written and by which program:** `2026-12-22 03:06:07.123 [game.exe] 0020:0024:err:module:...`. Wine puts the number of the process in its messages (`+pid`) and names the files that it loads (`+loaddll`), which is how `bma-log` knows the program. It doesn't keep those messages. What a program prints itself has no number, so when a bottle runs several programs, it says `[]`.
 - **`logDetail` in `bottle.json`** is `normal` or `detailed`. `bma run --detailed-log` and `bma game play --detailed-log` do it for one run. For Wine's own channels there is still `wineDebug`.
 
+### What it costs
+
+Measured on an M-series Mac with the display off, with [`tests/programs/prints_lines.c`](../tests/programs/prints_lines.c) on Wine 12, one run each. Read small differences as noise.
+
+| The program prints | Sandbox | Its processor time without `bma-log`, into a file | With `bma-log` | `bma-log` itself | Log on disk |
+| --- | --- | --- | --- | --- | --- |
+| 200,000 lines at once | off | 0.53 s (2.6 µs a line) | 0.45 s (2.6 µs) | 0.30 s, 10 MB of memory | 15 MB |
+| 200,000 lines at once | on | 0.44 s (2.1 µs) | 0.41 s (2.6 µs) | 0.32 s, 10 MB | 15 MB |
+| 20,000 lines a second for 5 s | off | 0.67 s | 0.37 s | 0.05 s, 4 MB | 12 MB |
+| 20,000 lines a second for 5 s | on | 0.29 s | 0.27 s | 0.04 s, 4 MB | 12 MB |
+
+How fast a game then draws hasn't been measured.
+
 ## Recipes
 
 `recipes/*/game.json` says which of a game's own settings matter here and where the game keeps them. The app shows them as switches and menus on the game's page. A new game needs a new file, no code.

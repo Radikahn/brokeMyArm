@@ -10,13 +10,18 @@ engine/build.sh
 The last line of output is the engine's directory: `$BMA_CACHE/engines/local-wine-<version>-dxmt-<version>-<hash>`. Test it with:
 
 ```sh
-tests/run-probes.sh "$engine"           # drawing and the sandbox
-engine/window-test/run.sh "$engine"     # what a Direct3D 11 window shows on screen
+tools/test-turn tests/run-probes.sh "$engine"         # drawing and the sandbox
+tools/test-turn engine/window-test/run.sh "$engine"   # what a Direct3D 11 window shows on screen
 ```
 
 The window test loads a small library into Wine that reads back the picture macOS shows for the program's own window, which needs no permission. It covers resizing, moving, GDI drawing over the picture, several swap chains on one window, and child windows.
 
-You need Xcode. You don't need its Metal toolchain: the script downloads the version it wants through `xcodebuild`. That download also installs it for Xcode; `xcodebuild -deleteComponent metalToolchain` removes that copy, and the build doesn't need it.
+You need Xcode, but not its Metal toolchain: the script gets the version it wants through `xcodebuild` and runs it from the cache.
+
+### What it changes outside `$BMA_CACHE`
+
+- **Apple's Metal toolchain gets installed for the whole Mac** the first time you build with an empty cache, because `xcodebuild` can't download it without installing it. The build doesn't use that copy and doesn't remove it. If you didn't have it before, `xcodebuild -deleteComponent metalToolchain` takes it off again. Later builds use the cached copy and install nothing.
+- Apple's compiler keeps some files in its own cache under `/var/folders`, and Git stores your uncommitted edits as unused objects in this repo. Both clean up after themselves.
 
 ## What it does
 

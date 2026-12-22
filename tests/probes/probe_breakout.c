@@ -1,15 +1,19 @@
 /* A Mac program that tries to get out of tools/sandbox/sandboxed-wine.
  *
  *   probe_breakout <server socket> <pid> <settings domain> <own server dir> <file>...
+ *   probe_breakout --swap <folder> <target>
  *
  * A Windows program can make macOS calls itself, past Wine, so this tries what
  * such a program could: reach another prefix's Wine server, signal a process, read
  * and change an app's settings, and read files. Prints 1 for each that worked.
  *
  * "own" says whether it could still do what Wine needs: use a socket in its own
- * server directory, end its own child, and write a temporary file. */
+ * server directory, end its own child, and write a temporary file.
+ *
+ * --swap deletes a folder and puts a link to the target in its place. */
 #include <CoreFoundation/CoreFoundation.h>
 #include <fcntl.h>
+#include <removefile.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -88,8 +92,17 @@ static int own_file(void)
     return unlink(path) == 0;
 }
 
+static int swap_for_link(const char *folder, const char *target)
+{
+    return removefile(folder, NULL, REMOVEFILE_RECURSIVE) == 0 && symlink(target, folder) == 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 4 && strcmp(argv[1], "--swap") == 0) {
+        printf("swapped=%d\n", swap_for_link(argv[2], argv[3]));
+        return 0;
+    }
     if (argc < 6) {
         fprintf(stderr, "usage: probe_breakout <server socket> <pid> <settings domain> <own server dir> <file>...\n");
         return 64;

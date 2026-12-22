@@ -2,7 +2,7 @@
 
 An open source macOS app for running Windows games and programs on Apple silicon, built on Wine, DXMT and other open source tools.
 
-**Status:** early. There is no app to install yet. The first game, Need for Speed: Most Wanted (2012), is playable when started [from the terminal](recipes/nfs-most-wanted-2012/README.md), with an Xbox controller too. Its sound still repeats.
+**Status:** early. There is no app to install yet. The first game, Need for Speed: Most Wanted (2012), is playable when started [from the terminal](recipes/nfs-most-wanted-2012/README.md), with an Xbox controller too.
 
 - [Plan](docs/PLAN.md): how it works, decisions and stages
 - [Feasibility results](docs/feasibility.md): what has been proven on real hardware

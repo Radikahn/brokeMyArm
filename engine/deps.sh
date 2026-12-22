@@ -150,6 +150,7 @@ build_gnutls() {
     --without-p11-kit --without-idn --without-brotli --without-zstd --without-zlib \
     --without-tpm --without-tpm2 --disable-libdane --disable-cxx --disable-tools \
     --disable-tests --disable-doc --disable-nls \
+    --with-system-priority-file=/etc/gnutls/config \
     CPPFLAGS="-I$static/include" LDFLAGS="-L$static/lib"
   make -j "$jobs"
   make install

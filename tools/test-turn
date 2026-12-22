@@ -35,7 +35,8 @@ esac
 
 if ! lockf -s -t 0 9; then
   echo "test-turn: waiting for $(holder)" >&2
-  lockf -s 9
+  # Not lockf: when it waits for a descriptor, it keeps a processor core busy.
+  perl -MFcntl=:flock -e 'open my $lock, ">>&=", 9 or die "$!\n"; flock $lock, LOCK_EX or die "$!\n"'
 fi
 trap 'rm -f "$turn.holder"' EXIT
 echo "$(basename "$PWD"), since $(date +%H:%M): $(printf '%s ' "$@" | cut -c1-150)" > "$turn.holder"

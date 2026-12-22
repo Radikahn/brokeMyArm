@@ -204,7 +204,17 @@ END
 setup_tools
 engine=$(engine_path)
 if [ ! -d "$engine" ]; then
-  prepare_deps
+  # One build at a time, because all worktrees share these directories. The braces
+  # keep the variables that prepare_deps sets.
+  mkdir -p "$cache/deps"
+  {
+    if ! lockf -s -t 0 9; then
+      echo "waiting for another build to finish its libraries" >&2
+      # lockf keeps a processor core busy while it waits. This sleeps.
+      perl -MFcntl=:flock -e 'open my $lock, ">>&=", 9 or die "$!\n"; flock $lock, LOCK_EX or die "$!\n"'
+    fi
+    prepare_deps
+  } 9> "$cache/deps/.lock"
   # Last, so that "clang" and "strip" still mean Apple's.
   PATH=$PATH:$mingw_dir/bin
   runtime_libs=(

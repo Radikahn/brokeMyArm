@@ -56,7 +56,7 @@ struct GamePage: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityValue(showsAdvanced ? "Expanded" : "Collapsed")
-                if showsAdvanced { AdvancedSettings(entry: entry, model: model) }
+                if showsAdvanced { AdvancedSettings(bottle: entry.bottle, sharedWith: model.isAlone(entry) ? "" : " These settings apply to every game in this bottle.", model: model) }
             }
         }
         .formStyle(.grouped)

@@ -8,6 +8,12 @@ struct LauncherPage: View {
     @State private var asksToQuit = false
     @State private var asksToStop = false
     @State private var asksToRemove = false
+    @State private var newEngine: Engine?
+    @State private var showsAdvanced = false
+    @Environment(\.openWindow) private var openWindow
+
+    private var engine: Engine? { model.engine(for: status.bottle) }
+    private var isChanging: Bool { model.engineChanges[status.id] != nil }
 
     private var isRunning: Bool { model.isBottleRunning(status.id) }
     private var name: String { status.recipe.name }
@@ -24,7 +30,14 @@ struct LauncherPage: View {
                     }
                     if isRunning { Button("Stop Everything…", role: .destructive) { asksToStop = true } }
                 }
-                if let caution = model.launcherCaution(engine: model.engine(for: status.bottle)) { FootNote(text: caution, isWarning: true) }
+                if let caution = model.launcherCaution(engine: engine) {
+                    FootNote(text: caution, isWarning: true)
+                    if let better = model.engines.first(where: \.showsLaunchers) {
+                        Button("Change to \(EngineNames.name(of: better, among: model.engines))") { newEngine = better }
+                            .disabled(isRunning || isChanging)
+                            .help(isRunning ? "Quit \(name) first" : "Move the launcher to this engine")
+                    }
+                }
                 if !status.isInstalled && !isRunning {
                     FootNote(text: "Nothing was installed. Run the installer again.", isWarning: true)
                     Button("Run Installer Again") { Task { await model.repeatInstaller(status.id) } }
@@ -33,8 +46,8 @@ struct LauncherPage: View {
                 if let problem = status.libraryProblem { FootNote(text: "The list of games can't be read: \(problem)", isWarning: true) }
             }
             if status.isInstalled { games }
-            FoldersSection(bottle: status.bottle, model: model, isBusy: isRunning)
-            if isRunning { Section { FootNote(text: "Quit \(name) before adding or changing a drive.") } }
+            troubleshooting
+            FoldersSection(bottle: status.bottle, model: model, isBusy: isRunning, note: isRunning ? "Quit \(name) before adding or changing a drive." : nil)
             Section {
                 Button("Remove \(name)…", role: .destructive) { asksToRemove = true }
             }
@@ -42,6 +55,11 @@ struct LauncherPage: View {
         .formStyle(.grouped)
         .navigationTitle(name)
         .navigationSubtitle("")
+        .confirmationDialog("Change the engine to \(newEngine?.displayName ?? "")?", isPresented: Binding { newEngine != nil } set: { if !$0 { newEngine = nil } }, presenting: newEngine) { engine in
+            Button("Change Engine") { Task { await model.changeEngine(status.id, to: engine.id) } }
+        } message: { _ in
+            Text("\(name), its games and your settings stay.")
+        }
         .confirmationDialog("Quit \(name)?", isPresented: $asksToQuit) {
             Button("Quit") { Task { await model.quitLauncher(status.id) } }
         } message: {
@@ -56,6 +74,35 @@ struct LauncherPage: View {
             Button("Remove", role: .destructive) { Task { await model.removeLauncher(status.id) } }
         } message: {
             Text("This deletes its bottle with everything in it, including games on drive C: and saved games. Folders on your Mac that hold its games aren't touched.")
+        }
+    }
+
+    private var troubleshooting: some View {
+        Section("If something goes wrong") {
+            LabeledContent("Logs") { Button("Show Logs") { model.openLogs(LogTarget(status.bottle), openWindow) } }
+            Picker("Engine", selection: Binding { engine?.id ?? "" } set: { id in if id != engine?.id { newEngine = model.engines.first { $0.id == id } } }) {
+                if engine == nil { Text("\(status.bottle.settings.engine ?? "None") (missing)").tag("") }
+                ForEach(model.engines) { Text(EngineNames.name(of: $0, among: model.engines)).tag($0.id) }
+            }
+            .disabled(isRunning || isChanging)
+            if let step = model.engineChanges[status.id] {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("\(step.message)…").foregroundStyle(.secondary)
+                }
+            }
+            // Not a DisclosureGroup: VoiceOver can't open those.
+            Button { showsAdvanced.toggle() } label: {
+                HStack {
+                    Text("Advanced")
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(.secondary).rotationEffect(.degrees(showsAdvanced ? 90 : 0)).accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(showsAdvanced ? "Expanded" : "Collapsed")
+            if showsAdvanced { AdvancedSettings(bottle: status.bottle, sharedWith: " These settings apply to \(name) and every game it installed.", model: model) }
         }
     }
 

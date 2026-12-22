@@ -176,6 +176,6 @@ check "only one launcher ever ran at a time" test "$(grep -c 'moonbase: version'
 wine "$launcher" -shutdown
 sleep 2
 check "everything ends" test "$(processes 'moon[a-z]*')" = 0
-if grep -q FAILED "$log"; then grep FAILED "$log" | grep -v "page drawn" | sed 's/^/      /'; fi
+{ grep FAILED "$log" | grep -v "page drawn" || true; } | sed 's/^/      /'
 [ "$failed" = 0 ] || { echo "--- moonbase.log"; cat "$log"; }
 exit $failed

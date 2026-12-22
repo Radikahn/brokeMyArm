@@ -16,6 +16,7 @@ public enum CoreError: Error, Equatable, Sendable {
     case noPrograms(folder: String)
     case notEnoughSpace(needed: Int64, available: Int64)
     case gameNotFound(bottle: String)
+    case gameNotMovable(name: String, reason: String)
 
     // Engines and methods
     case noEngines(directory: String)
@@ -89,6 +90,8 @@ extension CoreError: LocalizedError, CustomStringConvertible {
             "There isn't enough free space. This needs \(needed.formatted(.byteCount(style: .file))), and \(available.formatted(.byteCount(style: .file))) is free."
         case .gameNotFound(let bottle):
             "This game isn't in the bottle \"\(bottle)\" any more."
+        case .gameNotMovable(let name, let reason):
+            "\"\(name)\" can't be moved: \(reason)."
         case .noEngines(let directory):
             "No engine is installed. An engine is what runs Windows programs. Install a ready-made one in the app, with `bma engine install` or with the install_engine tool, or build our own with engine/build.sh. BrokeMyArm looks in \(directory)."
         case .engineNotFound(let name, let available):

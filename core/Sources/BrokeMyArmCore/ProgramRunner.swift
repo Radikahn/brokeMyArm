@@ -41,6 +41,7 @@ public struct ProgramRunner: Sendable {
         try store.checkSharing(bottle.settings.folders.map(\.path), sandbox: plan.sandbox, except: id)
         try store.checkOrigin([plan.program.url, plan.process.workingDirectory], sandbox: plan.sandbox, except: id)
         try bottle.paths.writeDrives(bottle.settings.folders, isRunning: sessions.activity(bottle.paths).isRunning)
+        if !sessions.activity(bottle.paths).isRunning { try store.linkInstalledGames(id) }
         // Before the program starts, so that no crash or failure can skip it.
         if plan.sandbox < bottle.settings.sandboxLevel { try store.save(id) { $0.sandboxLevel = plan.sandbox } }
 

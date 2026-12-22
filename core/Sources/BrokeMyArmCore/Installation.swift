@@ -212,7 +212,8 @@ extension BottleStore {
         let root = bottle.settings.folders.first { $0.contains(file) }?.url ?? bottle.paths.driveC
         let folder = GameScan.gameFolder(of: file, personal: PersonalFolders(home: root))
         // A program at the top of a drive has no folder of its own.
-        let game = Game(name: name ?? program.name, program: program.path, folder: folder.path == root.path ? nil : bottle.windowsPath(folder), arguments: program.arguments)
+        var game = Game(name: name ?? program.name, program: program.path, folder: folder.path == root.path ? nil : bottle.windowsPath(folder), arguments: program.arguments)
+        game.installedFolder = game.folder
         try save(id) {
             $0.games.append(game)
             $0.installation = nil

@@ -123,10 +123,14 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
     public let dllOverrides: [String: DLLOverride]
     public let environment: [String: String]
     public let registry: [RegistryValue]
+    /// Where the launcher itself moves an installed game to another folder, in one sentence.
+    private let moveHelp: String?
+    /// Its list of games is its own, so we don't move them.
+    public var howToMoveGames: String { "\(name) moves its games itself. " + (moveHelp ?? "Look for this in its settings, or in the settings of the game there.") }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case version, id, name, page, installer, programs, arguments, playArguments, quitArguments, library
-        case browserArguments, dllOverrides, environment, registry
+        case browserArguments, dllOverrides, environment, registry, moveHelp
     }
 
     public init(from decoder: Decoder) throws {
@@ -147,6 +151,7 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
         dllOverrides = try c.decodeIfPresent([String: DLLOverride].self, forKey: .dllOverrides) ?? [:]
         environment = try c.decodeIfPresent([String: String].self, forKey: .environment) ?? [:]
         registry = try c.decodeIfPresent([RegistryValue].self, forKey: .registry) ?? []
+        moveHelp = try c.decodeIfPresent(String.self, forKey: .moveHelp)
     }
 
     init(data: Data) throws {

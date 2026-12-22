@@ -28,7 +28,7 @@ struct DestinationTests {
         let library = try folder("disk/Library")
         let ref = try await store.addGame(newGame(.copy(to: library)))
         let bottle = try store.bottle(ref.bottle), game = try store.game(ref.game, in: ref.bottle)
-        #expect(bottle.settings.folders == [BottleFolder(letter: "D", path: library.path)])
+        #expect(bottle.settings.folders == [BottleFolder(letter: "D", path: library.path, isAutomatic: true)])
         #expect(game.program == #"D:\Tiny Orbit\Tiny Orbit.exe"# && game.folder == #"D:\Tiny Orbit"#)
         #expect(exists("disk/Library/Tiny Orbit/Tiny Orbit.exe") && exists("installed/Tiny Orbit/Tiny Orbit.exe"))
         #expect(try store.files(of: ref.game, in: ref.bottle) == GameFiles(folder: library.appending(path: "Tiny Orbit"), canDelete: true, hasOwnBottle: true))
@@ -118,7 +118,7 @@ struct DestinationTests {
         var new = NewInstallation(name: "A", installer: URL(filePath: setup))
         new.folder = library
         let running = try await test.runner.install(new)
-        #expect(try store.bottle(running.bottle).settings.folders == [BottleFolder(letter: "D", path: library.path)])
+        #expect(try store.bottle(running.bottle).settings.folders == [BottleFolder(letter: "D", path: library.path, isAutomatic: true)])
         #expect(running.plan.process.arguments.contains(library.path))
     }
 }

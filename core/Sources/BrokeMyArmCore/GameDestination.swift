@@ -23,8 +23,9 @@ public struct GameFiles: Hashable, Sendable {
 
 extension BottleStore {
     /// The bottle's drive that holds a folder, or a new one for it.
+    /// - Parameter preferring: A letter to use if it's free.
     /// - Returns: The folders with the drive in them, and the drive.
-    func drive(for path: String, in settings: BottleSettings, except id: Bottle.ID?) throws -> (folders: [BottleFolder], drive: BottleFolder) {
+    func drive(for path: String, in settings: BottleSettings, except id: Bottle.ID?, preferring letter: String? = nil) throws -> (folders: [BottleFolder], drive: BottleFolder) {
         if let drive = settings.folders.first(where: { FolderRules.contains($0.path, path) }) { return (settings.folders, drive) }
         try folderRules.check(path)
         if let other = settings.folders.first(where: { FolderRules.overlap($0.path, path) }) {
@@ -32,10 +33,10 @@ extension BottleStore {
         }
         try checkSharing([path], sandbox: settings.sandboxLevel, except: id)
         let taken = Set(settings.folders.map(\.letter))
-        guard let letter = BottleFolder.letters.first(where: { !taken.contains($0) }) else {
+        guard let letter = ([letter].compactMap { $0 } + BottleFolder.letters).first(where: { !taken.contains($0) }) else {
             throw CoreError.invalidSetting(reason: "every drive letter of \"\(settings.name)\" is taken")
         }
-        let drive = BottleFolder(letter: letter, path: path)
+        let drive = BottleFolder(letter: letter, path: path, isAutomatic: true)
         return (settings.folders + [drive], drive)
     }
 
@@ -53,7 +54,8 @@ extension BottleStore {
             let path = bottle.paths.driveC.path + "/" + folder
             guard let names = try? FileManager.default.contentsOfDirectory(atPath: path) else { return access(path, F_OK) == 0 }
             return names.contains { name in
-                !name.hasPrefix(".") && !usual.contains(name.lowercased())
+                // A link is what a move leaves in place of an installed game.
+                !name.hasPrefix(".") && !usual.contains(name.lowercased()) && Self.kind(path + "/" + name) != S_IFLNK
                     && bottle.macURL(windowsPath: game.program).map { FolderRules.contains(path + "/" + name, $0.path) } != true
             }
         }
@@ -65,8 +67,9 @@ extension BottleStore {
     }
 
     /// The folder we made for a game, if it's still that folder and only this game uses it.
-    private func ownedFolder(_ game: Game, _ bottle: Bottle) throws -> (parent: DirectoryHandle, name: String)? {
-        guard let made = game.madeFolder, let windows = game.folder, let url = bottle.macURL(windowsPath: windows) else { return nil }
+    /// - Parameter others: Games of this bottle that go with it.
+    func ownedFolder(_ game: Game, _ bottle: Bottle, movingWith others: Set<Game.ID> = []) throws -> (parent: DirectoryHandle, name: String)? {
+        guard game.madeFolder != nil, let windows = game.folder, let url = bottle.macURL(windowsPath: windows) else { return nil }
         let drive = windows.prefix(1).uppercased()
         let root = drive == "C" ? bottle.paths.driveC : bottle.settings.folders.first { $0.letter == drive }?.url
         guard let root, FolderRules.contains(root.path, url.path) else { return nil }
@@ -79,16 +82,8 @@ extension BottleStore {
             parent = next
         }
         // Another folder with the same name, for example after the drive was moved, isn't ours.
-        guard let info = parent.info(name), info.st_mode & S_IFMT == S_IFDIR, UInt64(info.st_ino) == made else { return nil }
-        let target = url.path
-        for other in try list().bottles {
-            if other.settings.folders.contains(where: { FolderRules.contains(target, $0.path) }) { return nil }
-            for game2 in other.settings.games where other.id != bottle.id || game2.id != game.id {
-                guard let theirs = other.macURL(windowsPath: game2.program)?.path else { continue }
-                if FolderRules.contains(target, theirs) { return nil }
-            }
-        }
-        return (parent, name)
+        guard let info = parent.info(name), game.isMade(info) else { return nil }
+        return try isUsed(url.path, except: bottle.id, games: others.union([game.id])) ? nil : (parent, name)
     }
 
     /// Takes a game off the list, and deletes its folder if asked to. Only a folder
@@ -118,6 +113,7 @@ extension BottleStore {
                 throw CoreError.invalidSetting(reason: "the files of \"\(game.name)\" aren't in a folder that BrokeMyArm made, so it won't delete them")
             }
             try folder.parent.removeTree(folder.name)
+            unlinkInstalledGame(game, in: bottle)
         }
         if deletingBottle { return try deleteLocked(bottleID) }
         try save(bottleID) { $0.games.removeAll { $0.id == id } }

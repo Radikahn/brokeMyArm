@@ -12,6 +12,7 @@
     "folder": "C:\\Program Files (x86)\\Steam",
     "hidden": ["228980"]
   },
+  "moveHelp": "In Steam, right-click the game and choose Properties, Installed Files, Move install folder.",
   "browserArguments": {
     "steamwebhelper.exe": "--no-sandbox --in-process-gpu --disable-gpu"
   }

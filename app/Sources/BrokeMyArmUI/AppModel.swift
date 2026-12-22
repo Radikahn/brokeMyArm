@@ -30,6 +30,7 @@ public enum SidebarItem: Hashable, Sendable {
     case game(GameRef)
     case addition(UUID)
     case installation(Bottle.ID)
+    case launcher(Bottle.ID)
 }
 
 /// A message for an alert, when there is no better place to show what went wrong.
@@ -61,12 +62,19 @@ public final class AppModel {
     public private(set) var hasLoaded = false
     public var selection: SidebarItem? = .library
     public var newGame: NewGameModel?
+    public var launcherInstall: LauncherInstallModel?
+    /// Each bottle that has a game launcher, with its games.
+    public internal(set) var launchers: [LauncherStatus] = []
+    var startingGames: Set<LauncherGameKey> = []
+    var quittingGames: Set<LauncherGameKey> = []
+    /// Opens a web page in the browser. Tests replace it.
+    @ObservationIgnored public var openWebPage: (URL) -> Void = { NSWorkspace.shared.open($0) }
     public var notice: Notice?
     /// Questions from assistants that wait for this person, oldest first.
     public internal(set) var questions: [Approval] = []
     public internal(set) var assistantSettings = AssistantSettings()
 
-    private let monitor: ActivityMonitor
+    let monitor: ActivityMonitor
     /// What the log window shows. See `openLogs`.
     @ObservationIgnored public private(set) lazy var logWindow = LogModel(workspace: workspace)
     private var starting: Set<GameRef> = []
@@ -110,6 +118,7 @@ public final class AppModel {
     public func refresh() async {
         await reload()
         await monitor.refresh()
+        await readLaunchers()
         await loadAssistants()
         noticeEndings()
     }
@@ -131,7 +140,8 @@ public final class AppModel {
         // Assigning an equal value would still redraw every view.
         if found != games { games = found }
         if listing.bottles != bottles { bottles = listing.bottles }
-        let installing = listing.bottles.filter { $0.settings.installation != nil }
+        // A launcher's bottle has its own page, also while it installs.
+        let installing = listing.bottles.filter { $0.settings.installation != nil && $0.settings.launcher == nil }
         if installing != installations { installations = installing }
         if listing.damaged.map(\.id) != damaged.map(\.id) { damaged = listing.damaged }
         if case .game(let ref) = selection, entry(ref) == nil { selection = .library }
@@ -388,12 +398,15 @@ public final class AppModel {
     // MARK: Adding and removing
 
     public func startAdding(_ url: URL) {
+        if let recipe = workspace.recipes.launcher(installedBy: url), ["exe", "msi"].contains(url.pathExtension.lowercased()) {
+            return startInstallingLauncher(recipe, installer: url)
+        }
         newGame = NewGameModel(url: url, workspace: workspace, engines: engines, bottles: joinableBottles)
         newGame?.scan()
     }
 
     /// Bottles that a game could join, by name.
-    public var joinableBottles: [Bottle] { bottles.filter { $0.settings.installation == nil } }
+    public var joinableBottles: [Bottle] { bottles.filter { $0.settings.installation == nil && $0.settings.launcher == nil } }
 
     public func add(_ new: NewGame, icon: NSImage?) { add(Addition(work: .copy(new), icon: icon)) }
     public func install(_ new: NewInstallation, icon: NSImage?) { add(Addition(work: .install(new), icon: icon)) }
@@ -429,7 +442,7 @@ public final class AppModel {
                 case .install(let new):
                     let running = try await runner.install(new) { step in Task { @MainActor in addition.progress = step } }
                     followInstaller(running)
-                    result = .installation(running.bottle)
+                    result = new.launcher == nil ? .installation(running.bottle) : .launcher(running.bottle)
                 case .bottle(let new):
                     _ = try await store.create(name: new.name, engine: new.engine, isSandboxed: new.isSandboxed) { step in Task { @MainActor in addition.progress = step } }
                     result = .bottles

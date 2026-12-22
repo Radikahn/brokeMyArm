@@ -11,6 +11,7 @@ public struct AppCommands: Commands {
     public var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("Add Game…") { AddGamePanel.show(for: model) }.keyboardShortcut("o").disabled(model.newGame != nil)
+            Button("Install a Launcher…") { model.startInstallingLauncher() }.disabled(model.launcherInstall != nil || model.workspace.recipes.launchers.isEmpty)
         }
         CommandMenu("Game") {
             let entry = model.selectedGame

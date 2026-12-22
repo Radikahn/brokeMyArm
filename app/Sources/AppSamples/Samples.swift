@@ -24,7 +24,7 @@ public struct Samples {
         """#
 
     public init(hasEngines: Bool = true) throws {
-        test = try TestWorkspace(engines: hasEngines ? [Self.oldEngine, Self.newEngine] : [], recipe: Self.recipe)
+        test = try TestWorkspace(engines: hasEngines ? [Self.oldEngine, Self.newEngine] : [], recipe: Self.recipe, launcher: TestLauncher.recipe)
         model = AppModel(workspace: test.workspace)
     }
 

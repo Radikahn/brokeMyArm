@@ -24,6 +24,8 @@ open app/build/BrokeMyArm.app
 
 - **Assistants** such as Claude can use the app through `bma mcp`, which the app has inside. Settings > Assistants has what to tell each one, and asks before risky actions unless you turn that off. See [Tools for assistants](../core/README.md#tools-for-assistants).
 
+- **Install a game launcher** such as Steam (File, Install a Launcher). It opens the official page for you to download the installer, asks where games should go, and says why the sandbox has to be off. The launcher gets a page with its games, and its games are in the library too. Quitting a game leaves the launcher and its downloads running.
+
 ## How it's put together
 
 | Part | Contents |

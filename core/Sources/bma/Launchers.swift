@@ -1,0 +1,133 @@
+import ArgumentParser
+import BrokeMyArmCore
+import Foundation
+
+struct LauncherCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "launcher", abstract: "Install and use a game launcher such as Steam or the EA app.",
+        discussion: """
+            Download the launcher's installer from its official page yourself (bma launcher list shows it). A launcher runs without the sandbox, so
+            it and its games can use the internet, and read, change and delete your files.
+
+              bma launcher install steam ~/Downloads/SteamSetup.exe --games-folder ~/Games/Steam
+              bma launcher games "Steam"
+              bma launcher play "Steam" "Tiny Orbit"
+              bma launcher quit "Steam" --game "Tiny Orbit"
+            """,
+        subcommands: [List.self, Install.self, Open.self, Games.self, Play.self, Quit.self])
+
+    struct List: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "List the launchers we know, and the ones that are installed.")
+
+        func run() async throws {
+            printTable([["ID", "LAUNCHER", "OFFICIAL PAGE"]] + workspace.recipes.launchers.map { [$0.id, $0.name, $0.page.absoluteString] })
+            let installed = await workspace.bottles.launcherStatuses(workspace.recipes, of: try workspace.bottles.list().bottles)
+            guard !installed.isEmpty else { return }
+            print("")
+            printTable([["BOTTLE", "LAUNCHER", "STATE", "GAMES"]] + installed.map {
+                [$0.bottle.name, $0.recipe.name, !$0.isInstalled ? "not installed" : $0.isRunning ? "running" : "stopped", "\($0.library.games.count)"]
+            })
+        }
+    }
+
+    struct Install: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Run a launcher's installer in a bottle of its own, without the sandbox.")
+        @Argument(help: "The launcher's ID, from bma launcher list.") var launcher: String
+        @Argument(help: "The installer that you downloaded.") var installer: String
+        @Option(help: "A folder for its games, which becomes drive D:. It's created if it isn't there.") var gamesFolder: String?
+        @Option(help: "The engine to use. Defaults to the best one.") var engine: String?
+
+        func run() async throws {
+            guard let recipe = workspace.recipes.launcher(launcher) else {
+                throw ValidationError("There is no launcher \"\(launcher)\". There are: \(workspace.recipes.launchers.map(\.id).joined(separator: ", "))")
+            }
+            let chosen = try workspace.engines.engine(engine ?? workspace.engines.all().first(where: \.showsLaunchers)?.id)
+            if !chosen.showsLaunchers { printError("Note: \(Engine.launcherCaution)") }
+            var names: Set<String> = []
+            for bottle in try workspace.bottles.list().bottles { names.insert(bottle.name.lowercased()) }
+            var name = recipe.name, number = 2
+            while names.contains(name.lowercased()) { (name, number) = ("\(recipe.name) \(number)", number + 1) }
+            printError("\(recipe.name) runs without the sandbox: it and its games can use the internet and your files.")
+            let new = NewInstallation(name: name, installer: URL(filePath: installer), engine: chosen.id, isSandboxed: false,
+                                      launcher: recipe, folder: gamesFolder.map { URL(filePath: $0) })
+            let running = try await workspace.runner.install(new) { printError($0.message) }
+            print("The installer runs in the bottle \"\(name)\". Follow its windows. Then: bma launcher games \"\(name)\"")
+            _ = await running.waitUntilEnded()
+        }
+    }
+
+    struct Open: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Open a launcher, or bring up its window.")
+        @Argument(help: "The bottle's name.") var bottle: String
+
+        func run() async throws {
+            let bottle = try workspace.bottles.bottle(named: bottle)
+            _ = try await workspace.runner.openLauncher(in: bottle.id)
+        }
+    }
+
+    struct Games: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "List a launcher's games and what it's doing.")
+        @Argument(help: "The bottle's name.") var bottle: String
+
+        func run() async throws {
+            let status = try await launcherStatus(bottle)
+            print("\(status.recipe.name): \(status.isRunning ? "running" : "not running")")
+            if let problem = status.libraryProblem { printError("The list of games can't be read: \(problem)") }
+            for folder in status.library.missingFolders { printError("Games in \(folder.path) aren't listed, but they aren't gone: \(folder.problem)") }
+            if status.library.games.isEmpty { return print("No games yet.") }
+            printTable([["ID", "GAME", "STATE", "FOLDER"]] + status.library.games.map { game in
+                let state = status.runningGames.contains(game.id) ? "running"
+                    : game.download.map { "\($0.isPaused ? "paused" : "downloading") \(Int($0.fraction * 100))%" } ?? (game.isInstalled ? "ready" : "not installed")
+                return [game.id, game.name, state, game.folder]
+            })
+        }
+    }
+
+    struct Play: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Have a launcher start one of its games.")
+        @Argument(help: "The bottle's name.") var bottle: String
+        @Argument(help: "The game's name or ID.") var game: String
+
+        func run() async throws {
+            let status = try await launcherStatus(bottle)
+            _ = try await workspace.runner.play(try find(game, in: status).id, withLauncherIn: status.id)
+        }
+    }
+
+    struct Quit: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Ask a launcher to end, or force quit one of its games with --game, which leaves the launcher running.")
+        @Argument(help: "The bottle's name.") var bottle: String
+        @Option(help: "Only this game.") var game: String?
+
+        func run() async throws {
+            let status = try await launcherStatus(bottle)
+            if let game {
+                let found = try find(game, in: status)
+                print(try await workspace.runner.quitGame(found, in: status.id) ? "\(found.name) has ended." : "\(found.name) wasn't running.")
+            } else {
+                if let more = status.whatElseEnds { printError(more) }
+                if try await !workspace.runner.quitLauncher(in: status.id) {
+                    throw ValidationError("\(status.recipe.name) can't be asked to quit. Use its menu, or bma stop \"\(bottle)\".")
+                }
+            }
+        }
+    }
+}
+
+private func launcherStatus(_ name: String) async throws -> LauncherStatus {
+    let bottle = try workspace.bottles.bottle(named: name)
+    guard let id = bottle.settings.launcher?.recipe, let recipe = workspace.recipes.launcher(id) else {
+        throw ValidationError("\"\(bottle.name)\" has no game launcher. See: bma launcher list")
+    }
+    return await workspace.bottles.launcherStatus(of: bottle, recipe: recipe)
+}
+
+private func find(_ wanted: String, in status: LauncherStatus) throws -> LauncherGame {
+    let matches = status.library.games.filter { $0.id == wanted || $0.name.caseInsensitiveCompare(wanted) == .orderedSame }
+    guard let game = matches.first, matches.count == 1 else {
+        throw ValidationError(matches.isEmpty ? "There is no game \"\(wanted)\". See: bma launcher games \"\(status.bottle.name)\"" : "Several games are called that. Use the ID: \(matches.map(\.id).joined(separator: ", "))")
+    }
+    return game
+}

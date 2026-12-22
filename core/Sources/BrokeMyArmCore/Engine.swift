@@ -15,6 +15,8 @@ public struct EngineManifest: Codable, Hashable, Sendable {
     public var graphicsMethods: [String]?
     /// Problems that this build fixes and that can't be told from its files.
     public var fixes: [String]?
+    /// What this build can do that other Wine builds can't, such as `browser-arguments`.
+    public var features: [String]?
 }
 
 /// A directory with `bin/wine` in it: the software that runs Windows programs.

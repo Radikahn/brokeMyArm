@@ -30,7 +30,10 @@ extension Tool {
                 "problem": state.problem.map { .name($0) },
             ])
         }
+        var launcher: JSON?
+        if settings.launcher != nil { launcher = .launcher(try await call.launcherStatus(bottle)) }
         return .fields([
+            "launcher": launcher,
             "drives": .array(drives),
             "installer": settings.installation.map { .name($0.installer) }, "installed_programs": installed, "size_in_bytes": size,
             "id": .string(bottle.id.description), "name": .name(bottle.name), "now": running,

@@ -6,6 +6,7 @@
 import AppKit
 import AppSamples
 import BrokeMyArmCore
+import BrokeMyArmTestSupport
 import BrokeMyArmUI
 import SwiftUI
 
@@ -172,6 +173,28 @@ func drawAll() async throws {
         samples.model.logWindow.show(LogTarget(entry))
         try await draw("11-logs", size: NSSize(width: 940, height: 560), LogView(log: samples.model.logWindow))
     }
+
+    // A game launcher: the sheet that installs one, and its page.
+    let launcher = try Samples()
+    await launcher.model.reloadEngines()
+    let setup = try launcher.test.directory.file("Downloads/MoonbaseSetup.exe", PEBuilder().build())
+    launcher.model.startInstallingLauncher(installer: setup)
+    if let sheet = launcher.model.launcherInstall {
+        try await draw("12-install-launcher", size: nil, LauncherInstallSheet(sheet: sheet, model: launcher.model))
+        sheet.install()
+    }
+    while launcher.model.launchers.isEmpty {
+        try await Task.sleep(for: .milliseconds(50))
+        await launcher.model.refresh()
+    }
+    let id = launcher.model.launchers[0].id, prefix = launcher.test.bottles.paths(id).prefix.path
+    try TestLauncher.fill(launcher.test.bottles.paths(id))
+    launcher.test.wine.state.withLock { $0.processes[prefix] = [TestLauncher.process(1), TestLauncher.process(2, game: "Lunar Drift")] }
+    await launcher.model.refresh()
+    launcher.model.selection = .launcher(id)
+    try await draw("12-launcher", size: window, MainView(model: launcher.model))
+    launcher.model.selection = .library
+    try await draw("12-launcher-library", size: window, MainView(model: launcher.model))
 }
 
 let app = NSApplication.shared

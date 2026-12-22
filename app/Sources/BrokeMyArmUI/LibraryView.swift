@@ -8,7 +8,7 @@ struct LibraryView: View {
         Group {
             if !model.hasLoaded {
                 Color.clear
-            } else if model.games.isEmpty && model.damaged.isEmpty {
+            } else if model.games.isEmpty && model.damaged.isEmpty && model.launchers.allSatisfy(\.library.games.isEmpty) {
                 EmptyLibrary(model: model)
             } else {
                 grid
@@ -26,6 +26,7 @@ struct LibraryView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 160, maximum: 220), spacing: 16)], alignment: .leading, spacing: 16) {
                     ForEach(model.games) { GameCard(entry: $0, model: model) }
                 }
+                ForEach(model.launchers.filter { !$0.library.games.isEmpty }) { LauncherShelf(status: $0, model: model) }
             }
             .padding(20)
         }
@@ -161,6 +162,9 @@ private struct EmptyLibrary: View {
                     .foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 Button { AddGamePanel.show(for: model) } label: { Text("Add Game…").frame(minWidth: 110) }
                     .buttonStyle(.borderedProminent).controlSize(.large).padding(.top, 4)
+                if !model.workspace.recipes.launchers.isEmpty {
+                    Button("Install a Launcher…") { model.startInstallingLauncher() }
+                }
             }
             Text("It's the folder with the game's .exe file in it. An installer, such as setup.exe, works too.")
                 .font(.callout).foregroundStyle(.secondary)

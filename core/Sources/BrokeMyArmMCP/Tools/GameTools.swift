@@ -71,13 +71,21 @@ extension Tool {
     private static let playGame = Tool(
         "play_game", title: "Play a game", .changes,
         """
-        Starts a game with its settings, as the Play button does, and watches it for a few seconds. If it's still running then, "state" is "working": it probably started well. \
+        Starts a game with its settings, as the Play button does, also one that a launcher such as Steam has installed (name it as in list_library), and watches it for a few seconds. If it's still running then, "state" is "working": it probably started well. \
         If it ended, the result says why and what to try. wait_for_job tells how it ends later, read_log shows its messages meanwhile. \
         It opens a window on the person's screen.
         """,
         parameters: Parameter.game + [.number("watch_seconds", "How long to watch for a crash before answering. Defaults to 10.", in: 0...30), .flag("detailed_log", "true to log much more for this run, to find out why it fails. It can slow the game a lot.")]
     ) { call in
-        let found = try call.game()
+        let found: FoundGame
+        do {
+            found = try call.game()
+        } catch {
+            // A game in a launcher isn't on the library's own list.
+            guard let launched = try await call.launcherGame() else { throw error }
+            let patience = call.number("watch_seconds").map { Duration.seconds($0) } ?? min(.seconds(10), call.server.patience)
+            return try await call.play(launched.game, of: launched.status, watching: patience)
+        }
         let isOurs = await call.server.runs.isFollowing(found.ref)
         if !isOurs && call.isRunning(found) {
             throw ToolError("\(found.game.name) is already running. read_log shows its messages, and stop_bottle ends it.")

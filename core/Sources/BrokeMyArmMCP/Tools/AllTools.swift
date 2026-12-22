@@ -6,6 +6,7 @@ extension Tool {
         bottles,
         bottleManagement,
         adding,
+        launchers,
         app,
         folders,
         logs,

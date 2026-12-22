@@ -101,6 +101,10 @@ def main():
                        f"wanted {want}, got {line}")
             else:
                 result(line == "HOLD none", f"{label}: the pointer is free", line)
+        elif line.startswith("CURSOR") and downs:
+            # The game shows its own pointer once the pretend one has been over it.
+            by = picture[2] / width
+            result(near(numbers(line), [32 * by, 32 * by, 8 * by, 8 * by], 0.4), f"{label}: the pointer's picture is {by:.2f} times its size", line)
         elif line.startswith("WARP"):
             warps.append((numbers(line), [picture[0] + picture[2] / 2, picture[1] + picture[3] / 2]))
         elif line.startswith("SEND"):

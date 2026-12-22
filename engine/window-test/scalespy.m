@@ -175,6 +175,13 @@ static void dump(NSString *label) {
     } @catch (NSException *e) {
         say(@"HOLD unknown %@", e.reason);
     }
+    @try {
+        id controller = [NSClassFromString(@"WineApplicationController") performSelector:@selector(sharedController)];
+        NSCursor *cursor = [controller valueForKey:@"cursor"];
+        say(@"CURSOR %.2f %.2f hot %.2f %.2f", cursor.image.size.width, cursor.image.size.height, cursor.hotSpot.x, cursor.hotSpot.y);
+    } @catch (NSException *e) {
+        say(@"CURSOR unknown %@", e.reason);
+    }
     say(@"END %@", label);
 }
 

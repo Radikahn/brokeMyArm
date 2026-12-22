@@ -237,7 +237,10 @@ int main(int argc, char **argv)
     class.lpfnWndProc = window_proc;
     class.hInstance = GetModuleHandleA(NULL);
     class.lpszClassName = "bma-pretend-game";
-    class.hCursor = LoadCursorA(NULL, (const char *)IDC_ARROW);
+    // A pointer of its own, 32x32 with the hot spot at 8,8, as many games have.
+    BYTE opaque[128] = {0}, white[128];
+    memset(white, 0xff, sizeof(white));
+    class.hCursor = CreateCursor(NULL, 8, 8, 32, 32, opaque, white);
     class.hbrBackground = GetStockObject(BLACK_BRUSH);
     RegisterClassA(&class);
     window = CreateWindowA("bma-pretend-game", argument(argc, argv, "--title", "TEST-do-not-play"), WS_POPUP,

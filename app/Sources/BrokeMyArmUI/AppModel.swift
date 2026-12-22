@@ -62,6 +62,9 @@ public final class AppModel {
     public var selection: SidebarItem? = .library
     public var newGame: NewGameModel?
     public var notice: Notice?
+    /// Questions from assistants that wait for this person, oldest first.
+    public internal(set) var questions: [Approval] = []
+    public internal(set) var assistantSettings = AssistantSettings()
 
     private let monitor: ActivityMonitor
     private var starting: Set<GameRef> = []
@@ -103,6 +106,7 @@ public final class AppModel {
     public func refresh() async {
         await reload()
         await monitor.refresh()
+        await loadAssistants()
         noticeEndings()
     }
 

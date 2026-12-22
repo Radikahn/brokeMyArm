@@ -10,7 +10,6 @@ struct BrokeMyArmApp: App {
     var body: some Scene {
         Window("BrokeMyArm", id: "main") {
             MainView(model: delegate.model)
-                .onOpenURL { if $0.isFileURL { delegate.model.startAdding($0) } }
         }
         .defaultSize(width: 980, height: 680)
         .commands { AppCommands(model: delegate.model) }
@@ -20,6 +19,8 @@ struct BrokeMyArmApp: App {
         }
         .defaultSize(width: 760, height: 520)
         .commandsRemoved()
+
+        Settings { SettingsView(model: delegate.model) }
     }
 }
 

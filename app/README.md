@@ -21,6 +21,8 @@ open app/build/BrokeMyArm.app
 - **Say what went wrong** and what to try. `RunReport` in `core/` works that out from the log.
 - **Manage bottles** on the Bottles page (⌘1): each bottle's games, engine, sandbox, size on disk and whether it runs. Make an empty one, rename, duplicate or delete. A bottle whose settings can't be read shows there too, with the reason.
 
+- **Assistants** such as Claude can use the app through `bma mcp`, which the app has inside. Settings > Assistants has what to tell each one, and asks before risky actions unless you turn that off. See [Tools for assistants](../core/README.md#tools-for-assistants).
+
 ## How it's put together
 
 | Part | Contents |

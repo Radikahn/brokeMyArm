@@ -12,6 +12,13 @@ public struct AssistantSettings: Codable, Hashable, Sendable {
         self.isOn = isOn
         self.asksFirst = asksFirst
     }
+
+    /// A setting that a file doesn't have yet keeps its default.
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        isOn = try fields.decodeIfPresent(Bool.self, forKey: .isOn) ?? true
+        asksFirst = try fields.decodeIfPresent(Bool.self, forKey: .asksFirst) ?? true
+    }
 }
 
 /// A question from an assistant that only a person can answer, in the app.

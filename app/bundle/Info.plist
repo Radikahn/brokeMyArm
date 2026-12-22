@@ -16,6 +16,14 @@
 	<key>LSApplicationCategoryType</key><string>public.app-category.games</string>
 	<key>NSPrincipalClass</key><string>NSApplication</string>
 	<key>NSHighResolutionCapable</key><true/>
+	<!-- `bma mcp` opens the app with these, to ask the person something or to show a page. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key><string>org.brokemyarm.BrokeMyArm</string>
+			<key>CFBundleURLSchemes</key><array><string>brokemyarm</string></array>
+		</dict>
+	</array>
 	<!-- Dropping a game on the icon in the Dock. -->
 	<key>CFBundleDocumentTypes</key>
 	<array>

@@ -32,6 +32,14 @@ public struct MainView: View {
         .sheet(item: $model.newGame) { sheet in NewGameSheet(sheet: sheet, model: model) }
         .alert(model.notice?.title ?? "", isPresented: Binding { model.notice != nil } set: { if !$0 { model.notice = nil } }, presenting: model.notice) { _ in
         } message: { Text($0.message) }
+        .assistantQuestions(model)
+        .onOpenURL { url in
+            if url.isFileURL {
+                model.startAdding(url)
+            } else if let page = AppPage(url: url) {
+                Task { if let logs = await model.show(page) { openWindow(value: logs) } }
+            }
+        }
         .frame(minWidth: 720, minHeight: 460)
     }
 

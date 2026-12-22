@@ -107,6 +107,19 @@ func drawAll() async throws {
     try await failing.endInstaller(leavesGame: false)
     try await draw("8-installer-nothing", size: window, MainView(model: failing.model))
 
+    // Assistants: the settings, and a question.
+    let assisted = try Samples()
+    await assisted.model.refresh()
+    let tool = URL(filePath: "/bin/ls")
+    try await draw("10-settings", size: nil, SettingsView(model: assisted.model, tool: tool))
+    let asked = Task { try await assisted.test.workspace.assistants.ask("Turn off the sandbox for \"Tiny Orbit\"?", message: "Everything in this bottle will be able to read, change and delete your files, and use the internet.", client: "Claude Code") }
+    while assisted.model.questions.isEmpty {
+        try await Task.sleep(for: .milliseconds(50))
+        await assisted.model.refresh()
+    }
+    try await draw("10-question", size: nil, ApprovalSheet(question: assisted.model.questions[0], model: assisted.model))
+    asked.cancel()
+
     let samples = try Samples()
     let games = try await samples.addAll()
     try await samples.addFixedEngine()

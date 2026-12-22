@@ -55,6 +55,9 @@ static void InitializeMetalCachePath() {
     return;
   // This is the framework cache (mainly for PSOs), not managed by DXMT
   auto metal_cache_path = str::format("dxmt/", env::getExeName(), "/com.apple.metal");
+  // Next to our own cache if that was moved. In a sandbox the default can't be written.
+  if (auto path = env::getEnvVar("DXMT_SHADER_CACHE_PATH"); path.starts_with("/"))
+    metal_cache_path = str::format(path, "/", env::getExeName(), "/com.apple.metal");
   if (!WMTSetMetalShaderCachePath(metal_cache_path.c_str())) {
     Logger::info("Failed to set Metal cache path, fallback to system default");
   }

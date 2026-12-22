@@ -1,0 +1,24 @@
+<!doctype html><meta charset=utf-8><title>TEST-do-not-play loading</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;font:20px Arial;background:#2040c0;color:#fff}
+#a{position:absolute;left:0;top:0;width:200px;height:100px;background:#e02020}
+#b{position:absolute;right:0;bottom:0;width:120px;height:120px;background:#20c040}
+button{position:absolute;left:40px;top:140px;width:200px;height:60px;font-size:20px}
+input{position:absolute;left:40px;top:220px;width:300px;height:40px;font-size:20px}
+#o{top:290px}
+#s{position:absolute;left:40px;top:380px;width:40px;height:40px;background:#ffd000;animation:m 2s linear infinite}
+@keyframes m{to{transform:translateX(300px) rotate(360deg)}}
+</style>
+<div id=a>Hello from Chromium</div><div id=b></div>
+<button id=c>Click me</button><input id=t><button id=o>Open window</button><div id=s></div>
+<script>
+let c=0,f=0,g='none',e='';
+try{const x=document.createElement('canvas').getContext('webgl');if(x){const d=x.getExtension('WEBGL_debug_renderer_info');g=x.getParameter(d?d.UNMASKED_RENDERER_WEBGL:x.RENDERER)}}catch(x){g='error'}
+const T=document.getElementById('t');
+function s(){document.title=`TEST-do-not-play c=${c} t=${T.value} s=${innerWidth}x${innerHeight} f=${f} ${e}`}
+document.getElementById('c').onclick=()=>{c++;T.focus();document.getElementById('a').style.background='#e0a020';s()};
+T.oninput=s;onresize=s;
+document.getElementById('o').onclick=()=>{const w=window.open('popup.html','p','width=400,height=300');e=w?'opened':'blocked';s()};
+(function r(){f++;requestAnimationFrame(r)})();
+setInterval(s,500);console.log('RENDERER '+g+' UA '+navigator.userAgent);
+</script>

@@ -3,7 +3,9 @@ import Foundation
 extension Engine {
     /// Without this, a launcher's pages stay black, because the engine can't give its
     /// built-in browser the switches it needs. See docs/launchers.md.
-    public var showsLaunchers: Bool { manifest?.features?.contains("browser-arguments") == true }
+    public var showsLaunchers: Bool { manifest.map(Self.showsLaunchers) ?? false }
+
+    static func showsLaunchers(_ manifest: EngineManifest) -> Bool { manifest.features?.contains("browser-arguments") == true }
 
     /// Whether a window can show what another process draws into it, as browsers do.
     public var showsOtherProcesses: Bool { manifest?.features?.contains("cross-process-windows") == true }

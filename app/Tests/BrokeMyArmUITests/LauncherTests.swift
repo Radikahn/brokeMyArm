@@ -56,6 +56,19 @@ struct LauncherTests {
         #expect(app.model.notice == nil)
     }
 
+    /// Its bottle holds nothing else, so Add Game doesn't offer it.
+    @Test func noOtherGameJoinsALauncher() async throws {
+        let app = try await TestApp(launcher: TestLauncher.recipe), id = try await installed(app)
+        let tools = try await app.test.bottles.create(name: "Tools")
+        await app.model.refresh()
+        #expect(Set(app.model.bottles.map(\.id)) == [id, tools.id])
+        app.model.startAdding(try app.install())
+        #expect(app.model.newGame?.bottles.map(\.id) == [tools.id])
+        #expect(app.model.gameCount == app.model.launcher(id)?.library.games.count && app.model.gameCount > 0)
+        app.model.selection = .launcher(id)
+        #expect(app.model.selectedLauncher?.id == id && app.model.selectedGame == nil)
+    }
+
     @Test func aLauncherThatDoesNotQuit() async throws {
         let app = try await TestApp(launcher: TestLauncher.recipe), id = try await installed(app)
         await runs(app, id, [TestLauncher.process(1)])

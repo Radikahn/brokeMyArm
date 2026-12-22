@@ -112,7 +112,6 @@ func drawAll() async throws {
     // Engines: the box without one, and the tab in Settings.
     let none = try Samples(hasEngines: false)
     await none.model.refresh()
-    try await draw("13-no-engine", size: window, MainView(model: none.model))
     try none.test.setInstallerMode("slow")
     none.model.installEngine()
     try await draw("13-installing-engine", size: window, MainView(model: none.model))
@@ -143,7 +142,8 @@ func drawAll() async throws {
     try samples.damage()
     await samples.model.refresh()
     samples.model.selection = .bottles
-    try await draw("9-bottles", size: tall, MainView(model: samples.model))
+    try await draw("9-bottles", size: window, MainView(model: samples.model))
+    try await draw("9-bottles-details", size: window, BottlesPage(model: samples.model, expanded: [games[1].bottle]))
     samples.model.selection = .library
 
     samples.model.selection = .game(games[1])

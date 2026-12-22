@@ -29,7 +29,7 @@ extension BottleStore {
 extension Engine {
     /// What it can do besides running programs, in plain words, for a list.
     public var abilities: [String] {
-        let names = ["browser-arguments": "shows launchers", "resizable-desktop": "windows of any size", "cross-process-windows": "launchers' browser windows"]
+        let names = ["browser-arguments": "shows launchers", "resizable-desktop": "windows of any size", "cross-process-windows": "a second way to show launchers"]
         var result = (manifest?.features ?? []).compactMap { names[$0] }
         if manifest?.fixes?.contains(Self.modeSwitchFix) == true { result.append("stable 32-bit programs") }
         return result

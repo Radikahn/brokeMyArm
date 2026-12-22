@@ -6,6 +6,18 @@ import Testing
 
 @MainActor
 struct LibraryTests {
+    @Test func findingAndSorting() {
+        struct Named: LibraryGame, Equatable { var name: String; var lastPlayed: Date? }
+        let now = Date.now
+        let games = [Named(name: "Café Racer"), Named(name: "Night Signal", lastPlayed: now - 60), Named(name: "Orbit"), Named(name: "Tiny Orbit 2", lastPlayed: now)]
+        func names(_ order: LibraryOrder, _ search: String = "") -> [String] { order.arrange(games, search: search).map(\.name) }
+        #expect(names(.name) == games.map(\.name))
+        // What was never played stays by name, at the end.
+        #expect(names(.lastPlayed) == ["Tiny Orbit 2", "Night Signal", "Café Racer", "Orbit"])
+        #expect(names(.name, "orbit") == ["Orbit", "Tiny Orbit 2"] && names(.lastPlayed, " 2  ORB ") == ["Tiny Orbit 2"])
+        #expect(names(.name, "cafe") == ["Café Racer"] && names(.name, "chess").isEmpty && names(.name, "  ").count == 4)
+    }
+
     // MARK: Adding
 
     @Test func addThroughTheSheet() async throws {

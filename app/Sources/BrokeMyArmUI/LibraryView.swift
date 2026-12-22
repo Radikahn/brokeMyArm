@@ -3,8 +3,12 @@ import SwiftUI
 
 struct LibraryView: View {
     let model: AppModel
+    @State private var search = ""
+    @FocusState private var isSearching: Bool
+    @AppStorage(LibraryOrder.key) private var order = LibraryOrder.name
 
     var body: some View {
+        let count = model.gameCount
         Group {
             if !model.hasLoaded {
                 Color.clear
@@ -18,18 +22,67 @@ struct LibraryView: View {
         .navigationSubtitle(count == 0 ? "" : count == 1 ? "1 game" : "\(count) games")
     }
 
-    private var count: Int { model.games.count + model.launchers.map(\.library.games.count).reduce(0, +) }
-
     private var grid: some View {
-        ScrollView {
+        let games = order.arrange(model.games, search: search)
+        let shelves = model.launchers.map { (launcher: $0, games: order.arrange($0.library.games, search: search)) }.filter { !$0.games.isEmpty }
+        return ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                if model.engines.isEmpty { MissingEngine(model: model) }
-                ForEach(model.damaged) { DamagedNote(damaged: $0) }
-                if !model.games.isEmpty { TileGrid { ForEach(model.games) { GameCard(entry: $0, model: model) } } }
-                ForEach(model.launchers.filter { !$0.library.games.isEmpty }) { LauncherShelf(status: $0, model: model) }
+                // Whoever searches wants a game, not to hear what else is wrong.
+                if search.isEmpty {
+                    if model.engines.isEmpty { MissingEngine(model: model) }
+                    if !model.damaged.isEmpty { DamagedNote(count: model.damaged.count, model: model) }
+                }
+                if !games.isEmpty { TileGrid { ForEach(games) { GameCard(entry: $0, model: model) } } }
+                ForEach(shelves, id: \.launcher.id) { LauncherShelf(status: $0.launcher, games: $0.games, model: model) }
             }
             .padding(20)
         }
+        .overlay { if games.isEmpty && shelves.isEmpty && !search.isEmpty { ContentUnavailableView.search(text: search) } }
+        .searchable(text: $search, placement: .toolbar, prompt: "Search games")
+        .searchFocused($isSearching)
+        .onChange(of: model.wantsSearch, initial: true) {
+            if model.wantsSearch { isSearching = true }
+            model.wantsSearch = false
+        }
+        .toolbar {
+            ToolbarItem {
+                Menu("Sort By", systemImage: "arrow.up.arrow.down") { SortPicker().pickerStyle(.inline) }.help("Choose the order of the games")
+            }
+        }
+    }
+}
+
+/// How the library is sorted. `AppModel` and launchers give their games by name.
+enum LibraryOrder: String, CaseIterable, Identifiable {
+    case name, lastPlayed
+
+    static let key = "libraryOrder"
+
+    var id: Self { self }
+    var title: String { self == .name ? "Name" : "Last Played" }
+
+    /// The games whose names contain every word of the search, in this order. Games
+    /// that were never played come last.
+    func arrange<Game: LibraryGame>(_ games: [Game], search: String = "") -> [Game] {
+        let words = search.split(whereSeparator: \.isWhitespace)
+        let found = games.filter { game in words.allSatisfy { game.name.localizedStandardContains($0) } }
+        return self == .name ? found : found.sorted { ($0.lastPlayed ?? .distantPast) > ($1.lastPlayed ?? .distantPast) }
+    }
+}
+
+protocol LibraryGame {
+    var name: String { get }
+    var lastPlayed: Date? { get }
+}
+extension GameEntry: LibraryGame { var lastPlayed: Date? { game.lastPlayed } }
+extension LauncherGame: LibraryGame {}
+
+/// For the toolbar and the menu bar.
+struct SortPicker: View {
+    @AppStorage(LibraryOrder.key) private var order = LibraryOrder.name
+
+    var body: some View {
+        Picker("Sort By", selection: $order) { ForEach(LibraryOrder.allCases) { Text($0.title).tag($0) } }
     }
 }
 
@@ -63,16 +116,17 @@ private struct EmptyLibrary: View {
         CenteredPage { content }
     }
 
-    private var content: some View {
+    /// Without an engine, nothing else is worth doing.
+    @ViewBuilder private var content: some View {
+        if model.engines.isEmpty { FirstEngine(model: model) } else { firstGame }
+    }
+
+    private var firstGame: some View {
         VStack(spacing: 24) {
-            if model.engines.isEmpty { MissingEngine(model: model).frame(maxWidth: 520) }
-            VStack(spacing: 14) {
-                Image(systemName: "gamecontroller").font(.system(size: 56, weight: .light)).foregroundStyle(.secondary).accessibilityHidden(true)
-                Text("Add your first game").font(.title.weight(.semibold))
-                Text("Drop the folder of an installed Windows game here, or choose it.\nBrokeMyArm makes its own copy and leaves the original alone.")
-                    .foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            EmptyPage(symbol: "gamecontroller", title: "Add your first game",
+                      message: "Drop the folder of an installed Windows game here, or choose it.\nBrokeMyArm makes its own copy and leaves the original alone.") {
                 Button { AddGamePanel.show(for: model) } label: { Text("Add Game…").frame(minWidth: 110) }
-                    .buttonStyle(.borderedProminent).controlSize(.large).padding(.top, 4)
+                    .buttonStyle(.borderedProminent).controlSize(.large)
                 if !model.workspace.recipes.launchers.isEmpty {
                     Button("Install a Launcher…") { model.startInstallingLauncher() }
                 }
@@ -84,12 +138,32 @@ private struct EmptyLibrary: View {
     }
 }
 
-private struct DamagedNote: View {
-    let damaged: DamagedBottle
+/// What a page says while there is nothing on it, and what to do about it.
+struct EmptyPage<Actions: View>: View {
+    let symbol: String
+    let title: String
+    let message: String
+    @ViewBuilder let actions: Actions
 
     var body: some View {
-        NoteBox(symbol: "exclamationmark.triangle.fill", tint: .orange, title: "One bottle can't be used", message: damaged.error.description) {
-            Button("Show in Finder") { Finder.reveal(damaged.paths.settings) }
+        VStack(spacing: 14) {
+            Image(systemName: symbol).font(.system(size: 56, weight: .light)).foregroundStyle(.secondary).accessibilityHidden(true)
+            Text(title).font(.title.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 14) { actions }.padding(.top, 4)
+        }
+    }
+}
+
+/// Says that games may be missing. What exactly is wrong is on the Bottles page.
+private struct DamagedNote: View {
+    let count: Int
+    let model: AppModel
+
+    var body: some View {
+        NoteBox(symbol: "exclamationmark.triangle.fill", tint: .orange, title: count == 1 ? "One bottle can't be used" : "\(count) bottles can't be used",
+                message: "BrokeMyArm can't read \(count == 1 ? "its" : "their") settings, so the games in \(count == 1 ? "it" : "them") don't show here. Nothing was deleted.") {
+            Button("Show Bottles") { model.selection = .bottles }
         }
     }
 }

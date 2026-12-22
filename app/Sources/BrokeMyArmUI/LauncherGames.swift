@@ -98,6 +98,7 @@ struct LauncherGameRow: View {
 /// A launcher's games, under the other games in the library.
 struct LauncherShelf: View {
     let status: LauncherStatus
+    let games: [LauncherGame]
     let model: AppModel
 
     var body: some View {
@@ -112,7 +113,7 @@ struct LauncherShelf: View {
             .buttonStyle(.plain)
             .accessibilityHint("Shows the launcher's page")
             TileGrid {
-                ForEach(status.library.games) { game in
+                ForEach(games) { game in
                     LibraryTile(name: game.name, icon: model.icons.icon(for: game, in: status), hint: "Shows \(status.recipe.name)'s page") {
                         model.selection = .launcher(status.id)
                     } status: {

@@ -11,16 +11,17 @@ open app/build/BrokeMyArm.app
 
 ## What it does
 
-- **Get an engine.** Without one, the library says so and installs the recommended one with a click (a 308 MB download, 1.2 GB on the disk), with progress and a way to stop. Settings > Engines lists the installed ones with their size and the bottles that use them, removes one that no bottle uses, and installs the other ready-made one. Our own build, which can do the most, isn't published: run `engine/build.sh`.
+- **Get an engine.** Without one, that is all the library asks for: a click installs the recommended one (a 308 MB download, 1.2 GB on the disk), with progress and a way to stop. Settings > Engines lists the installed ones with what they are good for, their size and the bottles that use them, removes one that no bottle uses, and installs the other ready-made one. Our own build, which can do the most, isn't published: run `engine/build.sh`.
 - **Add a game** that is already installed: press + or ⌘O, or drop its folder or `.exe` on the window or the Dock icon. The app finds the program to play, copies the folder into a new bottle and leaves the original alone. On the same disk the copy is a clone, which takes no space.
 - **Run an installer** (`.exe` or `.msi`), chosen or dropped in the same way. It runs in a new bottle, in its own windows. When it's done, the app offers the most likely of the programs that it installed.
 - **Choose what a new bottle can reach,** when you add a game or run an installer: the sandbox (the default, no internet), the sandbox with internet, or no sandbox. Without it, programs can also read, change and delete every file you can. If an installer leaves nothing behind, the app offers to run it again with more access.
 - **Play and quit.** Quit asks first, and force quits everything in the game's bottle. Quitting the app doesn't end a game, and the next start of the app shows what still runs.
+- **Find a game** with the search field above the library (⌘F from any page), and sort by name or by when you last played. The order is remembered. ⌘R plays the game that shows, or opens the launcher.
 - **Settings per game**: graphics method, window size, program, arguments, engine, sandbox, DLL overrides and environment variables. They apply from the next start.
 - **In-game settings** that matter on a Mac, such as reverberation in Most Wanted, for games with a [recipe](../core/README.md#recipes).
 - **Say what went wrong** and what to try. `RunReport` in `core/` works that out from the log.
 - **Logs** (⇧⌘L, or Show Logs on a game): what runs now, which can be quit one program at a time, and earlier runs of all bottles. Lines can be filtered, searched, copied and saved. The window adds new lines as they come, keeps a few thousand at most, and reads nothing while it can't be seen. Log detail is in a game's Advanced settings. While it follows a log that grows by 20,000 lines a second, the app takes about 0.06 of a processor core, half of it on the main thread. It then updates the text once a second, otherwise at most twice.
-- **Manage bottles** on the Bottles page (⌘1): each bottle's games, engine, sandbox, size on disk and whether it runs. Make an empty one, rename, duplicate or delete. A bottle whose settings can't be read shows there too, with the reason.
+- **Manage bottles** on the Bottles page (⌘1): one row for each, with what's in it, its size on disk and whether it runs. A click shows its games, engine and sandbox, and buttons to rename, duplicate or delete it. New Bottle makes an empty one. A bottle whose settings can't be read shows there too, with the reason.
 
 - **Assistants** such as Claude can use the app through `bma mcp`, which the app has inside. Settings > Assistants has what to tell each one, and asks before risky actions unless you turn that off. See [Tools for assistants](../core/README.md#tools-for-assistants).
 
@@ -33,6 +34,7 @@ open app/build/BrokeMyArm.app
 | `Sources/BrokeMyArmUI/AppModel.swift` | What the main window shows. Every change goes through it |
 | `Sources/BrokeMyArmUI/NewGameModel.swift` | The sheet for adding a game |
 | `Sources/BrokeMyArmUI/GameViews.swift` | What games and launchers share: tiles, the top of a page, Play and Quit |
+| `Sources/BrokeMyArmUI/Commands.swift` | The menu bar |
 | `Sources/BrokeMyArmUI/*View.swift`, `GamePage.swift`, … | Views |
 | `Sources/BrokeMyArmUI/Scenes.swift` | The app's windows, and what happens when it starts and quits |
 | `Sources/BrokeMyArm` | Starts all that with the person's own library |

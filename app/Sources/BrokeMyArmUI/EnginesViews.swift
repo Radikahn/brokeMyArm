@@ -24,28 +24,51 @@ struct EngineInstallProgress: View {
     }
 }
 
-/// Shown in the library while there is no engine.
+/// The library before there is an engine or a game.
+struct FirstEngine: View {
+    let model: AppModel
+
+    var body: some View {
+        let installation = model.engineList.installation
+        VStack(spacing: 24) {
+            EmptyPage(symbol: "shippingbox", title: installation == nil ? "Install an engine" : "Installing the engine",
+                      message: "An engine is what runs Windows games on your Mac.\nOnce it's here, you can add your first game.") {
+                if let installation {
+                    EngineInstallProgress(model: model, installation: installation)
+                } else {
+                    Button { model.installEngine() } label: { Text("Install Engine").frame(minWidth: 110) }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                }
+            }
+            if installation == nil, let size = model.engineList.recommended?.sizes {
+                Text("\(size). Settings > Engines has others.").font(.callout).foregroundStyle(.secondary)
+            }
+        }
+        .padding(40)
+        .task { await model.loadEngineList() }
+    }
+}
+
+/// Above the games in the library while there is no engine.
 struct MissingEngine: View {
     let model: AppModel
 
-    private var message: String {
-        let size = model.engineList.recommended.map {
-            " BrokeMyArm can download the recommended one: \($0.downloadSize.formatted(.byteCount(style: .file))) to download, \($0.installedSize.formatted(.byteCount(style: .file))) on the disk."
-        }
-        return "An engine is what runs Windows programs." + (size ?? "")
-    }
-
     var body: some View {
-        NoteBox(symbol: "shippingbox", tint: .orange, title: "No engine is installed", message: message) {
-            if let installation = model.engineList.installation {
+        let installation = model.engineList.installation
+        NoteBox(symbol: "shippingbox", tint: .orange, title: installation == nil ? "No engine is installed" : "Installing the engine",
+                message: "Your games need an engine to run." + (installation == nil ? model.engineList.recommended.map { " \($0.sizes)." } ?? "" : "")) {
+            if let installation {
                 EngineInstallProgress(model: model, installation: installation)
             } else {
                 Button("Install Engine") { model.installEngine() }.buttonStyle(.borderedProminent)
-                Button("Look Again") { Task { await model.reloadEngines() } }
             }
         }
         .task { await model.loadEngineList() }
     }
+}
+
+private extension ReadyMadeEngine {
+    var sizes: String { "\(downloadSize.formatted(.byteCount(style: .file))) to download, \(installedSize.formatted(.byteCount(style: .file))) on the disk" }
 }
 
 /// The Engines tab of the Settings window.
@@ -57,7 +80,7 @@ public struct EnginesSettings: View {
 
     public var body: some View {
         Form {
-            Section("Installed") {
+            Section {
                 if model.engineList.installed.isEmpty { Text("No engine is installed.").foregroundStyle(.secondary) }
                 ForEach(model.engineList.installed) { item in
                     row(EngineNames.name(of: item.engine, among: model.engines), purpose: item.engine.purpose, details: details(item)) {
@@ -66,6 +89,13 @@ public struct EnginesSettings: View {
                             .help(item.bottles.isEmpty ? "Delete this engine" : "A bottle uses it")
                             .accessibilityLabel("Remove \(item.engine.id)")
                     }
+                }
+            } header: {
+                Text("Installed")
+            } footer: {
+                if model.engineList.installed.count > 1 {
+                    FootNote(text: "You don't have to choose. A new game or launcher gets the engine that suits it best, and you can change that on its page.")
+                        .multilineTextAlignment(.leading)
                 }
             }
             if let installation = model.engineList.installation {
@@ -77,7 +107,7 @@ public struct EnginesSettings: View {
                 Section("Can be installed") {
                     ForEach(model.engineList.missing) { engine in
                         row(engine.displayName, purpose: engine.purpose,
-                            details: "\(engine.downloadSize.formatted(.byteCount(style: .file))) to download, \(engine.installedSize.formatted(.byteCount(style: .file))) on the disk") {
+                            details: engine.sizes) {
                             Button("Install") { model.installEngine(engine.id) }
                                 .disabled(model.engineList.installation != nil)
                                 .accessibilityLabel("Install \(engine.displayName)")

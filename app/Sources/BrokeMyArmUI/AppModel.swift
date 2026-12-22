@@ -163,8 +163,19 @@ public final class AppModel {
         return monitor.games[entry.bottle.id]?.contains(entry.game.id) == true ? .running : .bottleBusy
     }
 
+    /// With the ones of launchers.
+    var gameCount: Int { games.count + launchers.map(\.library.games.count).reduce(0, +) }
+
+    /// Puts the cursor in the library's search field, once.
+    var wantsSearch = false
+
     public var selectedGame: GameEntry? {
         if case .game(let ref) = selection { entry(ref) } else { nil }
+    }
+
+    /// The launcher whose page shows.
+    public var selectedLauncher: LauncherStatus? {
+        if case .launcher(let id) = selection { launcher(id) } else { nil }
     }
 
     public func engine(for bottle: Bottle) -> Engine? {

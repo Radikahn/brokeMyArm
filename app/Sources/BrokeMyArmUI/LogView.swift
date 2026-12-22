@@ -6,6 +6,7 @@ import SwiftUI
 public struct LogView: View {
     @Bindable var log: LogModel
     @State private var quitting: RunningEntry?
+    @FocusState private var isSearching: Bool
 
     public init(log: LogModel) { self.log = log }
 
@@ -61,6 +62,10 @@ public struct LogView: View {
         }
         .frame(minWidth: 720, minHeight: 360)
         .navigationTitle(log.title)
+        .onChange(of: log.wantsSearch, initial: true) {
+            if log.wantsSearch { isSearching = true }
+            log.wantsSearch = false
+        }
         .toolbar {
             ToolbarItem { Button("Copy", systemImage: "doc.on.doc") { log.copy() }.help("Copy the lines that are shown").disabled(log.lines.isEmpty) }
             ToolbarItem { Button("Save…", systemImage: "square.and.arrow.down", action: save).help("Save all lines that pass the filters").disabled(log.selectedRun == nil) }
@@ -94,6 +99,7 @@ public struct LogView: View {
             }
             .labelsHidden().fixedSize()
             TextField("Search", text: $log.search, prompt: Text("Search the log")).labelsHidden().textFieldStyle(.roundedBorder).accessibilityLabel("Search the log")
+                .focused($isSearching)
             if !log.isAtEnd { Button("Newest") { log.jumpToEnd() } }
         }
         .padding(8)

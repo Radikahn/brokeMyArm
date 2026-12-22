@@ -45,7 +45,7 @@ public struct Engine: Identifiable, Hashable, Sendable {
     static let modeSwitchFix = "wow64-mode-switch"
     /// The fix for a Wine desktop that loses what the program in it prints.
     static let desktopOutputFix = "desktop-output"
-    /// The ready-made engine that Most Wanted has been played on for hours.
+    /// The ready-made engine that Most Wanted has been played on.
     static let provenID = "prebuilt-wine-8.16-3shain-dxmt-0.81"
     /// The other ready-made one, which most of our own tests use.
     static let testID = "prebuilt-wine-11.23-dxmt-0.81"
@@ -71,10 +71,12 @@ public struct Engine: Identifiable, Hashable, Sendable {
     public var purpose: String? { Self.purpose(id: id, manifest: manifest) }
 
     static func purpose(id: String, manifest: EngineManifest?) -> String? {
-        if manifest != nil { return "BrokeMyArm's own build, which can do the most." }
+        if let manifest {
+            return "BrokeMyArm's own build. " + (showsLaunchers(manifest) ? "For games and for launchers." : "For games. It can't show launchers, which need a newer build.")
+        }
         return switch id {
-        case provenID: "The one to start with. It shows DirectX 10 and 11 games in windows, and Need for Speed Most Wanted has been played on it for hours."
-        case testID: "For trying things out, not for playing: it can't show DirectX 10 and 11 games in a window."
+        case provenID: "The one to start with, for games that use DirectX 10 and 11. It can't run 32-bit games for DirectX 9 or older, and it can't show launchers."
+        case testID: "For older games: it also runs 32-bit ones for DirectX 9 or older, but they can crash at random. It can't show DirectX 10 and 11 games in a window, and it can't show launchers."
         default: nil
         }
     }

@@ -16,18 +16,39 @@ public struct AppScenes: Scene {
 
         Window("Logs", id: "logs") {
             LogView(log: model.logWindow)
+                .opensMainWindow(for: model)
         }
         .defaultSize(width: 940, height: 560)
         .commandsRemoved()
 
         Window("BrokeMyArm Help", id: "help") {
             HelpView(model: model)
+                .opensMainWindow(for: model)
         }
         .defaultSize(width: 720, height: 460)
         .commandsRemoved()
 
-        Settings { SettingsView(model: model) }
+        Settings { SettingsView(model: model).opensMainWindow(for: model) }
     }
+}
+
+/// Questions and notices are shown on the main window. Without one, nobody would see
+/// them, and an assistant would wait for an answer in vain.
+private struct MainWindowOpener: ViewModifier {
+    let model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    func body(content: Content) -> some View {
+        content.onChange(of: model.questions.first != nil || model.notice != nil, initial: true) { _, isNeeded in
+            guard isNeeded, !NSApp.isHidden else { return }
+            let hasMain = NSApp.windows.contains { ($0.isVisible || $0.isMiniaturized) && $0.identifier?.rawValue.hasPrefix("main") == true }
+            if !hasMain { openWindow(id: "main") }
+        }
+    }
+}
+
+private extension View {
+    func opensMainWindow(for model: AppModel) -> some View { modifier(MainWindowOpener(model: model)) }
 }
 
 /// Starting and quitting. A subclass says which library it works with.

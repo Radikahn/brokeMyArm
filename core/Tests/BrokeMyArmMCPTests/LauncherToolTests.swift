@@ -84,6 +84,46 @@ struct LauncherToolTests {
         #expect(try test.store.bottle(named: "Moonbase").settings.launcher?.gameWindows == nil)
     }
 
+    /// What Wine's registry says after all files that were added to it: each program's desktop.
+    private func desktops(_ test: TestServer) -> [String: String] {
+        var result: [String: String] = [:], program: String?
+        for line in test.test.wine.state.withLock({ $0.registryFiles }).joined(separator: "\r\n").components(separatedBy: "\r\n") {
+            // Names in the registry ignore case.
+            if line.hasPrefix("[") { program = line.wholeMatch(of: /.*AppDefaults\\(.+)\\Explorer\]/).map { String($0.1).lowercased() } }
+            guard let program, let value = line.wholeMatch(of: /"Desktop"=(.+)/)?.1 else { continue }
+            result[program] = value == "-" ? nil : String(value)
+        }
+        return result
+    }
+
+    @Test func windowsAreForTheProgramsThatGamesReallyHave() async throws {
+        let test = try await server()
+        let id = try await install(test)
+        let folder = test.store.paths(id).driveC.appending(path: "Program Files/Moonbase/steamapps/common/Lunar Drift")
+        try FileManager.default.createDirectory(at: folder.appending(path: "bin/x64"), withIntermediateDirectories: true)
+        try PEBuilder().build().write(to: folder.appending(path: "bin/x64/deep.exe"))
+        try PEBuilder().build().write(to: folder.appending(path: "lunar.exe"))
+        runs(test, id, [TestLauncher.process(1)])
+        try await test.test.runner.setGameWindow(GameWindow(), for: "12", in: id)
+        #expect(Set(desktops(test).keys) == ["lunar.exe", "deep.exe"])
+        // An update can change the case of a name.
+        try FileManager.default.moveItem(at: folder.appending(path: "lunar.exe"), to: folder.appending(path: "Lunar.exe"))
+        try await test.test.runner.setGameWindow(GameWindow(startsInFullScreen: true), for: "12", in: id)
+        #expect(desktops(test)["lunar.exe"] != nil)
+    }
+
+    /// Wine's server makes the connections, and stays for the launcher that starts next.
+    @Test func settingUpWindowsDoesNotTakeTheInternetAway() async throws {
+        let test = try await server()
+        let id = try await install(test)
+        _ = try await test.store.setSandbox(id, .withInternet)
+        try await test.test.runner.setGameWindow(GameWindow(), for: "12", in: id)
+        try PEBuilder().build().write(to: test.store.paths(id).driveC.appending(path: "Program Files/Moonbase/steamapps/common/Lunar Drift/lunar.exe"))
+        _ = try await test.test.runner.openLauncher(in: id)
+        let imports = test.test.wine.state.withLock { $0.specs.filter { $0.arguments.contains("regedit") && $0.arguments.contains("--engine") } }
+        #expect(!imports.isEmpty && imports.allSatisfy { $0.arguments.contains("--internet") })
+    }
+
     @Test func aBrokenListOfGamesDoesNotKeepTheLauncherClosed() async throws {
         let test = try await server()
         let id = try await install(test)

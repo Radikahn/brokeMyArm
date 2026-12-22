@@ -102,6 +102,8 @@ private struct GameWindowMenu: View {
     let game: LauncherGame
     let status: LauncherStatus
     let model: AppModel
+    /// The menu shows the old window until then.
+    @State private var isSaving = false
 
     private static let sizes = [DesktopSize(width: 1024, height: 768), .standard, DesktopSize(width: 1920, height: 1080), DesktopSize(width: 2560, height: 1440)]
     private var window: GameWindow? { status.bottle.settings.launcher?.gameWindows?[game.id] }
@@ -123,11 +125,16 @@ private struct GameWindowMenu: View {
             Label("Window of \(game.name)", systemImage: window == nil ? "macwindow" : "macwindow.badge.plus").labelStyle(.iconOnly)
         }
         .menuStyle(.borderlessButton).fixedSize()
+        .disabled(isSaving)
         .help(window.map { "Its window: \($0.size.description)\($0.startsInFullScreen ? ", full screen" : "")" } ?? "Its window: as the launcher wants")
     }
 
     private func set(_ new: GameWindow?) {
-        Task { await model.setGameWindow(new, for: game.id, in: status.id) }
+        isSaving = true
+        Task {
+            await model.setGameWindow(new, for: game.id, in: status.id)
+            isSaving = false
+        }
     }
 }
 

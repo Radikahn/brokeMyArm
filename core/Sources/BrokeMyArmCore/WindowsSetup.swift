@@ -9,6 +9,9 @@ struct WindowsSetup {
     let runtime: WineRuntime
     /// Needed when programs we don't trust have run in the prefix.
     var sandboxTool: URL?
+    /// The Wine server makes the connections and may outlive setup. Programs that
+    /// join it have the internet only if it does.
+    var sandbox = SandboxLevel.on
 
     private var sessions: SessionTracker { SessionTracker(servers: runtime.servers) }
     private var log: URL { paths.logs.appending(path: "0000 setup.log") }
@@ -57,7 +60,7 @@ struct WindowsSetup {
 
     private func start(_ command: [String]) async throws -> ExitStatus {
         let spec = if let sandboxTool {
-            ProcessSpec(executable: sandboxTool, arguments: ["--engine", engine.directory.path, "--run-dir", paths.data.path, "--"] + command,
+            ProcessSpec(executable: sandboxTool, arguments: ["--engine", engine.directory.path, "--run-dir", paths.data.path] + sandbox.toolArguments + ["--"] + command,
                         environment: environment, workingDirectory: paths.data, log: log)
         } else {
             ProcessSpec(executable: engine.wine, arguments: command, environment: environment, workingDirectory: paths.data, log: log)

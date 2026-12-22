@@ -34,22 +34,23 @@ extension ProgramRunner {
     /// Writes the windows of a launcher's games to the bottle's registry, where Wine
     /// looks them up by the name of each program.
     func setUpGameWindows(in id: Bottle.ID) async throws {
-        guard let recipe = try launcher(in: id), let settings = try store.bottle(id).settings.launcher,
+        guard try store.bottle(id).settings.launcher != nil else { return }
+        // Read everything under the lock: another change may be on its way.
+        let (handle, lock) = try await store.lock(id)
+        defer { lock.release() }
+        let bottle = try store.bottle(id)
+        guard let recipe = try launcher(in: id), let settings = bottle.settings.launcher,
               settings.gameWindows != nil || settings.windowPrograms != nil else { return }
         let windows = settings.gameWindows ?? [:]
         // Without the list of games we don't know their programs, so leave things as they are.
         let library = windows.isEmpty ? LauncherLibrary() : try await store.launcherLibrary(recipe, in: id)
-
-        let (handle, lock) = try await store.lock(id)
-        defer { lock.release() }
-        let bottle = try store.bottle(id)
+        let reader = LauncherLibraryReader(library: recipe.library, driveC: bottle.paths.driveC, folders: bottle.settings.folders)
         let launchers = Set((recipe.programs.map { String($0.split(separator: "\\").last ?? "") } + recipe.browserArguments.keys).map { $0.lowercased() })
         // Wine tells programs apart by file name only. A name that games with
         // different wishes share, such as a crash reporter's, is left alone.
         var owners: [String: [(program: String, game: LauncherGame)]] = [:]
         for game in library.games {
-            guard let folder = bottle.macURL(windowsPath: game.folder) else { continue }
-            for program in Self.programs(in: folder) where !launchers.contains(program.lowercased()) {
+            for program in Self.programs(of: game, reader).sorted() where !launchers.contains(program.lowercased()) {
                 owners[program.lowercased(), default: []].append((program, game))
             }
         }
@@ -59,7 +60,9 @@ extension ProgramRunner {
             programs[first.program] = (first.game, window)
         }
 
-        let removed = Set(settings.windowPrograms ?? []).subtracting(programs.keys)
+        // The registry doesn't tell capitals from small letters either.
+        let kept = Set(programs.keys.map { $0.lowercased() })
+        let removed = Set(settings.windowPrograms ?? []).filter { !kept.contains($0.lowercased()) }
         let registry = Self.gameWindowRegistry(programs, removed: removed)
         let version = registry.reduce(0xcbf2_9ce4_8422_2325 as UInt64) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 }
         guard settings.windowsSetUp != String(version, radix: 16) else { return }
@@ -69,7 +72,7 @@ extension ProgramRunner {
         defer { try? folder.removeFile(name) }
         if bottle.settings.sandbox && sandboxTool == nil { throw CoreError.sandboxToolMissing }
         try await WindowsSetup(engine: store.engines.engine(bottle.settings.engine), paths: bottle.paths, runtime: store.runtime,
-                               sandboxTool: bottle.settings.sandbox ? sandboxTool : nil)
+                               sandboxTool: bottle.settings.sandbox ? sandboxTool : nil, sandbox: bottle.settings.sandboxLevel)
             .importRegistry(bottle.paths.temporary.appending(path: name))
         try store.save(id) {
             $0.launcher?.windowPrograms = programs.isEmpty ? nil : programs.keys.sorted()
@@ -77,19 +80,11 @@ extension ProgramRunner {
         }
     }
 
-    /// The names of the programs directly in a game's folder and one level down,
-    /// where the game itself almost always is. Links aren't followed.
-    static func programs(in folder: URL) -> [String] {
-        func contents(_ url: URL) -> [URL] {
-            (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey])) ?? []
-        }
-        func isLink(_ url: URL) -> Bool { (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true }
-        let top = contents(folder).filter { !isLink($0) }
-        let below = top.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
-            .flatMap(contents).filter { !isLink($0) }
-        // The name becomes part of a registry key.
-        let names = (top + below).map(\.lastPathComponent).filter { $0.wholeMatch(of: /[^\\\[\]"\p{Cc}]{1,100}\.[Ee][Xx][Ee]/) != nil }
-        return Array(Set(names).sorted().prefix(100))
+    /// The names of a game's programs, as far as they can be part of a registry key.
+    static func programs(of game: LauncherGame, _ reader: LauncherLibraryReader) -> Set<String> {
+        guard let folder = try? reader.open(game.folder) else { return [] }
+        let names = ProgramSearch.programs(in: folder).compactMap { $0.split(separator: "/").last.map(String.init) }
+        return Set(names.filter { $0.wholeMatch(of: /[^\\\[\]"\p{Cc}]{1,100}\.[Ee][Xx][Ee]/) != nil })
     }
 
     /// A file for Wine's `regedit`.

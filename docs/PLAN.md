@@ -80,20 +80,42 @@ Directories appear when they have something in them.
 
 ### Left over from phase one
 
-- Nobody has clicked through the app: menus, shortcuts, dialogs, drag and drop and VoiceOver are untested.
-- No real installer or launcher has been run through the app or `bma`, only small test installers of our own.
-- The app can't rename or duplicate a bottle, and deletes one only together with the last game in it. `bma` can do all three.
-- Most Wanted's speed in a race and in windows of other sizes hasn't been measured.
-- `engine/window-test` hasn't run on the final engine with the display on. It passed on a build of the same source.
-- `tools/game-test` doesn't measure speed over time, send input, record sound or test full screen.
-- Under `tools/game-test`, a program in a Wine desktop starts about 10 seconds late, because the harness waits for a signal that comes too late. Keys sent into Wine during such a run with the screen locked didn't reach the game, and we don't know why.
+Done since:
+
+- A test clicks through the whole app from the inside (`swift run --package-path app click-through`, see [app/README.md](../app/README.md)).
+- Real installers made with common tools (7-Zip's `.exe` and `.msi`), an installer in Downloads and "let the game decide" are checked with a real engine by `core/installers-test.sh`.
+- The app can create, rename, duplicate and delete bottles.
+- A program in a Wine desktop under `tools/game-test` no longer waits for a signal that comes too late. The 10 second delay came and went, and we don't know what made it appear.
+
+Still open:
+
+- **Needs a person or the display:** see [What to check in person](#what-to-check-in-person).
+- **Real launchers** haven't been tried. Only pretend ones of our own have. See [launchers.md](launchers.md#the-first-real-try).
+- **Inno Setup and 32-bit installers** haven't been run.
+- **`tools/game-test`** doesn't measure speed over time, send input, record sound or test full screen. Nobody has needed it enough to build it.
+- **Keys sent into Wine** during a `tools/game-test` run with the screen locked didn't reach the game, and we don't know why.
+
+### What to check in person
+
+Do these with the display on. Build the app with `app/build.sh` and an engine with `engine/build.sh`, which prints its folder (`$engine` below).
+
+1. **Most Wanted's speed in a race.** Run `BMA_HUD=1 recipes/nfs-most-wanted-2012/play.sh`, drive a race and note the frame rate in the overlay. Then quit and repeat with `BMA_DESKTOP=1920x1080 BMA_HUD=1 recipes/nfs-most-wanted-2012/play.sh`.
+2. **Pictures in windows.** `tools/test-turn engine/window-test/run.sh "$engine"` must finish without FAIL.
+3. **Resizing and full screen.** Start a game that has a window size. Drag the window's edges, then press Control-Option-Command-F twice. The list of what to look for is in [engine/README.md](../engine/README.md#what-a-person-has-to-check).
+4. **VoiceOver.** Open the app, press Command-F5 and go through the library, a game's page and Settings with Control-Option and the arrow keys. Every control should say what it is.
+5. **Real clicks.** In the app, add a game with the file dialog, add another by dragging its folder onto the window, and use the menus and their shortcuts.
+6. **Keys with the screen locked.** This one is only needed if you want unattended tests that press keys: [recipes/nfs-most-wanted-2012](../recipes/nfs-most-wanted-2012/README.md) has `keys.sh`.
+7. **Launchers:** follow [The first real try](launchers.md#the-first-real-try).
 
 ### Before the repo goes public
 
-- Choose a licence for our own code.
-- Take the builder's user name out of the engine's binaries. It's in the source paths in their log messages.
-- Delete NVIDIA's `nvapi.lib` and `nvapi64.lib` from `third_party/dxmt/external/nvapi`. They're compiled files, which we don't want here, and our build doesn't use them.
+Done: the builder's user name is no longer in the engine's binaries, and `engine/check-engine.sh` fails if it comes back (engines built earlier still have it). NVIDIA's `nvapi.lib` and `nvapi64.lib` are deleted from the tree; they're still in Git's history.
+
+Still open:
+
+- Choose a licence for our own code. It's the owner's decision.
 - Decide whether the Most Wanted recipe stays. It unpacks one particular installer, which isn't the official one.
+- Decide whether the history, which still has NVIDIA's two files, has to be rewritten.
 
 ## Known risks
 

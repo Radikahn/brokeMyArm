@@ -246,7 +246,7 @@ public final class FakeWine: ProcessLauncher, WineServerLocator, BottleProcessTa
             return FakeProcess(status: status)
         }
         if spec.arguments.contains("regedit") {
-            let text = (try? Data(contentsOf: URL(filePath: spec.environment["TMPDIR"]! + "/BrokeMyArm launcher.reg"))).flatMap { String(data: $0, encoding: .utf16) }
+            let text = (try? Data(contentsOf: URL(filePath: spec.environment["TMPDIR"]! + "/" + (spec.arguments.last?.split(separator: "\\").last ?? "")))).flatMap { String(data: $0, encoding: .utf16) }
             state.withLock { $0.registryFiles.append(text ?? "") }
             return FakeProcess(status: .exited(0))
         }

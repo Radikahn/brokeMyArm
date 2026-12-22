@@ -11,8 +11,14 @@ public struct BottleLauncher: Codable, Hashable, Sendable {
     var browserChoice: LauncherBrowser?
     public var browser: LauncherBrowser { browserChoice ?? .oneProcess }
 
+    /// The games that get a window of their own. See `ProgramRunner.setGameWindow`.
+    public internal(set) var gameWindows: [LauncherGame.ID: GameWindow]?
+    /// The programs that are set up for that in the registry, and a hash of it.
+    var windowPrograms: [String]?
+    var windowsSetUp: String?
+
     private enum CodingKeys: String, CodingKey {
-        case recipe, setUp, browserChoice = "browser"
+        case recipe, setUp, browserChoice = "browser", gameWindows, windowPrograms, windowsSetUp
     }
 
     public init(recipe: String) { self.recipe = recipe }
@@ -114,6 +120,7 @@ extension ProgramRunner {
         guard let program = store.launcherProgram(recipe, in: id) else { throw CoreError.fileNotFound(path: recipe.programs[0]) }
         let list = try arguments(recipe)
         try await setUpLauncher(in: id)
+        try await setUpGameWindows(in: id)
         if bottle.settings.installation != nil { _ = try await store.updateSettings(id) { $0.installation = nil } }
         // The games it starts inherit its graphics method. DXMT suits all of them:
         // DirectX 9 and older go through Wine while it's on.

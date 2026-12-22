@@ -107,6 +107,13 @@ check "the launcher starts the game" wait_games "Tiny Orbit  *running"
 limit 30 "$bma" launcher quit "$bottle" --game "Tiny Orbit" || true
 check "the game ends" wait_games "Tiny Orbit  *ready"
 check "the launcher still runs" wait_games "Moonbase: running" 5
+# A window of its own: Wine then draws the game on a screen of that size.
+limit 30 "$bma" launcher window "$bottle" "Tiny Orbit" 1024x768 || true
+limit 30 "$bma" launcher play "$bottle" "Tiny Orbit" >/dev/null 2>&1 || true
+check "and runs in it" wait_games "Tiny Orbit  *running"
+check "with a window of its own, the game sees a screen of that size" logged "orbit: the screen is 1024x768"
+limit 30 "$bma" launcher quit "$bottle" --game "Tiny Orbit" || true
+check "and that game ends too" wait_games "Tiny Orbit  *ready"
 limit 30 "$bma" launcher quit "$bottle" || true
 check "the launcher quits" wait_games "Moonbase: not running"
 if grep -q '"cross-process-windows"' "$engine/engine.json"; then

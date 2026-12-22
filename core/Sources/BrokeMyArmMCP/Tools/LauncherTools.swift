@@ -2,7 +2,7 @@ import BrokeMyArmCore
 import Foundation
 
 extension Tool {
-    static let launchers = [installLauncher, openLauncher, quitLauncher]
+    static let launchers = [installLauncher, openLauncher, quitLauncher, setLauncherGameWindow]
 
     private static let installLauncher = Tool(
         "install_launcher", title: "Install a game launcher", .changes,
@@ -67,6 +67,42 @@ extension Tool {
         let bottle = try call.bottle()
         _ = try await call.server.started.start(in: bottle.id, call.workspace.bottles) { try await call.workspace.runner.openLauncher(in: bottle.id) }
         return ["bottle": .name(bottle.name), "state": "opening"]
+    }
+
+    private static let setLauncherGameWindow = Tool(
+        "set_launcher_game_window", title: "Change the window a launcher's game runs in", .changes,
+        """
+        With a window size, a game that a launcher starts runs in one Mac window, which the person can drag to any size; the picture is scaled. \
+        It counts from the game's next start. list_library shows each game's window. For games outside a launcher, use update_game.
+        """,
+        parameters: Parameter.game + [
+            .text("window", "The size of the screen the game sees, such as 1280x720, or \"launcher\" to let the game open its own windows."),
+            .flag("full_screen", "Start that window in full screen."),
+        ]
+    ) { call in
+        guard let (status, game) = try await call.launcherGame() else {
+            throw ToolError("No launcher has a game by that name. list_library shows them; for other games, use update_game.")
+        }
+        let text = call.text("window"), size = text.flatMap(DesktopSize.init), fullScreen = call.flag("full_screen")
+        if let text, text != "launcher", size?.isValid != true { throw ToolError("\"window\" has to be a size such as 1280x720, or \"launcher\".") }
+        guard text != nil || fullScreen != nil else { throw ToolError("Nothing to change. Pass window, full_screen or both.") }
+        var window = status.bottle.settings.launcher?.gameWindows?[game.id]
+        if text == "launcher" {
+            if fullScreen == true { throw ToolError("\"full_screen\" needs a window size.") }
+            window = nil
+        } else {
+            guard var new = window ?? size.map({ GameWindow(size: $0) }) else { throw ToolError("\"full_screen\" needs a window size. Pass \"window\" too, such as 1280x720.") }
+            if let size { new.size = size }
+            if let fullScreen { new.startsInFullScreen = fullScreen }
+            window = new
+        }
+        try await call.workspace.runner.setGameWindow(window, for: game.id, in: status.id)
+        let engine = try? call.workspace.engines.engine(status.bottle.settings.engine)
+        return .fields([
+            "game": .name(game.name), "bottle": .name(status.bottle.name),
+            "window": .string(window?.size.description ?? "launcher"), "full_screen": .bool(window?.startsInFullScreen ?? false),
+            "note": window != nil && engine?.showsDesktopsAtAnySize == false ? .string(Engine.windowCaution) : nil,
+        ])
     }
 
     private static let quitLauncher = Tool(
@@ -167,6 +203,7 @@ extension JSON {
                     "id": .string(game.id), "name": .name(game.name), "installed": .bool(game.isInstalled),
                     "state": status.runningGames.contains(game.id) ? "running" : "stopped",
                     "last_played": game.lastPlayed.map(JSON.date),
+                    "window": status.bottle.settings.launcher?.gameWindows?[game.id].map { .string($0.size.description + ($0.startsInFullScreen ? ", full screen" : "")) },
                     "download": game.download.map { .fields(["percent": .int(Int($0.fraction * 100)), "paused": .bool($0.isPaused)]) },
                 ])
             }),

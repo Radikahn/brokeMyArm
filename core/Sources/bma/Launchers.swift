@@ -13,13 +13,14 @@ struct LauncherCommand: AsyncParsableCommand {
               bma launcher install steam ~/Downloads/SteamSetup.exe --games-folder ~/Games/Steam
               bma launcher games "Steam"
               bma launcher play "Steam" "Tiny Orbit"
+              bma launcher window "Steam" "Tiny Orbit" 1280x720 --full-screen
               bma launcher quit "Steam" --game "Tiny Orbit"
 
             If its window stays black, have its built-in browser draw the other way, quit the launcher and open it again:
 
               bma launcher browser "Steam" separate-process
             """,
-        subcommands: [List.self, Install.self, Open.self, Games.self, Play.self, Quit.self, Browser.self])
+        subcommands: [List.self, Install.self, Open.self, Games.self, Play.self, Quit.self, Window.self, Browser.self])
 
     struct List: AsyncParsableCommand {
         static let configuration = CommandConfiguration(abstract: "List the launchers we know, and the ones that are installed.")
@@ -100,6 +101,47 @@ struct LauncherCommand: AsyncParsableCommand {
         func run() async throws {
             let status = try await launcherStatus(bottle)
             _ = try await workspace.runner.play(try find(game, in: status).id, withLauncherIn: status.id)
+        }
+    }
+
+    struct Window: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Show or change the window a launcher's game runs in.",
+            discussion: """
+                With a size, the game runs in one Mac window that you can drag to any size, and its picture is scaled. With "launcher",
+                which is how a game starts out, it opens its windows however it and the launcher like. It counts from the game's next start.
+                """)
+        @Argument(help: "The bottle's name.") var bottle: String
+        @Argument(help: "The game's name or ID.") var game: String
+        @Argument(help: "The size the game sees, such as 1280x720, or \"launcher\".") var size: String?
+        @Flag(inversion: .prefixedNo, help: "Start in full screen, or in a window.") var fullScreen: Bool?
+
+        func validate() throws {
+            if let size, size != "launcher", DesktopSize(size)?.isValid != true { throw ValidationError("\"\(size)\" isn't a size such as 1280x720, or \"launcher\".") }
+        }
+
+        func run() async throws {
+            let status = try await launcherStatus(bottle)
+            let found = try find(game, in: status)
+            var window = status.bottle.settings.launcher?.gameWindows?[found.id]
+            if size != nil || fullScreen != nil {
+                if size == "launcher" && fullScreen == true { throw ValidationError("Full screen needs a window size.") }
+                if fullScreen != nil && size == nil && window == nil { throw ValidationError("Full screen needs a window size, such as 1280x720.") }
+                if size != "launcher" {
+                    var new = window ?? GameWindow()
+                    if let size, let wanted = DesktopSize(size) { new.size = wanted }
+                    if let fullScreen { new.startsInFullScreen = fullScreen }
+                    window = new
+                } else {
+                    window = nil
+                }
+                try await workspace.runner.setGameWindow(window, for: found.id, in: status.id)
+            }
+            guard let window else { return print("Window: as the launcher wants") }
+            print("Window: \(window.size), starts \(window.startsInFullScreen ? "in full screen" : "as a window")")
+            if let engine = try? workspace.engines.engine(status.bottle.settings.engine), !engine.showsDesktopsAtAnySize {
+                printError("Note: \(Engine.windowCaution)")
+            }
         }
     }
 

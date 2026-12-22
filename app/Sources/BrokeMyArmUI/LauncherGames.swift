@@ -82,6 +82,7 @@ struct LauncherGameRow: View {
             }
             .help(game.folder)
             Spacer(minLength: 12)
+            GameWindowMenu(game: game, status: status, model: model)
             LauncherPlayButton(game: game, status: status, model: model)
         }
         .contentShape(Rectangle())
@@ -93,6 +94,40 @@ struct LauncherGameRow: View {
         let drive = game.folder.prefix(2).uppercased(), size = game.size.map { $0.formatted(.byteCount(style: .file)) }
         let parts = [size, drive == "C:" ? nil : "on drive \(drive)"].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+}
+
+/// The window a launcher's game runs in.
+private struct GameWindowMenu: View {
+    let game: LauncherGame
+    let status: LauncherStatus
+    let model: AppModel
+
+    private static let sizes = [DesktopSize(width: 1024, height: 768), .standard, DesktopSize(width: 1920, height: 1080), DesktopSize(width: 2560, height: 1440)]
+    private var window: GameWindow? { status.bottle.settings.launcher?.gameWindows?[game.id] }
+
+    var body: some View {
+        Menu {
+            Picker("Window", selection: Binding { window?.size } set: { size in set(size.map { GameWindow(size: $0, startsInFullScreen: window?.startsInFullScreen ?? false) }) }) {
+                Text("As the Launcher Wants").tag(DesktopSize?.none)
+                ForEach(Self.sizes, id: \.self) { Text("\(String($0.width)) × \(String($0.height))").tag(DesktopSize?.some($0)) }
+                if let size = window?.size, !Self.sizes.contains(size) { Text("\(String(size.width)) × \(String(size.height))").tag(DesktopSize?.some(size)) }
+            }
+            .pickerStyle(.inline)
+            Toggle("Start in Full Screen", isOn: Binding { window?.startsInFullScreen ?? false } set: { on in
+                if var new = window { new.startsInFullScreen = on; set(new) }
+            })
+            .disabled(window == nil || model.engine(for: status.bottle)?.showsDesktopsAtAnySize != true)
+            if model.engine(for: status.bottle)?.showsDesktopsAtAnySize != true { Text(Engine.windowCaution) }
+        } label: {
+            Label("Window of \(game.name)", systemImage: window == nil ? "macwindow" : "macwindow.badge.plus").labelStyle(.iconOnly)
+        }
+        .menuStyle(.borderlessButton).fixedSize()
+        .help(window.map { "Its window: \($0.size)\($0.startsInFullScreen ? ", full screen" : "")" } ?? "Its window: as the launcher wants")
+    }
+
+    private func set(_ new: GameWindow?) {
+        Task { await model.setGameWindow(new, for: game.id, in: status.id) }
     }
 }
 

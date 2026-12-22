@@ -159,7 +159,7 @@ public struct LaunchPlan: Sendable, Hashable {
 
     /// Wine reads a desktop's name up to a comma or space, so keep plain letters and
     /// put hyphens for the rest: "Need for Speed™" becomes "Need-for-Speed".
-    private static func desktopName(_ title: String) -> String {
+    static func desktopName(_ title: String) -> String {
         title.folding(options: .diacriticInsensitive, locale: nil).prefix(80)
             .split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.joined(separator: "-")
     }

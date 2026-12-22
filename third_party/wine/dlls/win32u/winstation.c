@@ -937,11 +937,11 @@ static HANDLE get_winstations_dir_handle(void)
 }
 
 /***********************************************************************
- *           get_default_desktop
+ *           get_app_desktop
  *
- * Get the name of the desktop to use for this app if not specified explicitly.
+ * Get the desktop that this program's own settings name, if they name one.
  */
-static const WCHAR *get_default_desktop( void *buf, size_t buf_size )
+static const WCHAR *get_app_desktop( void *buf, size_t buf_size )
 {
     const WCHAR *p, *appname = RtlGetCurrentPeb()->ProcessParameters->ImagePathName.Buffer;
     KEY_VALUE_PARTIAL_INFORMATION *info = buf;
@@ -949,12 +949,10 @@ static const WCHAR *get_default_desktop( void *buf, size_t buf_size )
     HKEY tmpkey, appkey;
     DWORD len;
 
-    static const WCHAR defaultW[] = {'D','e','f','a','u','l','t',0};
-
     if ((p = wcsrchr( appname, '/' ))) appname = p + 1;
     if ((p = wcsrchr( appname, '\\' ))) appname = p + 1;
     len = lstrlenW(appname);
-    if (len > MAX_PATH) return defaultW;
+    if (len > MAX_PATH) return NULL;
     memcpy( buffer, appname, len * sizeof(WCHAR) );
     asciiz_to_unicode( buffer + len, "\\Explorer" );
 
@@ -970,6 +968,25 @@ static const WCHAR *get_default_desktop( void *buf, size_t buf_size )
             if (len) return (const WCHAR *)info->Data;
         }
     }
+
+    return NULL;
+}
+
+/***********************************************************************
+ *           get_default_desktop
+ *
+ * Get the name of the desktop to use for this app if not specified explicitly.
+ */
+static const WCHAR *get_default_desktop( void *buf, size_t buf_size )
+{
+    KEY_VALUE_PARTIAL_INFORMATION *info = buf;
+    const WCHAR *name;
+    HKEY appkey;
+    DWORD len;
+
+    static const WCHAR defaultW[] = {'D','e','f','a','u','l','t',0};
+
+    if ((name = get_app_desktop( buf, buf_size ))) return name;
 
     /* @@ Wine registry key: HKCU\Software\Wine\Explorer */
     if ((appkey = reg_open_hkcu_key( "Software\\Wine\\Explorer" )))
@@ -991,6 +1008,8 @@ void winstation_init(void)
 {
     RTL_USER_PROCESS_PARAMETERS *params = RtlGetCurrentPeb()->ProcessParameters;
     WCHAR *winstation = NULL, *desktop = NULL, *buffer = NULL;
+    const WCHAR *own;
+    char own_buffer[4096];
     HANDLE handle, dir = NULL;
     OBJECT_ATTRIBUTES attr;
     UNICODE_STRING str;
@@ -1034,10 +1053,12 @@ void winstation_init(void)
             }
         }
     }
-    if (buffer || !NtUserGetThreadDesktop( GetCurrentThreadId() ))
+    /* A program that has a desktop of its own in the registry goes there, even if
+       its parent, which handed one down, is on another. */
+    own = desktop ? NULL : get_app_desktop( own_buffer, sizeof(own_buffer) );
+    if (buffer || own || !NtUserGetThreadDesktop( GetCurrentThreadId() ))
     {
-        char buffer[4096];
-        str.Buffer = (WCHAR *)(desktop ? desktop : get_default_desktop( buffer, sizeof(buffer) ));
+        str.Buffer = (WCHAR *)(desktop ? desktop : own ? own : get_default_desktop( own_buffer, sizeof(own_buffer) ));
         str.Length = str.MaximumLength = lstrlenW( str.Buffer ) * sizeof(WCHAR);
         InitializeObjectAttributes( &attr, &str, OBJ_CASE_INSENSITIVE | OBJ_OPENIF, handle, NULL );
 

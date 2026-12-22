@@ -32,6 +32,13 @@ struct StorageTests {
         #expect(app.program == nil)
         app.model.startMoving(ref)
         #expect(app.model.moving == nil)
+        // Nothing is deleted from under it.
+        await app.model.remove(ref, deletingFiles: true)
+        #expect(app.model.notice != nil && app.model.entry(ref) != nil)
+        app.model.notice = nil
+        await app.model.deleteBottle(ref.bottle)
+        #expect(app.model.notice != nil && app.model.entry(ref) != nil)
+        app.model.notice = nil
 
         try await eventually("the end of the move") { app.model.moves.isEmpty }
         #expect(app.model.notice == nil)

@@ -569,7 +569,7 @@ public final class AppModel {
     /// Takes the game off the list. Ask the person before deleting anything along with it.
     /// - Parameter deletingBottle: Only works for `GameFiles.hasOwnBottle`.
     public func remove(_ ref: GameRef, deletingFiles: Bool = false, deletingBottle: Bool = false) async {
-        guard let entry = entry(ref) else { return }
+        guard let entry = entry(ref), !refusesWhileMoving(ref.bottle) else { return }
         await finishSaving()
         do {
             try await workspace.bottles.removeGame(ref.game, in: ref.bottle, deletingFiles: deletingFiles, deletingBottle: deletingBottle)

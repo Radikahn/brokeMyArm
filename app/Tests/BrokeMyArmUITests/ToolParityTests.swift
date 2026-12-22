@@ -39,7 +39,7 @@ struct ToolParityTests {
         "adoptRunningGames": .none("The app's own bookkeeping when it starts."),
         "answer": .none("Only the person answers an assistant's question."),
         "cancelAdditions": .none("For quitting the app."), "cancelMoves": .none("For quitting the app."),
-        "isMoving": .tool("cancel_job"),
+        "isMoving": .none("Tells a view what to turn off."),
         "dismissReport": .none("Closes a message in the window."),
         "entry": .none("Looks up a game for a view."),
         "finishSaving": .none("Waits for the app's own saves."),

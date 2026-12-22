@@ -34,6 +34,7 @@ extension AppModel {
 
     /// Deletes a bottle with everything in it, damaged or not. Ask the person first.
     public func deleteBottle(_ id: Bottle.ID) async {
+        if refusesWhileMoving(id) { return }
         if installation(id) != nil { return await cancelInstallation(id) }
         await finishSaving()
         do {

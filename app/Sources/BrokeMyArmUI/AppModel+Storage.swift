@@ -96,6 +96,14 @@ extension AppModel {
     /// Whether a game of this bottle is on its way, so that nothing in it can start.
     public func isMoving(in bottle: Bottle.ID) -> Bool { moves.keys.contains { $0.bottle == bottle } }
 
+    /// Says why nothing is deleted from a bottle that a game is moving in or out of.
+    /// The person confirmed what was there before the move.
+    func refusesWhileMoving(_ bottle: Bottle.ID) -> Bool {
+        guard isMoving(in: bottle) else { return false }
+        notice = Notice(title: "A game is being moved", message: "Wait until it has moved, or stop the move first.")
+        return true
+    }
+
     /// Stops a move, which leaves the game where it was.
     public func cancelMove(_ ref: GameRef) { moves[ref]?.work?.cancel() }
 

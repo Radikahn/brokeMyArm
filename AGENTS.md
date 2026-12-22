@@ -17,7 +17,13 @@ BrokeMyArm is an open source macOS app for running Windows games and programs on
 ```sh
 git config core.hooksPath .githooks          # enforces the first three rules
 engine=$(tools/fetch-prebuilt-engine.sh)     # ready-made Wine + DXMT
-tests/run-probes.sh "$engine"                # should print four PASS lines
+tests/run-probes.sh "$engine"                # four PASS lines and two KNOWN ones
+```
+
+DXMT can't draw in a window with that engine. When you need it to, use the older Wine that DXMT's own CI uses (five PASS and one KNOWN: it can't run 32-bit DirectX 9 and older):
+
+```sh
+engine=$(tools/fetch-prebuilt-engine.sh wine-8.16-3shain)
 ```
 
 ## Where things go

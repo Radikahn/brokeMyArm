@@ -130,7 +130,13 @@ static NSString* WineLocalizedString(unsigned int stringID)
             @{
                 @"NSQuotedKeystrokeBinding" : @"",
                     @"NSRepeatCountBinding" : @"",
-                @"ApplePressAndHoldEnabled" : @NO
+                @"ApplePressAndHoldEnabled" : @NO,
+                /* Our view takes text input, so macOS offers to fill in passwords
+                   and one-time codes there. In a sandbox it can't start the service
+                   for that, and tries again hundreds of times a second. The first
+                   name is for macOS 27, the second for macOS 26. */
+                @"NSAutoFillHeuristicsEnabled" : @NO,
+                @"NSAutoFillHeuristicControllerEnabled" : @NO
             };
 
             [[NSUserDefaults standardUserDefaults] registerDefaults:defaults];

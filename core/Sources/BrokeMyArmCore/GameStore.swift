@@ -145,7 +145,7 @@ extension BottleStore {
     }
 
     /// A bottle name that isn't taken, made from the game's.
-    private func freeBottleName(for name: String) throws -> String {
+    func freeBottleName(for name: String) throws -> String {
         var base = String(name.trimmingCharacters(in: .whitespacesAndNewlines).drop { $0 == "-" || $0 == " " }.prefix(90)).trimmingCharacters(in: .whitespaces)
         if (try? BottleSettings.validateName(base)) == nil { base = "Game" }
         var candidate = base, number = 2

@@ -127,3 +127,45 @@ CodeWeavers' [changelog](https://www.codeweavers.com/crossover/changelog) names 
 The test also checks HTTPS by itself, in 32 and 64 bits: a good certificate is accepted once the prefix trusts its authority, and one from another authority, for another name or from the past is refused. By hand, we also checked two public websites against the certificates that Wine takes from macOS.
 
 It can't show that a real launcher works. Its pages are one colour drawn with Direct3D 11, not Chromium, and it doesn't sign in anywhere.
+
+## The first real try
+
+Do Steam first, then the EA app. You need an engine whose `engine.json` lists `browser-arguments` (`local-wine-12.0-rc3-dxmt-0.81-c4534ec9` is installed on this Mac and does; `engine/build.sh` makes others) and the app built with `app/build.sh`. Both go the same way up to the launcher's window. In the commands, `bma` is `app/build/BrokeMyArm.app/Contents/MacOS/bma`.
+
+### Steam
+
+1. In the app, **File > Install a Launcher**, choose Steam, **Open the Official Page** and download `SteamSetup.exe`.
+2. **Choose Installer**, leave the games folder on (`~/Games/Steam`, drive D:), **Install Without the Sandbox**. If it warns that the engine can't show a launcher's pages, stop and get a newer engine.
+3. Click through the installer. Steam then updates itself for a few minutes and shows its sign-in window. Sign in.
+4. In Steam, **Settings > Storage**, add drive D: and make it the default. Install a small game you own that has no anti-cheat.
+5. The game appears on the Steam page and in All Games. Press **Play**. Quit it from its own menu, then check that Steam still runs.
+
+When something fails, the Steam page has **Show Logs**, the engine and **Advanced** (log detail). `bma launcher games Steam` says what the app sees.
+
+| Problem | Look at | Try |
+|---|---|---|
+| Black window | `pgrep -fl steamwebhelper` has to show `--in-process-gpu`. The log may say "cross-process" | Sign-in may still work behind it. Then change `browserArguments` in `recipes/steam/launcher.json` by adding `--single-process`, and add `"arguments": ["-no-cef-sandbox", "-cef-single-process", "-noverifyfiles"]`. Run `app/build.sh`, **Stop Everything**, open Steam again |
+| Still black | Same | Add `--disable-d3d11 --enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader` to the switches. If nothing works, port the Mac driver patch from [above](#the-biggest-obstacle-the-window-stays-black) |
+| Window can't connect, or 0x3008 | Is the Mac online? | Quit Tailscale, then **Stop Everything** and open Steam again |
+| Sign-in fails or waits forever | Log lines with `bcrypt`, `ncrypt`, `secur32` or `winhttp` | Try the QR code, then the password |
+| Download stalls | `bma launcher games Steam` (percent, paused), free space on the page's Drives | Pause and resume in Steam; quit Tailscale; **Stop Everything** and open again |
+| No window after a crash | | Delete `SingletonLock` in Steam's `htmlcache` folder in the bottle |
+
+### EA app
+
+1. **File > Install a Launcher**, choose EA app, **Open the Official Page**, download `EAappInstaller.exe`.
+2. **Choose Installer**, keep the games folder (`~/Games/EA app`), **Install Without the Sandbox**.
+3. Click through. It downloads about 2.5 GB, then shows its sign-in window. Sign in.
+4. In its settings, set the download location to a folder on drive D:. Install a small game without kernel anti-cheat.
+5. The game appears on the EA app page. Press **Play**. Quit it from its own menu, then check that the EA app still runs. It has no known way to be asked to quit: use its own menu, or **Stop Everything**.
+
+A game that is still downloading may already look ready in our list, because the EA app's own list is encrypted.
+
+| Problem | Look at | Try |
+|---|---|---|
+| Black or empty window, or none | `pgrep -fl EADesktop` has to show `--in-process-gpu` and not `--disable-gpu` | In `recipes/ea-app/launcher.json`, add `--no-sandbox` to `browserArguments`, run `app/build.sh`, **Stop Everything**, open again |
+| Asks to be installed again and again | Log lines about `EABackgroundService` | **Stop Everything**, open again. Then **Remove** it and install once more |
+| Installer fails | The log. It needs Mono, which the engine includes | Run the installer again from the page |
+| Window can't connect, or sign-in fails | Log lines with `winhttp`, `bcrypt`, `secur32` | Quit Tailscale, **Stop Everything**, open again |
+| Download stalls | Free space on the page's Drives | Pause and resume; quit Tailscale; **Stop Everything** |
+| Play does nothing | The log | Start the game in the EA app itself |

@@ -36,6 +36,10 @@ let launcherChecks = [
         test.wine.state.withLock { $0.processes[prefix] = [TestLauncher.process(1), TestLauncher.process(2, game: "Lunar Drift")] }
         try app.see("Comet Chess")
         try app.checkLabels("a launcher's page")
+        try app.press("Advanced")
+        try app.checkLabels("a launcher's advanced settings")
+        try app.press("Show Logs")
+        try app.expect("the log window") { Driver.windows.contains { $0.title.contains("Log") } }
         try app.press("Quit Lunar Drift")
         try app.press("Quit Game")
         try app.expect("only the game ended") { test.wine.state.withLock { $0.signals.map(\.pid) } == [2] }

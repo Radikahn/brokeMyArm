@@ -3,18 +3,20 @@ import SwiftUI
 
 /// DLL overrides and environment variables, which belong to the bottle.
 struct AdvancedSettings: View {
-    let entry: GameEntry
+    let bottle: Bottle
+    /// Says who else these settings apply to, after the first sentence. May be empty.
+    let sharedWith: String
     let model: AppModel
     @State private var dll = ""
     @State private var load = DLLOverride.nativeThenBuiltin
     @State private var variable = ""
     @State private var value = ""
 
-    private var settings: BottleSettings { entry.bottle.settings }
+    private var settings: BottleSettings { bottle.settings }
 
     var body: some View {
         FootNote(text: "Mods often bring a DLL that Windows has too, such as dinput8 or d3d11. Add it here so that the game loads the mod's own."
-            + (model.isAlone(entry) ? "" : " These settings apply to every game in this bottle."))
+            + sharedWith)
         ForEach(settings.dllOverrides.sorted { $0.key < $1.key }, id: \.key) { name, order in
             HStack {
                 Text(name + ".dll").monospaced()
@@ -40,11 +42,11 @@ struct AdvancedSettings: View {
             TextField("Value", text: $value, prompt: Text("Value")).labelsHidden().onSubmit(addVariable)
             Button("Add", action: addVariable).disabled(variableName.isEmpty).accessibilityLabel("Add variable")
         }
-        Picker("Log detail", selection: Binding { settings.logDetail } set: { new in model.updateBottle(entry.bottle.id) { $0.logDetail = new } }) {
+        Picker("Log detail", selection: Binding { settings.logDetail } set: { new in model.updateBottle(bottle.id) { $0.logDetail = new } }) {
             ForEach(LogDetail.allCases, id: \.self) { Text($0.title).tag($0) }
         }
         FootNote(text: settings.logDetail.explanation, isWarning: settings.logDetail == .detailed)
-        if entry.isSandboxed { FootNote(text: "The sandbox only passes on variables that start with WINE, DXMT_, DXVK_, MTL_, MVK_ or LC_, and LANG.") }
+        if bottle.settings.sandbox { FootNote(text: "The sandbox only passes on variables that start with WINE, DXMT_, DXVK_, MTL_, MVK_ or LC_, and LANG.") }
     }
 
     private var options: some View {
@@ -70,8 +72,8 @@ struct AdvancedSettings: View {
         value = ""
     }
 
-    private func setOverride(_ name: String, _ order: DLLOverride?) { model.updateBottle(entry.bottle.id) { $0.dllOverrides[name] = order } }
-    private func setVariable(_ name: String, _ text: String?) { model.updateBottle(entry.bottle.id) { $0.environment[name] = text } }
+    private func setOverride(_ name: String, _ order: DLLOverride?) { model.updateBottle(bottle.id) { $0.dllOverrides[name] = order } }
+    private func setVariable(_ name: String, _ text: String?) { model.updateBottle(bottle.id) { $0.environment[name] = text } }
 }
 
 private struct RemoveButton: View {

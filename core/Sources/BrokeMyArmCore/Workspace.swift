@@ -15,7 +15,8 @@ public struct Workspace: Sendable {
     }
 
     /// The standard directories, unless these variables say otherwise:
-    /// `BMA_CACHE` (engines are in its `engines` folder), `BMA_BOTTLES`, `BMA_SANDBOX_TOOL`.
+    /// `BMA_CACHE` (engines are in its `engines` folder), `BMA_BOTTLES`, `BMA_SANDBOX_TOOL`,
+    /// `BMA_RECIPES`.
     public static func standard(environment: [String: String] = ProcessInfo.processInfo.environment) -> Workspace {
         func directory(_ variable: String) -> URL? {
             environment[variable].flatMap { $0.isEmpty ? nil : URL(filePath: $0, directoryHint: .isDirectory) }
@@ -26,7 +27,7 @@ public struct Workspace: Sendable {
             enginesDirectory: cache.appending(path: "engines", directoryHint: .isDirectory),
             bottlesDirectory: bottles,
             sandboxTool: environment["BMA_SANDBOX_TOOL"].map { URL(filePath: $0) } ?? find("sandboxed-wine", inRepo: "tools/sandbox/sandboxed-wine"),
-            recipesDirectory: find("recipes", inRepo: "recipes"))
+            recipesDirectory: directory("BMA_RECIPES") ?? find("recipes", inRepo: "recipes"))
     }
 
     /// Looks in the app's resources, then in the repo that contains this program.

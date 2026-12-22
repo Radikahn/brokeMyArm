@@ -6,6 +6,8 @@ struct FoldersSection: View {
     let bottle: Bottle
     let model: AppModel
     let isBusy: Bool
+    /// What else to say under the drives.
+    var note: String?
     @State private var status: [FolderStatus] = []
     @State private var pending: (url: URL, notes: [FolderNote])?
 
@@ -24,7 +26,7 @@ struct FoldersSection: View {
         } header: {
             Text("Drives")
         } footer: {
-            Text("Programs in the bottle see these folders as drives, and can change everything in them.").font(.callout).foregroundStyle(.secondary)
+            Text("Programs in the bottle see these folders as drives, and can change everything in them." + (note.map { " " + $0 } ?? "")).font(.callout).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         // Again when the folders change, or a game ends and may have written to them.

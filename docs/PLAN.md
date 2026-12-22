@@ -66,7 +66,7 @@ Directories appear when they have something in them.
 3. **Core and tests.** `bma` creates bottles and runs programs with a chosen method. `tools/game-test` takes pictures and counts frames with nobody watching.
 4. **App.** It installs games or adds installed ones, plays them, and changes their settings.
 
-**Phase two** was built in the early hours of 22 December 2026, with the display off. The owner tried it in the morning, and what they found is fixed. What only a person can check, and nobody has yet, is listed [below](#what-to-check-in-person).
+**Phase two, launchers and assistants,** ended the same day. It was built in the early hours, with the display off. The owner tried it in the morning, and what they found is fixed. What only a person can check, and nobody has yet, is listed [below](#what-to-check-in-person).
 
 5. **Launchers.** Steam, the EA app, GOG Galaxy, the Epic Games Launcher, Ubisoft Connect and Battle.net, with games installed anywhere on the Mac. The owner installed the real Steam and EA app the same morning, signed in and played a game from each. The other four have only been tested with a pretend launcher.
 6. **MCP server.** An assistant such as Claude can set up, start and debug everything the app can.
@@ -77,12 +77,13 @@ It also added games on any disk and moving them, what takes space, snapshots, en
 **Later:**
 
 8. **Mods for Most Wanted.** This is what the owner wants to do with it. Files that replace the game's own, DLLs such as an ASI loader's `dinput8.dll`, and mod tools in the game's bottle. Snapshots already are the way back.
-9. **Breadth.** DXVK, D3DMetal import, Silent Hill 2, packaged builds.
-10. **ARM64 engine,** before macOS 28.
+9. **More with launchers.** A button that gives a launcher a game that is already on the Mac, which takes [commands](launchers.md#a-game-that-is-already-on-the-mac) so far. A try of GOG Galaxy, the Epic Games Launcher, Ubisoft Connect and Battle.net.
+10. **Breadth.** DXVK, D3DMetal import, Silent Hill 2, packaged builds.
+11. **ARM64 engine,** before macOS 28.
 
-### Left over from phase one
+### Left over
 
-Done since:
+Done since phase one:
 
 - A test clicks through the whole app from the inside (`swift run --package-path app click-through`, see [app/README.md](../app/README.md)).
 - Real installers made with common tools (7-Zip's `.exe` and `.msi`, and the setup programs of NSIS, Inno Setup and the WiX Toolset), an installer in Downloads and "let the game decide" are checked with a real engine by `core/installers-test.sh`.
@@ -93,7 +94,8 @@ Still open:
 
 - **Needs a person or the display:** see [What to check in person](#what-to-check-in-person).
 - **GOG Galaxy, the Epic Games Launcher, Ubisoft Connect and Battle.net** haven't been tried. See [launchers.md](launchers.md#setting-one-up).
-- **Most Wanted with Reverberation on** repeats its sounds, on Wine 8.16 and on our own engine. Its recipe turns the setting off. The sound that repeated in Hot Pursuit Remastered had another cause, which is fixed.
+- **Most Wanted with Reverberation on** repeats its sounds, on Wine 8.16 and on our own engine. Its recipe turns the setting off. The sound that repeated in Hot Pursuit Remastered had another cause, which is fixed. This one may be the game's own reverberation taking too long under Rosetta. Nobody has measured it.
+- **Hot Pursuit Remastered** crashes as it quits, each time at the same place and after it has saved, so nothing is lost.
 - **`tools/game-test`** doesn't measure speed over time, send input, record sound or test full screen. Nobody has needed it enough to build it.
 - **Keys sent into Wine** during a `tools/game-test` run with the screen locked didn't reach the game, and we don't know why.
 

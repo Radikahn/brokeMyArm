@@ -43,6 +43,8 @@ public struct Engine: Identifiable, Hashable, Sendable {
 
     /// The fix for the fault described in docs/feasibility.md, "32-bit programs can crash at random".
     static let modeSwitchFix = "wow64-mode-switch"
+    /// The fix for a Wine desktop that loses what the program in it prints.
+    static let desktopOutputFix = "desktop-output"
     /// The ready-made engine that Most Wanted has been played on for hours.
     static let provenID = "prebuilt-wine-8.16-3shain-dxmt-0.81"
 
@@ -51,6 +53,9 @@ public struct Engine: Identifiable, Hashable, Sendable {
         guard bitness == .bits32, manifest?.fixes?.contains(Self.modeSwitchFix) != true else { return nil }
         return "On this engine, 32-bit programs can crash or hang at random. Starting them again often works."
     }
+
+    /// Whether the log misses what a game prints when it has a window size.
+    public var losesOutputInDesktop: Bool { manifest?.fixes?.contains(Self.desktopOutputFix) != true }
 
     /// What to call the engine, such as "Wine 8.16 with DXMT 0.81".
     public var displayName: String {

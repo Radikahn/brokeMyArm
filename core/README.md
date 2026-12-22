@@ -65,7 +65,7 @@ New bottles use the latest engine built from source, if there is one (`built` in
 ```sh
 swift test --package-path core         # the library, without Wine
 core/integration-test.sh "$engine"     # bma with a real engine
-core/logs-test.sh "$engine"            # what runs in a bottle and what it logs, with a real engine
+tools/test-turn core/logs-test.sh "$engine"  # what runs in a bottle and what it logs, with a real engine and small windows
 tools/test-turn core/mcp-test.sh "$engine"   # bma mcp with a real engine and a small window
 ```
 
@@ -238,7 +238,7 @@ With `BMA_BOTTLES` set, the app isn't opened, so something else has to answer th
 
 Two things that a model can't guess, and that answers therefore say:
 
-- A game with a window size runs in Wine's desktop, and its log misses what the program itself prints.
+- A game with a window size runs in Wine's desktop. On an engine without the fix `desktop-output`, its log misses what the program itself prints.
 - A sandboxed program only gets the environment variables of Wine and the graphics layers.
 
 ### How it works

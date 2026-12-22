@@ -76,6 +76,20 @@ struct ToolTests {
         #expect(log["started_with"]?.items?.contains("Engine: engine-1") == true)
     }
 
+    /// This engine's log has what the program printed, so there's nothing to undo.
+    @Test func noWindowAdviceWithTheFix() async throws {
+        let test = try await TestServer(patience: .milliseconds(200))
+        try test.test.directory.file("engines/engine-1/engine.json", Data(#"{"manifestVersion": 1, "fixes": ["desktop-output"]}"#.utf8))
+        _ = try await test.call("update_game", ["game": "Tiny Orbit", "window": "1280x720"])
+        let playing = try await test.call("play_game", ["game": "Tiny Orbit"])
+        try test.log("wine: Unhandled page fault on read access to 00000010\n")
+        test.test.wine.state.withLock { $0.programs[0] }.end(.exited(5))
+        test.test.wine.state.withLock { $0.servers = [] }
+        let ended = try await test.call("wait_for_job", ["job": playing["job"]!, "seconds": 5])
+        #expect(ended["result"]?["ended"] == "crashed")
+        #expect(ended["result"]?["ideas"]?.items?.contains { $0.text?.contains("window \"game\"") == true } == false)
+    }
+
     @Test func aGameThatSomethingElseStarted() async throws {
         let test = try await TestServer()
         _ = try await test.test.runner.launch(game: test.ref.game, in: test.ref.bottle)

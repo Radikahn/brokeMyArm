@@ -13,7 +13,7 @@ $bma run "My game" ~/Games/MyGame/game.exe --method wine -- -windowed
 $bma logs "My game"
 ```
 
-New bottles use the latest engine built from source, if there is one, and otherwise the ready-made one with the newest Wine. `bottle create --engine` picks another. That ready-made engine can't show DirectX 10 and 11 games in a window. `$bma engines` lists each engine's limits.
+New bottles use the latest engine built from source, if there is one (`built` in its `engine.json`, or else the date of its folder), and otherwise the ready-made one with the newest Wine. `bottle create --engine` picks another. That ready-made engine can't show DirectX 10 and 11 games in a window. `$bma engines` lists each engine's limits.
 
 `bma help` lists the other commands. `bma run` exits with the program's exit code, or 125 if the program couldn't be started.
 

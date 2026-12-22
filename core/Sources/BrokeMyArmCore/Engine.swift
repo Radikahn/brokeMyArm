@@ -158,10 +158,11 @@ public struct EngineStore: Sendable {
 
     /// Installed engines, best default first: engines we built, which have a
     /// manifest, starting with the latest build. Then ready-made ones, starting with
-    /// the highest name in Finder order, which is the newest Wine.
+    /// the highest name in Finder order, which is the newest Wine. A folder ending in
+    /// ".part" is an engine that is still being built or copied.
     public func all() -> [Engine] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        return names.filter { !$0.hasPrefix(".") }
+        return names.filter { !$0.hasPrefix(".") && !$0.hasSuffix(".part") }
             .compactMap { Engine(directory: directory.appending(path: $0, directoryHint: .isDirectory)) }
             .sorted {
                 switch ($0.manifest != nil, $1.manifest != nil) {

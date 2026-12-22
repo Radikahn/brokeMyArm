@@ -148,6 +148,7 @@ struct MethodTests {
         try TestWorkspace.addEngine("wine-10", in: directory)
         try TestWorkspace.addEngine("wine-11", dxmt: false, in: directory)
         try directory.file("engines/not-an-engine/readme.txt")
+        try TestWorkspace.addEngine("wine-12.part", in: directory)
         #expect(store.all().map(\.id) == ["wine-11", "wine-10", "wine-9"])
 
         // Names of our own builds end in a hash, so they say nothing about age.

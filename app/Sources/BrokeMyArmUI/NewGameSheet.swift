@@ -85,7 +85,7 @@ public struct NewGameSheet: View {
                 } else if let program = sheet.program {
                     LabeledContent("Program to play", value: program.relativePath)
                 }
-                LabeledContent("Copied from") {
+                LabeledContent(sheet.location == .inPlace ? "Found in" : "Copied from") {
                     let path = sheet.found.map { ($0.source.path as NSString).abbreviatingWithTildeInPath } ?? ""
                     Text(path).lineLimit(1).truncationMode(.middle).help(path)
                 }

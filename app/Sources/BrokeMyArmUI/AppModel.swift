@@ -83,6 +83,7 @@ public final class AppModel {
     /// session of the app started.
     @ObservationIgnored private var watched: Set<GameRef> = []
     @ObservationIgnored private var wasStopped: Set<Bottle.ID> = []
+    @ObservationIgnored private var cancelled: Set<Bottle.ID> = []
     @ObservationIgnored private var lastSave: Task<Void, Never>?
     /// Saves that aren't on the disk yet.
     @ObservationIgnored private var unsaved = 0
@@ -488,9 +489,10 @@ public final class AppModel {
         do {
             installed[id] = try await workspace.bottles.installedPrograms(in: id)
         } catch is CancellationError {
-        } catch CoreError.bottleNotFound {
-            // Cancelling stops the installer first and deletes its bottle right after.
         } catch {
+            // Cancelling stops the installer first and deletes its bottle right after,
+            // so the search may find the bottle half gone.
+            guard !cancelled.contains(id), (try? workspace.bottles.bottle(id)) != nil else { return }
             installed[id] = []
             show(error, title: "The bottle can't be searched")
         }
@@ -523,6 +525,8 @@ public final class AppModel {
 
     /// Stops the installer and deletes its bottle. Ask the person first.
     public func cancelInstallation(_ id: Bottle.ID) async {
+        cancelled.insert(id)
+        defer { cancelled.remove(id) }
         do {
             if isInstalling(id) { await stop(id) }
             try await workspace.bottles.delete(id)

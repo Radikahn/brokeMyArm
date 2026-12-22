@@ -52,6 +52,11 @@ static inline void open_window(void)
     D3D11_VIEWPORT v = {0, 0, WIDTH, HEIGHT, 0, 1};
     ID3D11DeviceContext_RSSetViewports(context, 1, &v);
     ID3D11DeviceContext_OMSetRenderTargets(context, 1, &target, NULL);
+    /* Triangles count whichever way they face. */
+    D3D11_RASTERIZER_DESC r_desc = {.FillMode = D3D11_FILL_SOLID, .CullMode = D3D11_CULL_NONE, .DepthClipEnable = TRUE};
+    ID3D11RasterizerState *both_sides;
+    must(ID3D11Device_CreateRasterizerState(device, &r_desc, &both_sides), "CreateRasterizerState");
+    ID3D11DeviceContext_RSSetState(context, both_sides);
     ID3D11DeviceContext_IASetPrimitiveTopology(context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 }
 

@@ -11,8 +11,9 @@
 static const char source[] =
     "cbuffer C : register(b0) { float4 place; float4 colour; };\n"
     "float4 vs(uint i : SV_VertexID) : SV_Position {\n"
-    "  float2 c[6] = {{0,0},{1,0},{0,1},{0,1},{1,0},{1,1}};\n"
-    "  return float4(place.xy + c[i] * place.zw, 0, 1); }\n"
+    /* Two triangles that make a square. */
+    "  float2 c = float2((i == 1 || i >= 4) ? 1.0 : 0.0, (i == 2 || i == 3 || i == 5) ? 1.0 : 0.0);\n"
+    "  return float4(place.xy + c * place.zw, 0, 1); }\n"
     "float4 ps() : SV_Target { return colour; }\n";
 
 static unsigned colour_of(int i, int frame) { return ((unsigned)(i * 2654435761u) ^ (unsigned)frame * 40503u) & 0xffffff; }

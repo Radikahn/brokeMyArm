@@ -1,0 +1,124 @@
+# Need for Speed: Most Wanted (2012)
+
+**It installs, starts and drives.** On the Wine 8.16 engine with DXMT 0.81 the game reaches its title screen, plays its intro film and puts you in the opening drive, with a correct picture at about 60 frames a second in a 1280x720 window. It can't sign in to EA's servers, so there are no online features. Sound, full screen and higher resolutions have not been tested yet.
+
+Tested on 2026-12-21 on a Mac mini (Apple M6, 32 GB) running macOS 27.3, entirely inside `tools/sandbox/sandboxed-wine`.
+
+## Use it
+
+```sh
+brew install innoextract
+recipes/nfs-most-wanted-2012/install.sh /path/to/installer.zip   # about a minute after unzipping
+recipes/nfs-most-wanted-2012/play.sh
+```
+
+`install.sh` also takes the directory that holds `setup.exe`, `data0.bin` and `data2.bin`. It never changes the source, and it stops if the game directory already has files in it, so it can't overwrite a game you have changed. Everything lands in `$BMA_CACHE/games/nfs-most-wanted-2012`:
+
+| Directory | Contents |
+|---|---|
+| `run/game` | The game, 5.6 GB in 2,153 files. Appears as `C:\Games\NFSMW` |
+| `run/prefix` | The Wine prefix. Safe to delete; `play.sh` makes a new one and the game stays |
+| `run/logs` | DXMT's log, `NFS13_d3d11.log` |
+| `logs` | What the scripts log: `install.log`, `unpack-*.log`, `prefix.log`, `wine.log` |
+| `installer`, `setup-files`, `tools` | The unzipped installer, the files taken out of `setup.exe`, and the unpack helper |
+
+Keys: any key at the title screen, then **A** accelerates, **Z** brakes and reverses, the arrow keys steer. The Up arrow does nothing.
+
+`play.sh` settings, all optional: `BMA_DESKTOP=1920x1080` for a bigger window, `BMA_AUDIO=off` for no sound, `BMA_SECONDS=60` to stop by itself, `BMA_HUD=1` for Metal's frame rate overlay. Its header lists the rest.
+
+## Settings and why
+
+| Setting | Why |
+|---|---|
+| Wine 8.16 engine (`wine-8.16-3shain`) | The game is 32-bit DirectX 11. DXMT is the only method we have that runs it, and DXMT can only draw in a window with this Wine. See [docs/feasibility.md](../../docs/feasibility.md) |
+| Wine virtual desktop, 1280x720 | The game asks for an exclusive full-screen mode. Inside a Wine desktop that request stays in the window. The Mac's display stayed at 1920x1080 at 120 Hz during a run |
+| `mscoree`, `mshtml` off | Stops this Wine from opening an "install Mono" dialog in a new prefix |
+| `winedbg.exe` off | A crash ends the game at once and leaves a short log |
+| Game kept outside the prefix | A prefix belongs to one Wine version. This way changing engine doesn't mean unpacking 5.6 GB again |
+| Logs and tools kept outside `run/` | The game can write anywhere in `run/`, and could swap a folder there for a link to your own files. The scripts write nothing there from outside the sandbox, except to create the game and log folders and the `C:\Games\NFSMW` link, after checking that none of them is a link to somewhere else |
+
+Nothing else was needed. The game ran without the redistributables the installer offers (Visual C++, DirectX, PhysX, .NET), without any registry entries, and without the network. It uses Wine's own `d3dcompiler_43`, `xinput1_3`, `dinput8` and `dsound`.
+
+## What works
+
+| What | Result | Evidence |
+|---|---|---|
+| Install | Under a minute from an unzipped installer, from a clean prefix | `logs/install.log` |
+| Start | First frame 3 seconds after the process starts, title screen up by the 20 second picture. No error and no licence prompt | `reports/first/shot-t20000ms-p224-d3d11.png` |
+| Origin notice | After the title screen the game says it must be signed in to EA's servers for its online features (see below). Continue goes on to the intro film | `reports/race2/shot-t100000ms-p224-d3d11.png` |
+| Intro film | Plays to the end | `reports/race2/shot-t130000ms-p224-d3d11.png`, `shot-t180000ms-…` |
+| Opening drive | Road, water, skyline, shadows, sparks, minimap and speedometer drawn correctly at up to 94 MPH | `reports/race2/shot-t480000ms-p224-d3d11.png`, `shot-t490000ms-…` |
+| On the real screen | The owner watched the window during that run and said the driving looked fine | |
+| Keyboard | Key presses sent with `keys.sh` (SendInput inside the prefix) work at the title screen and while driving | the frames above |
+| Game controller | The owner played with an Xbox Wireless Controller over Bluetooth and said it works. The game changed its button prompts to the controller's A and B. Nothing about it has been measured | `reports/pr5-v2/shot-t70000ms-p232-d3d11.png` |
+| Stability | One 10 minute 45 second run with no crash: 36,187 frames | `reports/race2/report.json` |
+
+Paths are under `$BMA_CACHE/games/nfs-most-wanted-2012`. The pictures are the game's back buffer, saved from inside its process by the test harness's `tools/game-test`.
+
+### Frame rate
+
+One run, 1280x720, the game's default graphics settings, sound off, other threads' builds using the machine at the same time. Counted once a second from the number of frames presented:
+
+| Part of the run | Average | Slowest second |
+|---|---|---|
+| Title screen | 58.6 | 55.3 |
+| Intro film | 58.7 | 30.9 |
+| In the game, 6 minutes, mostly standing still | 55.8 | 28.9 |
+| Driving, 30 seconds | 56.4 | 50.3 |
+
+It never went above 61, so the game or DXMT is holding it at 60. The eight slowest seconds were all between 29 and 36 frames, seven of them in one stretch ten minutes in. I don't know the cause. This is not yet the measurement the plan asks for: no race event, no 1920x1080, no frame times.
+
+## What doesn't work
+
+### The installer's own program crashes
+
+`setup.exe` (Inno Setup 5.2.4, a 32-bit Delphi program) dies before showing anything, every time, on both ready-made engines:
+
+```
+0144:err:seh:NtRaiseException Exception frame is not in stack limits => unable to dispatch exception.
+```
+
+It is the crash described under "32-bit programs can crash at random" in [docs/feasibility.md](../../docs/feasibility.md): Wine's 64-bit system call code runs while the processor is still in 32-bit mode. On Wine 11.23 the first fault was a read of 0x2EC5 at `wow64cpu.dll`+0x1135 in six runs out of six, during `GetSystemMetrics(20)`, straight after Delphi's `MakeObjectInstance` wrote a new window procedure thunk into its writable, executable page. The fix is not in this recipe; another thread owns it.
+
+So `install.sh` does what the installer's script does, without its program:
+
+1. `innoextract` takes the files stored in `setup.exe`: eight for the game directory, and the installer's `unarc.dll`.
+2. `unarc-helper.c`, a small Windows program, calls `FreeArcExtract` in that `unarc.dll` with the script's own arguments (`x -o+ -dp<dir>`) for `data0.bin` and then `data2.bin`. It runs in the sandbox.
+
+The archive names, their order and those arguments come from the installer's compiled script, read out of `setup.exe`.
+
+What the installer would also have done and `install.sh` doesn't: offer the redistributables in `Redist/`, make shortcuts, and register an uninstaller. Its script creates no registry entries for the game.
+
+### No online features
+
+After the title screen the game shows an Origin panel: "You must be signed in to the EA servers in order to access the online features of this title", with "Error Code: 80210000" and the choices Continue and Back. Continue carries on without them, to the intro film and the game.
+
+The sandbox gives the game no network, so it can't reach those servers. Nobody has tried it with a network, or with Origin or the EA app installed, and the recipe doesn't try to get round the sign-in.
+
+### Not on the default engine
+
+On the Wine 11.23 engine DXMT can't draw in a window at all, so the game was only run on Wine 8.16. That engine is a stopgap: 32-bit DirectX 9 and older crash on it, though this game doesn't use them.
+
+## Not tested yet
+
+- **Sound.** All the long runs had Wine's audio driver turned off, because they ran late at night on the owner's Mac. The game runs with no sound device. Whether its sound is right, and whether "Reverberation" must be turned off as a public report says, is unknown.
+- **A real keyboard and a mouse.** I only tried key presses made inside Wine. The owner used a controller.
+- **A race event.** The opening drive is free driving to a meeting point.
+- **Saving.** The game wrote `Documents/Criterion Games/Need For Speed(TM) Most Wanted/config.NFS13Save` in the prefix. Nobody has checked that progress survives a restart.
+- **1920x1080, the game's graphics settings, full screen** (`BMA_DESKTOP=off`).
+
+## Open problems
+
+- **The random 32-bit crash could hit the game too.** It didn't in about 15 minutes of running across five starts, but the game makes the same kind of system calls as the programs that do crash.
+- **The slow seconds** in the table above have no explanation yet.
+- **`game-test shot`** (a picture on request) never produced one for this game; pictures at set times (`--shot-at`) work. That is the harness's to fix.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `install.sh` | Unpacks the installer into a fresh prefix |
+| `play.sh` | Starts the game in the sandbox and stops Wine afterwards |
+| `keys.sh`, `sendkeys.c` | Press keys in the running game, for tests with nobody at the keyboard |
+| `unarc-helper.c` | Drives the installer's `unarc.dll` |
+| `common.sh` | Paths and settings shared by the scripts |

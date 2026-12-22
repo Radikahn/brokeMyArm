@@ -144,6 +144,17 @@ def stop_wine(engine, run_dir, process, gently):
     return len(left)
 
 
+def remove_prefix(engine, run_dir):
+    """Deletes a temporary run directory, and the folder outside it that holds the
+    socket of its Wine server."""
+    prefix = run_dir / "prefix"
+    if prefix.is_dir() and not server_running(engine, prefix):
+        info = prefix.stat()
+        servers = Path(f"/private/tmp/.wine-{os.getuid()}")
+        shutil.rmtree(servers / f"server-{info.st_dev:x}-{info.st_ino:x}", ignore_errors=True)
+    shutil.rmtree(run_dir, ignore_errors=True)
+
+
 # ---- the run directory --------------------------------------------------------
 # The program under test can write anywhere in the run directory, so nothing we
 # read from it is trusted: no following links, and sizes are capped.
@@ -325,7 +336,7 @@ class Run:
             command += ["--", windows_path(self.session / "bma-launch64.exe")]
             env = self.environment()
             # Read what Wine prints, to say where a program crashed.
-            watch = faults.Watch(engine, run_dir, self.out / "output.log", "seh" in os.environ.get("WINEDEBUG", ""))
+            watch = faults.Watch(engine, run_dir, self.out / "output.log", "seh" in self.wanted_debug)
             process = subprocess.Popen(
                 command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, start_new_session=True,
@@ -361,14 +372,18 @@ class Run:
             self.collect_logs()
             shutil.rmtree(self.session, ignore_errors=True)
             if temporary:
-                shutil.rmtree(run_dir, ignore_errors=True)
+                remove_prefix(engine, run_dir)
         if killed:
             self.warnings.append(f"had to kill {killed} Wine process(es) left behind")
         return self.report(program, args, engine, run_dir, began, stopped_by, watch)
 
     def environment(self):
         env = dict(os.environ)
-        env["WINEDEBUG"] = env.get("WINEDEBUG", "fixme-all") + "," + faults.DEBUG_CHANNELS
+        for item in self.options.env:  # first, so the additions below aren't lost
+            key, _, value = item.partition("=")
+            env[key] = value
+        self.wanted_debug = env.get("WINEDEBUG", "fixme-all")
+        env["WINEDEBUG"] = self.wanted_debug + "," + faults.DEBUG_CHANNELS
         env.setdefault("MVK_CONFIG_LOG_LEVEL", "1")
         env.setdefault("DXMT_LOG_PATH", windows_path(self.session))
         # No Mono, Gecko, desktop menu entries or crash dialogs, unless asked for.
@@ -379,9 +394,6 @@ class Run:
         env["WINEDLLOVERRIDES"] = overrides.lstrip(";")
         if self.options.renderer:
             env["WINE_D3D_CONFIG"] = f"renderer={self.options.renderer}"
-        for item in self.options.env:
-            key, _, value = item.partition("=")
-            env[key] = value
         return env
 
     def collect_logs(self):

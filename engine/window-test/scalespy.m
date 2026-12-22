@@ -10,6 +10,7 @@
 //   place X Y             move the window's top left corner there
 //   fullscreen            what the green button does
 //   zoom                  what a double click on the title bar does
+//   front                 what macOS tells a window that comes to the front
 //   minimize, restore
 //   click FX FY           a left click at this fraction of the window's content
 //   rightclick FX FY      a right click there
@@ -301,6 +302,12 @@ static void run_step(void) {
     } else if ([verb isEqual:@"fullscreen"]) {
         [window toggleFullScreen:nil];
         pause = 2.5;
+    } else if ([verb isEqual:@"front"]) {
+        // macOS doesn't give a test's app the front, so say what it says to a
+        // window that comes to the front.
+        [(id<NSWindowDelegate>)window.delegate windowDidBecomeKey:
+            [NSNotification notificationWithName:NSWindowDidBecomeKeyNotification object:window]];
+        pause = 1.5;
     } else if ([verb isEqual:@"zoom"]) {
         [window performZoom:nil];
         pause = 1;

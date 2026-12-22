@@ -47,7 +47,7 @@ AGAIN="wait 3; dump back" "$here/scale-run.sh" "$engine" gdi 1280x720 7 \
 "$here/scale-check.py" "$out" gdi again || failed=1
 
 echo "== a start in full screen"
-WINE_PRESENTED_FULLSCREEN=y "$here/scale-run.sh" "$engine" gdi 1280x720 7 "wait 3; click 0.5 0.5; wait 2; dump full" > "$out" 2>&1
+WINE_PRESENTED_FULLSCREEN=y "$here/scale-run.sh" "$engine" gdi 1280x720 7 "wait 3; front; wait 1; dump full" > "$out" 2>&1
 [ -z "${KEEP_OUTPUT:-}" ] || cp "$out" "$KEEP_OUTPUT.full"
 "$here/scale-check.py" "$out" gdi fullscreen || failed=1
 

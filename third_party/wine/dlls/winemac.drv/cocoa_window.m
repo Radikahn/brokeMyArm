@@ -4112,7 +4112,11 @@ void macdrv_view_release_metal_view(WineMetalView *view)
 @end
 
 /* The layer that another process shows. Nothing tells this process when the window changes, so the
- * layer is as large as the pictures drawn into it. The window's process clips it to the window. */
+ * layer is as large as the pictures drawn into it. The window's process clips it to the window.
+ *
+ * Adapted from neutron (tools/wine-dxmt/winemac-remote-metal.patch), under the MIT License:
+ * Copyright (c) 2026 Neutron contributors
+ * https://github.com/codeWonderland/neutron/blob/main/LICENSE */
 @interface WineRemoteMetalLayer : CAMetalLayer
 @end
 

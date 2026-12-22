@@ -178,7 +178,7 @@ static BOOL macdrv_surface_flush(struct window_surface *window_surface, const RE
      * content in the window_surface */
     if ((data = get_win_data(window_surface->hwnd)))
     {
-        if (data->client_view)
+        if (data->client_view && !macdrv_dxmt_owns_view(data->client_view))
         {
             macdrv_set_view_hidden(data->client_view, TRUE);
             data->client_view = NULL;

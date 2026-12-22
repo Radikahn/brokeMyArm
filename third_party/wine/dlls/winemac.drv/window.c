@@ -1705,6 +1705,7 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
 
 done:
     release_win_data(data);
+    macdrv_dxmt_window_pos_changed(hwnd);
 }
 
 

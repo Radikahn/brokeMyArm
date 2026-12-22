@@ -260,6 +260,9 @@ struct macdrv_client_surface
 extern struct macdrv_client_surface *impl_from_client_surface(struct client_surface *client);
 extern bool macdrv_client_surface_acquire_metal_swapchain(struct macdrv_client_surface *surface);
 
+extern bool macdrv_dxmt_owns_view(WineContentView *view);
+extern void macdrv_dxmt_window_pos_changed(HWND hwnd);
+
 extern struct macdrv_win_data *get_win_data(HWND hwnd);
 extern void release_win_data(struct macdrv_win_data *data);
 extern void init_win_context(void);

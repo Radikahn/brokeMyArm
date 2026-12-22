@@ -51,14 +51,17 @@ extension Tool {
             .map("environment", "Environment variables for programs."),
             .text("wine_debug", "Which messages Wine logs, such as +loaddll or fixme-all."),
             .text("log_detail", "detailed logs much more, to find out why something fails, and can slow games down a lot.", choices: LogDetail.allCases.map(\.rawValue)),
+            .text("launcher_browser", "Only for a launcher's bottle: how the launcher's built-in browser draws. If its window stays black, is empty or flickers, try the other one, then quit_launcher and open_launcher.",
+                  choices: LauncherBrowser.allCases.map(\.rawValue)),
         ]
     ) { call in
         let bottle = try call.bottle()
         let method = call.text("method").flatMap(MethodChoice.init), overrides = call.map("dll_overrides"), variables = call.map("environment")
         let name = call.text("new_name"), debug = call.text("wine_debug")
         let detail = call.text("log_detail").flatMap(LogDetail.init)
-        guard detail != nil || method != nil || overrides != nil || variables != nil || name != nil || debug != nil else {
-            throw ToolError("Nothing to change. Pass at least one of: new_name, method, dll_overrides, environment, wine_debug, log_detail.")
+        let browser = call.text("launcher_browser").flatMap(LauncherBrowser.init)
+        guard browser != nil || detail != nil || method != nil || overrides != nil || variables != nil || name != nil || debug != nil else {
+            throw ToolError("Nothing to change. Pass at least one of: new_name, method, dll_overrides, environment, wine_debug, log_detail, launcher_browser.")
         }
         var parsed: [String: DLLOverride?] = [:]
         for (dll, text) in overrides ?? [:] {
@@ -79,6 +82,8 @@ extension Tool {
                 try await job.ask("Let programs in \"\(bottle.name)\" load extra code?", message: "These variables make macOS load code into everything that runs in the bottle:\n\(lines)")
             }
             var changed = bottle
+            // First, because it's the one that can be refused.
+            if let browser { changed = try await call.workspace.bottles.setLauncherBrowser(browser, in: bottle.id) }
             if let name { changed = try await call.workspace.bottles.rename(bottle.id, to: name) }
             if method != nil || overrides != nil || variables != nil || debug != nil || detail != nil {
                 changed = try await call.workspace.bottles.updateSettings(bottle.id) { settings in
@@ -95,6 +100,7 @@ extension Tool {
                 "bottle": .string(changed.id.description), "name": .name(changed.name), "method": .string(settings.graphicsMethod.text),
                 "environment": .object(settings.environment.mapValues(JSON.name)), "dll_overrides": .object(settings.dllOverrides.mapValues { .string($0.rawValue) }),
                 "wine_debug": .name(settings.wineDebug), "log_detail": .string(settings.logDetail.rawValue),
+                "launcher_browser": (settings.launcher?.browser.rawValue).map(JSON.string),
                 "warning": dropped.isEmpty ? nil : .string(PlainText.clean("Programs in the sandbox don't get \(dropped.joined(separator: ", ")). Only WINE*, DXMT_*, DXVK_*, MTL_*, MVK_*, LC_* and LANG reach them. set_sandbox with on false lets the others through; it asks the person itself, so just call it if the program needs them.", limit: 600)),
             ])
         }

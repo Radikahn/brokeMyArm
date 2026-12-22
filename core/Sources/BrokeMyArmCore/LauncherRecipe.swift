@@ -144,15 +144,18 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
     }
 
     /// The recipe's registry values as a file for Wine's `regedit`.
-    var registryFile: Data? {
-        var values = registry
+    func registryFile(_ browser: LauncherBrowser = .oneProcess) -> Data? {
+        var values = registry.map { ($0, isRemoved: false) }
         for (program, switches) in browserArguments.sorted(by: { $0.key < $1.key }) {
-            values.append(RegistryValue(key: #"HKEY_CURRENT_USER\Software\Wine\AppDefaults\"# + program, name: "BrowserArguments", data: .text(switches)))
+            let value = RegistryValue(key: #"HKEY_CURRENT_USER\Software\Wine\AppDefaults\"# + program, name: "BrowserArguments", data: .text(switches))
+            values.append((value, isRemoved: browser == .separateProcess))
         }
         guard !values.isEmpty else { return nil }
         func quoted(_ text: String) -> String { "\"" + text.replacing("\\", with: #"\\"#).replacing("\"", with: #"\""#) + "\"" }
-        let lines = values.map { value in
+        let lines = values.map { value, isRemoved in
+            // A dash removes the value.
             let data = switch value.data {
+            case _ where isRemoved: "-"
             case .text(let text): quoted(text)
             case .number(let number): "dword:" + String(format: "%08x", number)
             }
@@ -163,8 +166,8 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
     }
 
     /// Changes whenever something that has to be set up in a bottle changes.
-    var setupVersion: String {
-        var text = registryFile.flatMap { String(data: $0, encoding: .utf16) } ?? ""
+    func setupVersion(_ browser: LauncherBrowser = .oneProcess) -> String {
+        var text = registryFile(browser).flatMap { String(data: $0, encoding: .utf16) } ?? ""
         text += environment.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)\n" }.joined()
         text += WineSupport.overrideString(dllOverrides)
         // FNV-1a. Nothing here needs to be safe from someone who tries.

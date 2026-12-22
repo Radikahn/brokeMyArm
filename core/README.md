@@ -47,6 +47,7 @@ $bma launcher install steam ~/Downloads/SteamSetup.exe --games-folder ~/Games/St
 $bma launcher games "Steam"                           # its games, downloads and what runs
 $bma launcher play "Steam" "Tiny Orbit"
 $bma launcher quit "Steam" --game "Tiny Orbit"        # without --game, asks the launcher to end
+$bma launcher browser "Steam" separate-process        # if its window stays black; then quit it and open it again
 ```
 
 New bottles use the latest engine built from source, if there is one (`built` in its `engine.json`, or else the date of its folder), and otherwise the ready-made one with the newest Wine. `bottle create --engine` picks another. For a game, `game add` and the app pick by program instead: an engine whose `engine.json` lists `"fixes": ["wow64-mode-switch"]` comes first for a 32-bit one, because the others crash 32-bit programs at random, and then Wine 8.16, which is the one that has been seen to run a 32-bit game well. The newest ready-made engine can't show DirectX 10 and 11 games in a window. `$bma engines` lists each engine's limits.
@@ -411,6 +412,8 @@ try await workspace.runner.quitLauncher(in: bottle)                // false if t
 `launcherStatus(of:recipe:)` puts it all together for a screen: whether it's installed and running, its games and downloads, and which of them run. A game counts as running when a program runs from its folder. `quitGame` ends one game and leaves the launcher running.
 
 The app, `bma launcher` and the MCP tools `install_launcher`, `open_launcher`, `quit_launcher` and `play_game` use these.
+
+A launcher draws its pages with a built-in browser, and that needs help on a Mac. `BottleStore.setLauncherBrowser` chooses between two ways, which `launcher.browser` in `bottle.json` keeps: `one-process`, the default, gives the browser the recipe's `browserArguments`. `separate-process` leaves the browser as it is and needs an engine that lists `cross-process-windows`; on another one, the switches are used after all. It counts from the next time the launcher starts. In MCP, it's `launcher_browser` of `update_bottle`.
 
 The list of games is the launcher's own, read each time from its files. Nothing about them is saved in the bottle's settings.
 

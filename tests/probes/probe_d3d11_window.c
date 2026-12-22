@@ -23,6 +23,11 @@
 
 int main(void)
 {
+    /* "Default" on the Mac's own screen, or the name of a Wine desktop. */
+    char desktop[64] = "";
+    GetUserObjectInformationA(GetThreadDesktop(GetCurrentThreadId()), UOI_NAME, desktop, sizeof desktop, NULL);
+    printf("desktop=%s\n", desktop);
+
     WNDCLASSA wc = {0};
     wc.lpfnWndProc = DefWindowProcA;
     wc.hInstance = GetModuleHandleA(NULL);

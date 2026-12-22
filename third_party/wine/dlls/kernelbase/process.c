@@ -25,6 +25,7 @@
 #include "windef.h"
 #include "winbase.h"
 #include "winnls.h"
+#include "winreg.h"
 #include "wincontypes.h"
 #include "winternl.h"
 #include "processsnapshot.h"
@@ -520,6 +521,40 @@ done:
     return ret;
 }
 
+/***********************************************************************
+ *           add_browser_arguments
+ *
+ * BrokeMyArm: some programs have Chromium built in, which draws from a second
+ * process into a window of the first. winemac.drv can't show that, and the
+ * programs offer no setting for the switches that avoid it. So take them from
+ * HKCU\Software\Wine\AppDefaults\program.exe, value BrowserArguments.
+ * Chromium's own child processes have a --type and get them from their parent.
+ *
+ * Returns a new command line, or NULL if it stays as it is.
+ */
+static WCHAR *add_browser_arguments( const WCHAR *app_name, const WCHAR *cmd_line )
+{
+    static const WCHAR prefix[] = L"Software\\Wine\\AppDefaults\\";
+    WCHAR key[ARRAY_SIZE(prefix) + MAX_PATH], extra[1024], *ret;
+    const WCHAR *file = app_name, *p;
+    DWORD size = sizeof(extra);
+    SIZE_T len;
+
+    for (p = app_name; *p; p++) if (*p == '\\' || *p == '/' || *p == ':') file = p + 1;
+    if (!*file || p - file >= MAX_PATH) return NULL;
+    lstrcpyW( key, prefix );
+    lstrcatW( key, file );
+    if (RegGetValueW( HKEY_CURRENT_USER, key, L"BrowserArguments", RRF_RT_REG_SZ, NULL, extra, &size ))
+        return NULL;
+    if (!extra[0] || wcsstr( cmd_line, L"--type=" ) || wcsstr( cmd_line, extra )) return NULL;
+
+    len = lstrlenW( cmd_line ) + lstrlenW( extra ) + 2;
+    if (!(ret = RtlAllocateHeap( GetProcessHeap(), 0, len * sizeof(WCHAR) ))) return NULL;
+    swprintf( ret, len, L"%s %s", cmd_line, extra );
+    TRACE( "new command line %s\n", debugstr_w(ret) );
+    return ret;
+}
+
 /**********************************************************************
  *           CreateProcessInternalW   (kernelbase.@)
  */
@@ -558,6 +593,12 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR 
     {
         if (!(tidy_cmdline = get_file_name( cmd_line, name, ARRAY_SIZE(name) ))) return FALSE;
         app_name = name;
+    }
+
+    if ((p = add_browser_arguments( app_name, tidy_cmdline )))
+    {
+        if (tidy_cmdline != cmd_line) HeapFree( GetProcessHeap(), 0, tidy_cmdline );
+        tidy_cmdline = p;
     }
 
     /* Warn if unsupported features are used */

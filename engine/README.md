@@ -57,7 +57,8 @@ Every engine has this file at its root, next to `bin/`:
   "hostArchitecture": "x86_64",
   "windowsArchitectures": ["i386", "x86_64"],
   "graphicsMethods": ["dxmt", "wine"],
-  "fixes": ["wow64-mode-switch"]
+  "fixes": ["wow64-mode-switch"],
+  "features": ["browser-arguments"]
 }
 ```
 
@@ -70,8 +71,9 @@ Every engine has this file at its root, next to `bin/`:
 | `windowsArchitectures` | Windows programs it can run |
 | `graphicsMethods` | `dxmt`, `wine` (built-in, OpenGL), `dxvk` or `d3dmetal` |
 | `fixes` | Known problems that this engine avoids, listed below. Without this key, it avoids none of them |
+| `features` | What this engine can do that other Wine builds can't, listed below. Without this key, it has none of them |
 
-Ignore keys, component names, method names and fixes you don't know.
+Ignore keys, component names, method names, fixes and features you don't know.
 
 In this engine, DXMT's `d3d10core`, `d3d11` and `dxgi` DLLs replace Wine's. So `wine` covers DirectX 1–9 only.
 
@@ -79,7 +81,11 @@ In this engine, DXMT's `d3d10core`, `d3d11` and `dxgi` DLLs replace Wine's. So `
 |---|---|
 | `wow64-mode-switch` | 32-bit programs can crash or hang at random. See [docs/feasibility.md](../docs/feasibility.md#32-bit-programs-can-crash-at-random) |
 
-The list is written in `build.sh`, so change it together with the fix it names.
+| Feature | What it does |
+|---|---|
+| `browser-arguments` | Adds switches to a program's command line when it starts, from the text value `BrowserArguments` in `HKEY_CURRENT_USER\Software\Wine\AppDefaults\program.exe`. It leaves out processes that have a `--type`, which are Chromium's own helpers. Launchers need this. See [docs/launchers.md](../docs/launchers.md#the-biggest-obstacle-the-window-stays-black) |
+
+Both lists are written in `build.sh`, so change them together with the code they name.
 
 ## What is inside
 

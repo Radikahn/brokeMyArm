@@ -158,6 +158,9 @@ func drawAll() async throws {
     }
     await samples.model.finishSaving()
     try await draw("4-game", size: tall, MainView(model: samples.model))
+    if let entry = samples.model.entry(games[1]) {
+        try await draw("4-game-everything", size: NSSize(width: 760, height: 1900), GamePage(entry: entry, model: samples.model, isExpanded: true))
+    }
     samples.model.selection = .game(games[0])
     await samples.model.loadDetails(games[0])
     try await draw("5-game-running", size: window, MainView(model: samples.model))
@@ -174,6 +177,13 @@ func drawAll() async throws {
     try FileManager.default.removeItem(at: gone)
     samples.model.selection = .game(games[1])
     try await draw("10-game-drives", size: NSSize(width: 980, height: 1800), MainView(model: samples.model))
+    samples.model.startMoving(games[1])
+    samples.model.chooseDestination(.folder(library))
+    if let move = samples.model.moving {
+        while move.isPlanning { try await Task.sleep(for: .milliseconds(50)) }
+        try await draw("10-move-game", size: nil, MoveSheet(move: move, model: samples.model))
+        samples.model.closeMove()
+    }
     samples.model.startAdding(library.deletingLastPathComponent().deletingLastPathComponent().appending(path: "installed/Tiny Orbit"))
     if let sheet = samples.model.newGame {
         await sheet.finishScanning()

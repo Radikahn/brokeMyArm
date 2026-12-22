@@ -77,4 +77,24 @@ struct StorageTests {
         let engine = BrokeMyArmCore.StorageItem.Kind.engine("engine-1")
         #expect(items.contains { $0.kind == engine })
     }
+
+    /// The page starts again when something changes, and the old measurement ends later.
+    @Test func measuringAgainWhileItMeasures() async throws {
+        let app = try await TestApp(), storage = app.model.storage
+        for _ in 0..<20 {
+            var isDone = false
+            let first = Task { await app.model.loadStorage() }
+            while !storage.isMeasuring { await Task.yield() }
+            first.cancel()
+            let second = Task {
+                await app.model.loadStorage()
+                isDone = true
+            }
+            while storage.latest % 2 == 1 { await Task.yield() }
+            await first.value
+            #expect(storage.isMeasuring || isDone)
+            await second.value
+            #expect(!storage.isMeasuring && storage.problem == nil && !storage.disks.isEmpty)
+        }
+    }
 }

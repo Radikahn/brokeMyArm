@@ -101,6 +101,39 @@ struct LibraryTile<Status: View, Action: View, Commands: View>: View {
     }
 }
 
+/// A row that opens the ones below it. Not a `DisclosureGroup`: VoiceOver can't open those.
+struct DisclosureRow: View {
+    let title: String
+    var value = ""
+    var detail: String?
+    var isWarning = false
+    @Binding var isExpanded: Bool
+
+    var body: some View {
+        Button { isExpanded.toggle() } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                    if let detail {
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            if isWarning { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+                            Text(detail).foregroundStyle(.secondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        }
+                        .font(.callout)
+                    }
+                }
+                Spacer(minLength: 12)
+                Text(value).foregroundStyle(.secondary).lineLimit(1)
+                Image(systemName: "chevron.right").foregroundStyle(.secondary).rotationEffect(.degrees(isExpanded ? 90 : 0))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue([value, isWarning ? "Warning" : "", detail ?? "", isExpanded ? "Expanded" : "Collapsed"].filter { !$0.isEmpty }.joined(separator: ", "))
+    }
+}
+
 /// Play while a game is stopped, Quit while it runs, and what happens in between.
 /// `quit` asks first.
 struct PlayControl: View {

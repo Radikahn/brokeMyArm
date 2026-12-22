@@ -67,27 +67,37 @@ struct StoragePage: View {
     private func row(_ item: StorageItem) -> some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.name).lineLimit(1)
+                Text(name(item)).lineLimit(1)
                 Text(detail(item)).font(.caption).foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle).help(item.folder.path)
             }
             Spacer()
             if item.size == .measuring {
-                ProgressView().controlSize(.mini).accessibilityLabel("Measuring \(item.name)")
+                ProgressView().controlSize(.mini).accessibilityLabel("Measuring \(name(item))")
             } else {
                 Text(Self.text(item.bytes)).monospacedDigit()
             }
-            Menu("Actions for \(item.name), \(item.type)", systemImage: "ellipsis.circle") { actions(item) }
+            Menu("Actions for \(name(item)), \(item.type)", systemImage: "ellipsis.circle") { actions(item) }
                 .labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
         }
     }
 
+    /// A bottle whose settings can't be read has no name, only a long number.
+    private func name(_ item: StorageItem) -> String {
+        if case .bottle(let id) = item.kind, model.damaged.contains(where: { $0.id == id }) { "Damaged bottle" } else { item.name }
+    }
+
     private func detail(_ item: StorageItem) -> String {
         var parts = [item.type]
-        if case .engine(let id) = item.kind { parts.append(id) }
+        var isEngine = false
+        if case .engine(let id) = item.kind {
+            isEngine = true
+            parts.append(id)
+        }
         if case .game = item.kind, item.bottles.count > 1 { parts.append("in \(item.bottles.joined(separator: ", "))") }
         if case .launcherGame = item.kind { parts.append("in \(item.bottles.joined(separator: ", "))") }
         if case .unknown(let problem) = item.size { parts.append(problem) }
-        parts.append(item.folder.path)
+        // Where it is only matters when a person chose the place. The help has every path.
+        if !item.folder.path.hasPrefix(model.workspace.bottles.directory.path + "/"), !isEngine { parts.append((item.folder.path as NSString).abbreviatingWithTildeInPath) }
         return parts.joined(separator: " · ")
     }
 

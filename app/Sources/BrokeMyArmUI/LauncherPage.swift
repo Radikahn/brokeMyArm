@@ -178,17 +178,7 @@ struct LauncherPage: View {
                 ForEach(model.engines) { Text(EngineNames.name(of: $0, among: model.engines)).tag($0.id) }
             }
             .disabled(isActive || isChanging)
-            // Not a DisclosureGroup: VoiceOver can't open those.
-            Button { showsAdvanced.toggle() } label: {
-                HStack {
-                    Text("Advanced")
-                    Spacer()
-                    Image(systemName: "chevron.right").foregroundStyle(.secondary).rotationEffect(.degrees(showsAdvanced ? 90 : 0)).accessibilityHidden(true)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(showsAdvanced ? "Expanded" : "Collapsed")
+            DisclosureRow(title: "Advanced", isExpanded: $showsAdvanced)
             if showsAdvanced { AdvancedSettings(bottle: status.bottle, sharedWith: " These settings apply to \(name) and every game it installed.", model: model) }
         }
     }

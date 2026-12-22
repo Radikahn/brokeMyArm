@@ -14,6 +14,7 @@ let folderChecks = [
         try app.press("Add Game")
         try app.title("Harbour Racer")
         try app.expect("the copy in the folder") { FileManager.default.fileExists(atPath: disk.appending(path: "Harbour Racer/HarbourRacer.exe").path) }
+        try app.press("Advanced")
         try app.see("Drives")
         try app.checkLabels("the page of a game on a drive")
         // Its drive can't go while the game is on it, and its folder can go with it.
@@ -37,6 +38,7 @@ let folderChecks = [
     },
     Check(name: "drives", prepare: { samples in samples.model.selection = .game(try await samples.addAll()[1]) }) { app in
         let folder = try app.main { try app.samples.test.directory.file("Disk/Library/.here").deletingLastPathComponent() }
+        try app.press("Advanced")
         try app.press("Add Folder…")
         try app.answerPanel(folder, saying: "Choose a folder that programs")
         try app.expect("a drive") { app.model.bottles.contains { !$0.settings.folders.isEmpty } }

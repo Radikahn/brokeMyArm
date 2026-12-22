@@ -1,8 +1,8 @@
 import BrokeMyArmCore
 import SwiftUI
 
-/// Where a game's files are, on its page, with a way to move them and to follow the move.
-struct MoveRow: View {
+/// A game's files, on its page: see them, move them and follow the move.
+struct FilesRow: View {
     let entry: GameEntry
     let model: AppModel
     let isBusy: Bool
@@ -14,7 +14,8 @@ struct MoveRow: View {
                 Button("Cancel Move", role: .cancel) { model.cancelMove(entry.id) }
             }
         } else {
-            LabeledContent("Location") {
+            LabeledContent("Files") {
+                Button("Show in Finder") { Finder.showFiles(of: entry) }
                 Button("Move…") { model.startMoving(entry.id) }.disabled(isBusy).help(isBusy ? "Quit the game first" : "Move it to another folder or disk")
             }
         }
@@ -22,11 +23,16 @@ struct MoveRow: View {
 }
 
 /// Choose a place and see what a move there does.
-struct MoveSheet: View {
+public struct MoveSheet: View {
     let move: MoveModel
     let model: AppModel
 
-    var body: some View {
+    public init(move: MoveModel, model: AppModel) {
+        self.move = move
+        self.model = model
+    }
+
+    public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Move \(move.name)").font(.title2.weight(.semibold))
             Text("Saved games and settings stay in the bottle, unless the game keeps them in its own folder.")
@@ -54,10 +60,10 @@ struct MoveSheet: View {
     @ViewBuilder private var summary: some View {
         if let plan = move.plan {
             VStack(alignment: .leading, spacing: 6) {
-                LabeledContent("From") { path(plan.from) }
-                LabeledContent("To") { path(plan.to.appending(path: plan.name)) }
-                LabeledContent("Size") {
-                    Text(plan.size.formatted(.byteCount(style: .file)) + (plan.isInstant ? ", takes no space on the same disk" : ", copied and then compared"))
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
+                    fact("From") { path(plan.from, isBottle: move.isInBottle) }
+                    fact("To") { path(plan.to.appending(path: plan.name), isBottle: move.target == .bottle) }
+                    fact("Size") { Text(plan.size.formatted(.byteCount(style: .file)) + (plan.isInstant ? ", takes no space on the same disk" : ", copied and then compared")) }
                 }
                 if !plan.alsoMoves.isEmpty { FootNote(text: "In the same folder, so they move along: \(plan.alsoMoves.joined(separator: ", ")).") }
                 FootNote(text: plan.deletesOriginal ? "The old folder is deleted after the new one was checked."
@@ -79,8 +85,16 @@ struct MoveSheet: View {
         }
     }
 
-    private func path(_ url: URL) -> some View {
-        Text(url.path).lineLimit(2).truncationMode(.middle).textSelection(.enabled).help(url.path)
+    private func fact(_ name: String, @ViewBuilder value: () -> some View) -> some View {
+        GridRow {
+            Text(name).foregroundStyle(.secondary)
+            value()
+        }
+    }
+
+    /// Where a bottle is on the disk tells a person nothing, so that is only in the help.
+    private func path(_ url: URL, isBottle: Bool) -> some View {
+        Text(isBottle ? "Its bottle" : (url.path as NSString).abbreviatingWithTildeInPath).lineLimit(2).truncationMode(.middle).textSelection(.enabled).help(url.path)
     }
 
     private func chooseFolder() {

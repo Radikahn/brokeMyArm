@@ -69,7 +69,7 @@ let playingChecks = [
         try app.press("Copy")
         try app.expect("the log to be copied") { Stage.pasteboard.string(forType: .string)?.contains("the first line") == true }
         try app.main { try require(NSApp.windows.first { $0.title.hasPrefix("Logs") }, "log window").close() }
-        try app.press("Show Logs")
+        try app.choose("Show Logs", from: "More")
         try app.title("Logs of Night Signal")
         try app.see("the first line")
         try app.choose("Errors", from: "Lines to show")
@@ -91,7 +91,7 @@ let playingChecks = [
         try app.expectInFinder("NightSignal.exe")
         try app.key("o", [.command, .shift])
         try app.expectInFinder("NightSignal.exe")
-        try app.choose("Settings.exe", from: "Run Another Program")
+        try app.choose("Run Another Program", "Settings.exe", from: "More")
         try app.see("Another program is running in this bottle")
         try app.press("Stop what runs in the bottle of Night Signal")
         try app.press("Stop")

@@ -35,6 +35,8 @@ public final class StorageModel {
     public internal(set) var disks: [StorageDisk] = []
     public internal(set) var isMeasuring = false
     public internal(set) var problem: String?
+    /// Counts the measurements, so that a cancelled one doesn't end the next one.
+    @ObservationIgnored var latest = 0
 }
 
 extension AppModel {
@@ -129,9 +131,11 @@ extension AppModel {
     /// Measures everything, which can take a while on a slow disk. Cancel the task to stop.
     public func loadStorage() async {
         let store = workspace.bottles, recipes = workspace.recipes
+        storage.latest += 1
+        let current = storage.latest
         storage.isMeasuring = true
         storage.problem = nil
-        defer { storage.isMeasuring = false }
+        defer { if storage.latest == current { storage.isMeasuring = false } }
         let (updates, continuation) = AsyncStream.makeStream(of: [StorageDisk].self, bufferingPolicy: .bufferingNewest(1))
         async let measured: [StorageDisk] = {
             defer { continuation.finish() }

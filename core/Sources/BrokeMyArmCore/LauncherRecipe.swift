@@ -24,6 +24,7 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
             /// folders with games, and each has one `appmanifest_ID.acf` per game.
             case steam
             /// `folder` has one folder per game, with `__Installer/installerdata.xml`.
+            /// `registry` may say where there are more.
             case ea
             /// `folder` has one JSON file per game, `*.item`, as in Epic's launcher.
             case epic
@@ -70,6 +71,7 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
         public let format: Format
         /// Nil only for the format `registry`.
         public let folder: String?
+        /// Nil for the formats `steam` and `epic`.
         public let registry: Registry?
         /// Where the launcher writes down a folder that someone chose instead.
         public let folderSetting: Setting?
@@ -168,8 +170,8 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
         guard page.scheme == "https", page.host()?.isEmpty == false else { throw fail("its page has to start with https://") }
         guard !installer.fileNames.isEmpty else { throw fail("it names no installer") }
         guard !programs.isEmpty else { throw fail("it names no program") }
-        guard (library.format == .registry) == (library.registry != nil), library.registry != nil || library.folder != nil else {
-            throw fail("the format \(library.format.rawValue) needs \(library.format == .registry ? "\"registry\"" : "a folder, and no \"registry\"")")
+        guard library.format == .registry ? library.registry != nil : library.folder != nil && (library.registry == nil || library.format == .ea) else {
+            throw fail("the format \(library.format.rawValue) needs \(library.format == .registry ? "\"registry\"" : library.format == .ea ? "a folder" : "a folder, and no \"registry\"")")
         }
         if let games = library.registry {
             guard Self.isRegistryKey(games.key) else { throw fail("\"\(games.key)\" isn't a registry key") }

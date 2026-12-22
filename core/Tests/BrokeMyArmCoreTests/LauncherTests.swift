@@ -316,4 +316,18 @@ struct LauncherTests {
         let without = try LauncherLibraryReader(library: library, driveC: test.directory.path("c"), folders: [BottleFolder(letter: "D", path: "/Volumes/BrokeMyArm no such disk/Games")]).read()
         #expect(without.games.map(\.id) == ["1006,71"] && without.missingFolders == [.init(path: #"D:\EA"#, problem: "the disk \"BrokeMyArm no such disk\" isn't connected")])
     }
+
+    /// The EA app keeps a game that is in another folder than the one for new games.
+    @Test func eaGamesElsewhere() throws {
+        func game(_ id: String) -> Data { Data("<game><contentIDs><contentID>\(id)</contentID></contentIDs><metadata><localeInfo locale=\"en_US\"><title>Orbit \(id)</title></localeInfo></metadata></game>".utf8) }
+        for (path, id) in [("c/Program Files/EA Games/One", "1"), ("d/Old/Two", "2"), ("d/Three", "3")] { try test.directory.file(path + "/__Installer/installerdata.xml", game(id)) }
+        try test.directory.file("c/Program Files/Tool/tool.exe", Data())
+        let places = [#"C:\\Program Files\\EA Games\\One\\"#, #"D:\\Old\\Two\\"#, #"d:\\Three"#, #"C:\\Program Files\\Tool"#, #"D:\\Gone"#, #"E:\\Disk\\Four"#]
+        let entries = places.enumerated().map { #"[Software\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{\#($0)}]\#n"InstallLocation"="\#($1)"\#n"# }
+        try test.directory.file("system.reg", Data(("WINE REGISTRY Version 2\n\n" + entries.joined(separator: "\n")).utf8))
+        let library = try #require(RecipeStore(directory: URL(filePath: #filePath).appending(path: "../../../../recipes").standardized).launcher("ea-app")).library
+        let found = try LauncherLibraryReader(library: library, driveC: test.directory.path("c"), folders: [BottleFolder(letter: "D", path: test.directory.path("d").path)]).read()
+        #expect(found.games.map(\.id) == ["1", "2", "3"] && found.games.map(\.folder) == [#"C:\Program Files\EA Games\One"#, #"D:\Old\Two"#, #"d:\Three"#])
+        #expect(found.folders == [#"C:\Program Files\EA Games"#, #"D:\Old"#, #"d:\"#, #"E:\Disk"#] && found.missingFolders == [.init(path: #"E:\Disk"#, problem: "drive E: isn't one of this bottle's folders")])
+    }
 }

@@ -47,6 +47,8 @@ public struct Engine: Identifiable, Hashable, Sendable {
     static let desktopOutputFix = "desktop-output"
     /// The ready-made engine that Most Wanted has been played on for hours.
     static let provenID = "prebuilt-wine-8.16-3shain-dxmt-0.81"
+    /// The other ready-made one, which most of our own tests use.
+    static let testID = "prebuilt-wine-11.23-dxmt-0.81"
 
     /// Something that works but not reliably, so another engine is better if there is one.
     public func caution(for bitness: Bitness) -> String? {
@@ -58,13 +60,27 @@ public struct Engine: Identifiable, Hashable, Sendable {
     public var losesOutputInDesktop: Bool { manifest?.fixes?.contains(Self.desktopOutputFix) != true }
 
     /// What to call the engine, such as "Wine 8.16 with DXMT 0.81".
-    public var displayName: String {
-        guard let wine = version(of: "wine") else { return id }
-        return "Wine \(wine)" + (version(of: "dxmt").map { " with DXMT \($0)" } ?? "")
+    public var displayName: String { Self.displayName(id: id, manifest: manifest) }
+
+    static func displayName(id: String, manifest: EngineManifest?) -> String {
+        guard let wine = version(of: "wine", id, manifest) else { return id }
+        return "Wine \(wine)" + (version(of: "dxmt", id, manifest).map { " with DXMT \($0)" } ?? "")
+    }
+
+    /// One sentence or two on what the engine is good for. Nil when we don't know it.
+    public var purpose: String? { Self.purpose(id: id, manifest: manifest) }
+
+    static func purpose(id: String, manifest: EngineManifest?) -> String? {
+        if manifest != nil { return "BrokeMyArm's own build, which can do the most." }
+        return switch id {
+        case provenID: "The one to start with. It shows DirectX 10 and 11 games in windows, and Need for Speed Most Wanted has been played on it for hours."
+        case testID: "For trying things out, not for playing: it can't show DirectX 10 and 11 games in a window."
+        default: nil
+        }
     }
 
     /// From the manifest, or from a name such as `prebuilt-wine-8.16-3shain-dxmt-0.81`.
-    private func version(of component: String) -> String? {
+    private static func version(of component: String, _ id: String, _ manifest: EngineManifest?) -> String? {
         if let listed = manifest?.components?[component] { return listed }
         let parts = id.split(separator: "-")
         guard let index = parts.firstIndex(of: Substring(component)), index + 1 < parts.count, parts[index + 1].first?.isNumber == true else { return nil }

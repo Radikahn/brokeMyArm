@@ -106,7 +106,7 @@ public struct SystemProcessLauncher: ProcessLauncher {
     }
 }
 
-private final class SystemProcess: LaunchedProcess {
+final class SystemProcess: LaunchedProcess {
     private struct State {
         var status: ExitStatus?
         var waiters: [CheckedContinuation<ExitStatus, Never>] = []

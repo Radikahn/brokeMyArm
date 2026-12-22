@@ -4,6 +4,7 @@
 |---|---|
 | `tests/run-probes.sh ENGINE_DIR` | An engine: Direct3D, windows and both sandbox tests |
 | `tests/sandbox-breakout-test.sh` | That nothing gets out of the sandbox, also through a folder it may write to. Needs no engine and opens no window |
+| `tests/engine-install-test.sh` | That installing a ready-made engine leaves nothing half done: cancelled, offline, a full disk, a wrong checksum, killed, two at once. Needs no engine, opens no window and downloads nothing |
 | `tests/launcher-test.sh ENGINE_DIR [32\|64]` | An engine with a pretend game launcher: updates, services, HTTPS, downloads, starting a game |
 | `tests/launcher-app-test.sh ENGINE_DIR` | The same pretend launcher through `bma`: installed with its games on a disk image, a game played and quit, the launcher quit |
 | `tests/capture-test.py ENGINE_DIR [NAME...]` | `tools/game-test` itself |
@@ -11,7 +12,7 @@
 
 Run `tools/fetch-prebuilt-engine.sh` first. It installs the compiler these use.
 
-All of these open windows, so on a shared Mac take a turn for them:
+The ones with an engine open windows, so on a shared Mac take a turn for them:
 `tools/test-turn tests/capture-test.py "$engine"`. Wrap `game-test run` the same
 way, but not `game-test shot`, which would wait for the run's own turn to end.
 

@@ -22,6 +22,11 @@ public enum CoreError: Error, Equatable, Sendable {
     case engineNotFound(name: String, available: [String])
     case engineCannotRun(engine: String, program: String, bitness: Bitness)
     case engineFailed(engine: String, reason: String)
+    case engineNotReadyMade(name: String, available: [String])
+    case engineInstallFailed(engine: String, reason: String)
+    case engineToolMissing
+    case engineInUse(engine: String, bottles: [String])
+    case engineRunning(engine: String)
     case methodUnavailable(method: String, reasons: [String], canBeForced: Bool)
     case noSuitableMethod(program: String, explanation: String)
 
@@ -91,6 +96,16 @@ extension CoreError: LocalizedError, CustomStringConvertible {
             "\(program) is a \(bitness) program, and the engine \"\(engine)\" can't run those."
         case .engineFailed(let engine, let reason):
             "The engine \"\(engine)\" couldn't start: \(reason)."
+        case .engineNotReadyMade(let name, let available):
+            "There is no ready-made engine \"\(name)\" to install. These can be installed: \(available.joined(separator: ", "))."
+        case .engineInstallFailed(let engine, let reason):
+            "\(engine) couldn't be installed: \(reason)."
+        case .engineToolMissing:
+            "The script that installs engines (tools/fetch-prebuilt-engine.sh) is missing. Set BMA_ENGINE_TOOL to its path."
+        case .engineInUse(let engine, let bottles):
+            "\(engine) can't be removed, because \(bottles.count == 1 ? "a bottle uses" : "\(bottles.count) bottles use") it: \(bottles.map { "\"\($0)\"" }.joined(separator: ", ")). Change \(bottles.count == 1 ? "its" : "their") engine first, or delete \(bottles.count == 1 ? "it" : "them")."
+        case .engineRunning(let engine):
+            "\(engine) can't be removed while a program runs with it. Something other than BrokeMyArm started that program."
         case .methodUnavailable(let method, let reasons, let canBeForced):
             "\(method) can't be used for this program. \(reasons.joined(separator: " "))"
                 + (canBeForced ? " You can try it anyway with --force." : "")

@@ -30,7 +30,7 @@ public struct BottleStore: Sendable {
     let runtime: WineRuntime
 
     var sessions: SessionTracker { SessionTracker(servers: runtime.servers) }
-    private static let creating = ".creating-"
+    static let creating = ".creating-"
     private static let deleting = ".deleting-"
 
     public init(directory: URL, engines: EngineStore, runtime: WineRuntime = WineRuntime()) {
@@ -237,7 +237,7 @@ public struct BottleStore: Sendable {
 
     private static func same(_ a: String, _ b: String) -> Bool { a.compare(b, options: .caseInsensitive) == .orderedSame }
 
-    private func existingRoot() throws -> DirectoryHandle? {
+    func existingRoot() throws -> DirectoryHandle? {
         guard let real = realpath(directory.path, nil) else {
             if errno == ENOENT { return nil }
             throw CoreError.fileProblem(action: "open", path: directory.path, reason: posixReason())

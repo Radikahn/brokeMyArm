@@ -251,6 +251,14 @@ public struct SystemProcessTable: BottleProcessTable {
 
     // MARK: Asking macOS
 
+    /// Whether any program in a folder runs, whoever started it.
+    static func isRunning(from folder: URL) -> Bool {
+        guard let real = realpath(folder.path, nil) else { return false }
+        defer { free(real) }
+        let prefix = String(cString: real) + "/"
+        return ownProcesses().contains { executable($0)?.hasPrefix(prefix) == true }
+    }
+
     private static func ownProcesses() -> [Int32] {
         var pids = [Int32](repeating: 0, count: 4096)
         while true {

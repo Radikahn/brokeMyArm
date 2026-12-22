@@ -8,17 +8,20 @@ extension BottleStore {
     /// can free less than this.
     @concurrent
     public func size(of id: Bottle.ID) async throws -> Int64 {
-        try Self.size(of: DirectoryHandle.open(directory.path).open(id.description))
+        try DirectoryHandle.open(directory.path).open(id.description).sizeOfContents()
     }
+}
 
-    private static func size(of folder: DirectoryHandle) throws -> Int64 {
+extension DirectoryHandle {
+    /// The room that everything in here takes on the disk. Links aren't followed.
+    func sizeOfContents() throws -> Int64 {
         var total: Int64 = 0
-        for name in try folder.names() {
+        for name in try names() {
             try Task.checkCancellation()
             // Programs may be changing things, so what's gone counts as nothing.
-            guard let info = folder.info(name) else { continue }
+            guard let info = info(name) else { continue }
             total += Int64(info.st_blocks) * 512
-            if info.st_mode & S_IFMT == S_IFDIR, let inside = try? folder.open(name) { total += (try? size(of: inside)) ?? 0 }
+            if info.st_mode & S_IFMT == S_IFDIR, let inside = try? open(name) { total += (try? inside.sizeOfContents()) ?? 0 }
         }
         return total
     }

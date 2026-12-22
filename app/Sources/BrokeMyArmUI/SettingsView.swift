@@ -9,11 +9,11 @@ public enum AssistantClient: String, CaseIterable, Identifiable, Sendable {
 
     var instructions: String {
         switch self {
-        case .claudeCode: "Run this in Terminal."
+        case .claudeCode: "Run this in Terminal. Then start claude there and ask it to play a game."
         case .claudeDesktop: "In Claude, open Settings > Developer > Edit Config, add this to the file and restart Claude."
         case .cursor: "Add this to ~/.cursor/mcp.json."
         case .vsCode: "Run MCP: Open User Configuration and add this to the file."
-        case .codex: "Run this in Terminal."
+        case .codex: "Run this in Terminal. Then start codex there and ask it to play a game."
         case .other: "Add a server that runs this command and talks over standard input and output."
         }
     }

@@ -121,6 +121,23 @@ struct LauncherTests {
         try await runner.stop(id)
     }
 
+    /// Two changes in a row: the first one waits while the second one is saved.
+    @Test func aWindowThatIsTakenBackAtOnceIsNotSetUp() async throws {
+        let id = try await installed()
+        try put("Program Files/Moonbase/steamapps/appmanifest_12.acf", #""AppState" { "appid" "12" "name" "Drift" "installdir" "Drift" "StateFlags" "4" }"#, in: id)
+        try put("Program Files/Moonbase/steamapps/common/Drift/drift.exe", PEBuilder().build(), in: id)
+        _ = try await store.updateSettings(id) { $0.launcher?.gameWindows = ["12": GameWindow()] }
+        let (_, lock) = try await store.lock(id)
+        async let first: Void = runner.setUpGameWindows(in: id)
+        try await Task.sleep(for: .milliseconds(500))
+        try store.save(id) { $0.launcher?.gameWindows = nil }
+        lock.release()
+        try await first
+        #expect(!test.wine.state.withLock { $0.registryFiles.contains { $0.contains("drift.exe") } })
+        #expect(try store.bottle(id).settings.launcher?.windowPrograms == nil)
+        try await runner.stop(id)
+    }
+
     /// Wine doesn't add the switches to a program that we start ourselves.
     @Test func aLauncherThatIsItsOwnBrowserGetsTheSwitches() async throws {
         let id = try await installed()

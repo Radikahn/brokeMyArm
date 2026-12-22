@@ -58,6 +58,16 @@ let helpChecks = [
         try app.see("Download the installer")
         try app.isDisabled("Install a Launcher…")
     },
+    Check(name: "question-without-the-main-window") { app in
+        try app.menu("Help", "BrokeMyArm Help")
+        try app.title("BrokeMyArm Help")
+        try app.main { try require(mainWindow, "main window").close() }
+        try app.expect("no main window") { mainWindow == nil }
+        let store = try app.main { app.samples.test.workspace.assistants }
+        Task.detached { try? await store.ask("Delete the game?", message: "It can't be undone.", client: "Claude Code") }
+        try app.see("Delete the game?")
+        try app.press("Don't Allow")
+    },
 ]
 
 @MainActor private var mainWindow: NSWindow? { NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue.hasPrefix("main") == true } }

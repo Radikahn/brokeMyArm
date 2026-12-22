@@ -129,6 +129,7 @@ Advice that looks useful but is out of date: `-no-cef-sandbox`, `-cef-disable-gp
 | Quit | No option is known. Its own menu works, or force quit | |
 | List of games | One folder per game in `C:\Program Files\EA Games`, each with `__Installer\installerdata.xml` | [Lutris](https://github.com/lutris/lutris/blob/master/lutris/services/ea_app.py) |
 | Another folder for games | `user.downloadinplacedir` in `AppData\Local\Electronic Arts\EA Desktop\user_*.ini` | [Mod Organizer](https://github.com/ModOrganizer2/modorganizer-basic_games/blob/master/eadesktop_utils.py) |
+| Games elsewhere | `InstallLocation` of each program under `Uninstall` in the registry. The EA app keeps games in folders that were chosen before | The real EA app, 22 December 2026 |
 
 The EA app also has a list of all games in `C:\ProgramData\EA Desktop`, but encrypts it. We don't read that one. Our list therefore can't tell a game that is downloading from one that's ready.
 

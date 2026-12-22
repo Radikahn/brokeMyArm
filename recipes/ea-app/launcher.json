@@ -15,6 +15,10 @@
     "folderSetting": {
       "file": "AppData/Local/Electronic Arts/EA Desktop/user_*.ini",
       "key": "user.downloadinplacedir"
+    },
+    "registry": {
+      "key": "HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+      "folder": "InstallLocation"
     }
   },
   "browserArguments": {

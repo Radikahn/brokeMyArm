@@ -139,15 +139,29 @@ struct LauncherLibraryReader {
             }
             result.folders.append(path)
             for name in try folder.names().sorted().prefix(Self.folderLimit) where folder.info(name).map({ $0.st_mode & S_IFMT == S_IFDIR }) == true {
-                guard let installer = try? folder.open(name).open("__Installer"), let data = try? installer.read("installerdata.xml", limit: Self.fileLimit),
-                      let details = InstallerData(data), !details.ids.isEmpty else { continue }
-                // How long the EA app takes to write this file isn't known, so a game
-                // that is still downloading may already be listed.
-                result.games.append(LauncherGame(id: details.ids.joined(separator: ","), name: Self.cleanName(details.name) ?? name,
-                                                 folder: path + "\\" + name, isInstalled: true, download: nil, size: nil))
+                if let game = try? folder.open(name), let details = Self.eaGame(game) {
+                    // How long the EA app takes to write this file isn't known, so a game
+                    // that is still downloading may already be listed.
+                    result.games.append(LauncherGame(id: details.id, name: details.name ?? name, folder: path + "\\" + name, isInstalled: true, download: nil, size: nil))
+                }
             }
         }
+        // The EA app also finds games elsewhere, such as in a folder that was chosen before.
+        var known = Set(result.folders.map(Self.comparable)), listed = Set(result.games.map { Self.comparable($0.folder) })
+        for key in try registryKeys() {
+            guard let path = library.registry.flatMap({ key.texts[$0.folder.lowercased()] }), listed.insert(Self.comparable(path)).inserted else { continue }
+            let folder = try? open(path), details = folder.flatMap(Self.eaGame)
+            // Other programs are in this part of the registry too.
+            if folder != nil && details == nil { continue }
+            add(details?.id ?? "0", details?.name, in: path, size: nil, to: &result, &known) { _ in true }
+        }
         return result
+    }
+
+    /// What a folder's own file says, if it's a game of the EA app.
+    private static func eaGame(_ folder: DirectoryHandle) -> (id: String, name: String?)? {
+        guard let data = try? folder.open("__Installer").read("installerdata.xml", limit: fileLimit), let details = InstallerData(data), !details.ids.isEmpty else { return nil }
+        return (details.ids.joined(separator: ","), cleanName(details.name))
     }
 
     /// The folder that someone chose for games in the launcher's settings.
@@ -198,16 +212,21 @@ struct LauncherLibraryReader {
 
     // MARK: The registry
 
-    private func registry() throws -> LauncherLibrary {
-        var result = LauncherLibrary()
-        guard let games = library.registry, let match = games.key.wholeMatch(of: /HKEY_(CURRENT_USER|LOCAL_MACHINE)\\(.+)/) else { return result }
+    /// The keys that `library.registry` names, one for each game.
+    private func registryKeys() throws -> [WineRegistry.Key] {
+        guard let match = library.registry?.key.wholeMatch(of: /HKEY_(CURRENT_USER|LOCAL_MACHINE)\\(.+)/) else { return [] }
         let isShared = match.1 == "LOCAL_MACHINE"
         var paths = [String(match.2)]
         // Where Wine puts what 32-bit programs write there, and most launchers are.
         if isShared, let rest = paths[0].wholeMatch(of: /(?i)software\\(.+)/)?.1 { paths.append(#"Software\Wow6432Node\"# + rest) }
-        let keys = try WineRegistry.keys(in: paths, file: isShared ? "system.reg" : "user.reg", of: DirectoryHandle.open(prefix.path))
+        return try WineRegistry.keys(in: paths, file: isShared ? "system.reg" : "user.reg", of: DirectoryHandle.open(prefix.path)) ?? []
+    }
+
+    private func registry() throws -> LauncherLibrary {
+        var result = LauncherLibrary()
+        guard let games = library.registry else { return result }
         var known: Set<String> = []
-        for key in keys ?? [] {
+        for key in try registryKeys() {
             guard let path = key.texts[games.folder.lowercased()] else { continue }
             if let part = games.partOf, key.texts[part.lowercased()]?.isEmpty == false { continue }
             var id = key.name

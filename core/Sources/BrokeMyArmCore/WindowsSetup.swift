@@ -12,17 +12,27 @@ struct WindowsSetup {
     /// The Wine server makes the connections and may outlive setup. Programs that
     /// join it have the internet only if it does.
     var sandbox = SandboxLevel.on
+    /// How long the Wine server may outlive setup before it's told to end.
+    var patience = Duration.seconds(10)
 
     private var sessions: SessionTracker { SessionTracker(servers: runtime.servers) }
     private var log: URL { paths.logs.appending(path: "0000 setup.log") }
 
     func run(_ job: Job) async throws {
         do {
-            let status = try await start(["wineboot", job == .create ? "--init" : "--update"])
+            // An update without --init also starts the programs that start with
+            // Windows. A launcher is one of them.
+            let status = try await start(["wineboot", "--init"] + (job == .update ? ["--update"] : []))
             guard status == .exited(0) else { throw failure("Windows setup ended with an error") }
             // The server outlives wineboot by a few seconds and saves the registry
             // as it ends. It also mustn't be around when a sandboxed program starts.
-            _ = try await wait(ProcessSpec(executable: engine.wineServer, arguments: ["-w"], environment: environment, workingDirectory: paths.data, log: log), .seconds(60))
+            do {
+                _ = try await wait(ProcessSpec(executable: engine.wineServer, arguments: ["-w"], environment: environment, workingDirectory: paths.data, log: log), patience)
+            } catch is WineSupport.TimedOut {
+                // It stays while a service that starts with Windows runs. When it's
+                // told to end, it saves the registry too.
+                await WineSupport.killServer(engine: engine, paths: paths, runtime: runtime)
+            }
             guard try await sessions.waitUntilStopped(paths, timeout: .seconds(10)) else { throw failure("Windows setup didn't finish") }
             guard FileManager.default.fileExists(atPath: paths.prefix.appending(path: "system.reg").path) else {
                 throw failure("Windows setup didn't create the registry")

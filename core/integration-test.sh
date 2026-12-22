@@ -271,6 +271,13 @@ expect "give it the internet" 0 '"TEST boxed": Sandbox with internet.' "$bma" bo
 expect "with internet, it reaches the network but no files" 1 "read=0 list=0 write=0 connect=1" "$bma" run "TEST boxed" "$work/bin/sandbox-64.exe" "${reach[@]}"
 expect "take the internet away" 0 '"TEST boxed": Sandbox.' "$bma" bottle sandbox "TEST boxed" on
 expect "it's contained again" 0 "$contained" "$bma" run "TEST boxed" "$work/bin/sandbox-64.exe" "${reach[@]}"
+# Launchers start with Windows and stay. One that did so here would keep the change waiting.
+cp "$work/bin/sleep-64.exe" "$(bottle_dir "TEST boxed")/data/prefix/drive_c/launcher.exe"
+expect "a program starts with Windows" 0 "" "$bma" run "TEST boxed" 'C:\windows\system32\reg.exe' -- add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' /v Launcher /d 'C:\launcher.exe'
+ln -s "$engine" "$work/cache/engines/another-engine"
+expect "change the engine of its bottle" 0 '"TEST boxed" uses another-engine now' "$bma" bottle engine "TEST boxed" another-engine
+check "its settings are still there" grep -q '"Launcher"="C:\\\\launcher.exe"' "$(bottle_dir "TEST boxed")/data/prefix/user.reg"
+rm "$work/cache/engines/another-engine"
 expect "a game is contained" 0 "$contained" "$bma" run "TEST do not play 64" "$work/bin/sandbox-64.exe" "${reach[@]}"
 expect "an installed game is contained" 0 "$contained" "$bma" run "TEST installed 64" "$work/bin/sandbox-64.exe" "${reach[@]}"
 expect "a game is added without the sandbox" 0 'Added "TEST open game"' "$bma" game add "$work/installed/TEST do not play 64" --name "TEST open game" --program "play me.exe" --no-sandbox --engine "$(basename "$engine")"

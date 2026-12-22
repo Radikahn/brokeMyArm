@@ -44,8 +44,13 @@ public struct Samples {
 
     /// An engine that doesn't have the fault with 32-bit games.
     public func addFixedEngine() async throws {
-        try TestWorkspace.addEngine("local-wine-12.1-fixed", manifest: #"{"manifestVersion": 1, "name": "Wine 12.1 with fixes", "windowsArchitectures": ["i386", "x86_64"], "graphicsMethods": ["dxmt", "wine"], "fixes": ["wow64-mode-switch"]}"#, in: test.directory)
+        try addEngineFiles()
         await model.reloadEngines()
+    }
+
+    /// The same, for an app that hasn't noticed it yet.
+    public func addEngineFiles() throws {
+        try TestWorkspace.addEngine("local-wine-12.1-fixed", manifest: #"{"manifestVersion": 1, "name": "Wine 12.1 with fixes", "windowsArchitectures": ["i386", "x86_64"], "graphicsMethods": ["dxmt", "wine"], "fixes": ["wow64-mode-switch"]}"#, in: test.directory)
     }
 
     public func installer() throws -> URL { try test.directory.file("Disc/setup_marble_keep_1.4.exe", PEBuilder().build()) }

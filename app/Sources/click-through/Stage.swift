@@ -14,6 +14,7 @@ enum Stage {
 
     static let panels = Mutex<[Panel]>([])
     static let revealed = Mutex<[URL]>([])
+    @MainActor static let pasteboard = NSPasteboard.withUniqueName()
     @MainActor private static var chosen: [ObjectIdentifier: URL] = [:]
 
     @MainActor static func prepare() {
@@ -52,11 +53,15 @@ enum Stage {
                 { (_: NSWorkspace, url: URL) in fatalError("the app opened \(url)") } as @convention(block) (NSWorkspace, URL) -> Bool
             }
         }
+        // Copying mustn't replace what the person at this Mac has copied.
+        replace(object_getClass(NSPasteboard.self)!, NSSelectorFromString("generalPasteboard")) { _, _ in
+            { (_: AnyObject) in pasteboard } as @convention(block) (AnyObject) -> NSPasteboard
+        }
         // The dialog belongs to another process, so it can't be hidden like our own windows.
         let panel: AnyClass = NSOpenPanel.self
         replace(panel, #selector(NSSavePanel.begin(completionHandler:))) { _, _ in
             { (panel: NSOpenPanel, done: @escaping @convention(block) (Int) -> Void) in
-                nonisolated(unsafe) let panel = panel, done = done
+                nonisolated(unsafe) let done = done
                 let answer: @Sendable (URL?) -> Void = { url in
                     MainActor.assumeIsolated {
                         chosen[ObjectIdentifier(panel)] = url

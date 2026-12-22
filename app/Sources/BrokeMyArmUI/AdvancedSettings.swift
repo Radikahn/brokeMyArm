@@ -24,7 +24,7 @@ struct AdvancedSettings: View {
             }
         }
         HStack {
-            TextField("DLL", text: $dll, prompt: Text("DLL, such as d3d11")).labelsHidden().accessibilityLabel("DLL name").onSubmit(addOverride)
+            TextField("DLL name", text: $dll, prompt: Text("DLL, such as d3d11")).labelsHidden().onSubmit(addOverride)
             Picker("Which one to load", selection: $load) { options }.labelsHidden().fixedSize()
             Button("Add", action: addOverride).disabled(dllName.isEmpty).accessibilityLabel("Add DLL")
         }
@@ -36,8 +36,8 @@ struct AdvancedSettings: View {
             }
         }
         HStack {
-            TextField("Variable", text: $variable, prompt: Text("Environment variable")).labelsHidden().accessibilityLabel("Environment variable")
-            TextField("Value", text: $value, prompt: Text("Value")).labelsHidden().accessibilityLabel("Value").onSubmit(addVariable)
+            TextField("Environment variable", text: $variable, prompt: Text("Environment variable")).labelsHidden()
+            TextField("Value", text: $value, prompt: Text("Value")).labelsHidden().onSubmit(addVariable)
             Button("Add", action: addVariable).disabled(variableName.isEmpty).accessibilityLabel("Add variable")
         }
         if entry.isSandboxed { FootNote(text: "The sandbox only passes on variables that start with WINE, DXMT_, DXVK_, MTL_, MVK_ or LC_, and LANG.") }

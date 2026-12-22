@@ -37,7 +37,7 @@ open class AppDelegate: NSObject, NSApplicationDelegate {
     /// The library it works with. A subclass has to say.
     open class func makeModel() -> AppModel { fatalError("a subclass makes the model") }
 
-    public func applicationDidFinishLaunching(_ notification: Notification) {
+    open func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
             await model.reloadEngines()
             await model.refresh()

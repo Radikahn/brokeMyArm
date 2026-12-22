@@ -88,6 +88,7 @@ public struct LogView: View {
                     ForEach(log.logs) { Text(log.title(of: $0)).tag(Optional($0.id)) }
                 }
                 .disabled(log.logs.isEmpty)
+                .accessibilityLabel("Log to show")
             }
             ToolbarItem {
                 Button("Copy", systemImage: "doc.on.doc") {

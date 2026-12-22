@@ -74,6 +74,8 @@ public final class AppModel {
     @ObservationIgnored private var watched: Set<GameRef> = []
     @ObservationIgnored private var wasStopped: Set<Bottle.ID> = []
     @ObservationIgnored private var lastSave: Task<Void, Never>?
+    /// Saves that aren't on the disk yet.
+    @ObservationIgnored private var unsaved = 0
     @ObservationIgnored private var updates: Task<Void, Never>?
     /// How often to look whether a launcher started something. Tests can't wait that long.
     @ObservationIgnored var launcherCheck = Duration.seconds(1)
@@ -112,7 +114,8 @@ public final class AppModel {
 
     private func reload() async {
         let store = workspace.bottles
-        // A save that is under way knows better than the disk.
+        // A save that is under way knows better than the disk. It reloads when it's done.
+        guard unsaved == 0 else { return }
         let pending = lastSave
         let result = await Task.detached { Result { try store.list() } }.value
         guard pending == lastSave else { return }
@@ -206,7 +209,9 @@ public final class AppModel {
     /// One save after the other, in the order they were made.
     private func save(_ work: @escaping @Sendable (BottleStore) async throws -> Void) {
         let store = workspace.bottles, previous = lastSave
+        unsaved += 1
         lastSave = Task {
+            defer { unsaved -= 1 }
             await previous?.value
             do {
                 try await work(store)
@@ -469,6 +474,8 @@ public final class AppModel {
         do {
             installed[id] = try await workspace.bottles.installedPrograms(in: id)
         } catch is CancellationError {
+        } catch CoreError.bottleNotFound {
+            // Cancelling stops the installer first and deletes its bottle right after.
         } catch {
             installed[id] = []
             show(error, title: "The bottle can't be searched")

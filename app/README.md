@@ -30,8 +30,11 @@ open app/build/BrokeMyArm.app
 | `Sources/BrokeMyArmUI/AppModel.swift` | What the main window shows. Every change goes through it |
 | `Sources/BrokeMyArmUI/NewGameModel.swift` | The sheet for adding a game |
 | `Sources/BrokeMyArmUI/*View.swift`, `GamePage.swift`, … | Views |
-| `Sources/BrokeMyArm` | The app itself: windows, menus, quitting |
+| `Sources/BrokeMyArmUI/Scenes.swift` | The app's windows, and what happens when it starts and quits |
+| `Sources/BrokeMyArm` | Starts all that with the person's own library |
+| `Sources/AppSamples` | Invented games, for the next two |
 | `Sources/pictures` | Draws the windows into files |
+| `Sources/click-through` | Uses the app without a person |
 | `bundle/` | `Info.plist`, and the script that draws the icon |
 
 The model reads the bottles from disk every second, so it also shows what `bma` changes. Put anything that isn't about the window in `core/`, so that `bma` has it too.
@@ -40,9 +43,38 @@ The model reads the bottles from disk every second, so it also shows what `bma` 
 
 ```sh
 swift test --package-path app                     # the models, with a stand-in for Wine
+swift run --package-path app click-through        # uses every page as a person would, in about a minute
 swift run --package-path app pictures FOLDER      # every page as a PNG file, light and dark
 core/integration-test.sh "$engine"                # adding and playing with a real engine, through bma
 tools/test-turn app/play-check.sh GAME_FOLDER     # a real game through the app's models, in a scratch library
 ```
 
 The pictures show invented games in windows that never open, so drawing them disturbs nobody. macOS draws some controls in them as if the window weren't active.
+
+### Clicking through the app
+
+`click-through` starts the app's real windows and menus, with invented games and a stand-in for Wine, and uses them from the inside: buttons through the actions that VoiceOver uses, menus, shortcuts, sheets, alerts, typing and dropped files. It needs no permission and no turn with `tools/test-turn`. The windows are fully transparent, the app never becomes the active one, and file dialogs, Finder and the clipboard are replaced. Every step checks that this is still so.
+
+Each check runs in a process of its own. If one fails, it says what it did last and prints everything VoiceOver sees. Run one alone with `click-through NAME`.
+
+**When you add a page or a control, add it here too.** Put a file in `Sources/click-through/Checks` and its list into `Check.all` in `Check.swift`:
+
+```swift
+let folderChecks = [
+    Check(name: "folders", prepare: { samples in samples.model.selection = .game(try await samples.addAll()[1]) }) { app in
+        try app.checkLabels("the folders of a game")          // everything has a name for VoiceOver
+        try app.press("Add Folder…")                          // any button, switch or link
+        try app.answerPanel(folder, saying: "Choose a folder")
+        try app.choose("E:", from: "Drive letter")            // a pop-up button or a menu
+        try app.type("Big disk", into: "Name", thenReturn: true)
+        try app.key("s")                                      // ⌘S
+        try app.see("Big disk")                               // waits for a text
+        try app.expect("one folder") { app.model.games.count == 4 }   // waits for anything else
+    },
+]
+```
+
+- A control goes by the name that VoiceOver reads, so give two equal buttons on a page different `accessibilityLabel`s.
+- Steps run outside the main thread. Use `app.main { … }` to reach the model, and `app.prepare { … }` for async functions.
+- A control that opens another app, or a dialog of macOS, needs a stand-in in `Stage.swift` first. A menu mustn't really open either, because it would show on the screen.
+- It can't tell how things look (`pictures` can), or what VoiceOver says aloud.

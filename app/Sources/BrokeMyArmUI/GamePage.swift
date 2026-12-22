@@ -42,7 +42,20 @@ struct GamePage: View {
             if let recipe = model.recipe(for: entry), !recipe.settings.isEmpty { GameSettingsSection(recipe: recipe, entry: entry, model: model) }
             safety
             files
-            Section(isExpanded: $showsAdvanced) { AdvancedSettings(entry: entry, model: model) } header: { Text("Advanced") }
+            Section {
+                // Not a DisclosureGroup: VoiceOver can't open those.
+                Button { showsAdvanced.toggle() } label: {
+                    HStack {
+                        Text("Advanced")
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(.secondary).rotationEffect(.degrees(showsAdvanced ? 90 : 0)).accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(showsAdvanced ? "Expanded" : "Collapsed")
+                if showsAdvanced { AdvancedSettings(entry: entry, model: model) }
+            }
         }
         .formStyle(.grouped)
         .navigationTitle(entry.name)
@@ -339,6 +352,7 @@ struct CommitField: View {
     let value: String
     let commit: (String) -> Void
     @State private var text = ""
+    @State private var commits = 0
     @FocusState private var isFocused: Bool
 
     init(title: String, prompt: String, value: String, commit: @escaping (String) -> Void) {
@@ -355,14 +369,16 @@ struct CommitField: View {
             .onSubmit(finish)
             .onChange(of: isFocused) { if !isFocused { finish() } }
             .onChange(of: value) { text = value }
+            // If it wasn't accepted, `value` stays the same and the field shows it again.
+            // Not in `finish`, which would still see the value from before the change.
+            .onChange(of: commits) { text = value }
             .onDisappear(perform: finish)
     }
 
     private func finish() {
         guard text != value else { return }
         commit(text)
-        // If it wasn't accepted, `value` stays the same and the field shows it again.
-        Task { @MainActor in text = value }
+        commits += 1
     }
 }
 

@@ -149,6 +149,8 @@ must_run() { # what it does, command...
   run tell_unpacking "$@"
   [ "$status" != 0 ] || return 0
   errors=$(tail -n 3 "$work/errors")
+  # On a full disk, there may have been no room for the message either.
+  if [ "$(df -k "$work" | awk 'END { print $4 }')" -lt 1024 ]; then errors='No space left'; fi
   case $errors in
     *'No space left'*) fail space "no space left on the disk, so it couldn't $action" ;;
     *) fail other "couldn't $action: $errors" ;;

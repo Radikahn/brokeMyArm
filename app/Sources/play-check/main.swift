@@ -100,6 +100,7 @@ func changeSettings(_ model: AppModel, _ entry: GameEntry, _ recipe: GameRecipe)
     func read() throws -> GameSettingValues { try model.workspace.bottles.gameSettings(recipe, in: entry.bottle.id) }
     for setting in recipe.settings {
         guard let recommended = setting.recommended, let other = setting.values.first(where: { $0.value != recommended }) else { continue }
+        print("      the game's file says \(setting.key)=\(try read().values[setting.id] ?? "nothing")")
         check("\(setting.label) is \(setting.label(of: recommended)), as recommended", try read().values[setting.id] == recommended, model)
         model.setGameSetting(setting, to: other.value, for: entry.id)
         await model.finishSaving()

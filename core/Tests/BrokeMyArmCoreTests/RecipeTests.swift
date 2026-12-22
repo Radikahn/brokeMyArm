@@ -71,6 +71,20 @@ struct RecipeTests {
         try await test.runner.stop(ref.bottle)
     }
 
+    /// Wine's server stays for a few seconds after a program ends, so someone who runs
+    /// a settings tool and then plays would otherwise get the game's own defaults.
+    @Test func recommendedSettingsWhileSomethingElseRuns() async throws {
+        let ref = try await addGame()
+        _ = try await test.runner.launch(LaunchRequest(program: test.program("tools/tool.exe")), in: ref.bottle)
+        _ = try await test.runner.launch(game: ref.game, in: ref.bottle)
+        #expect(try store.gameSettings(recipe(ref), in: ref.bottle).values == ["Sound/Echo": "0"])
+        // The game runs now and may be about to write the file itself.
+        try FileManager.default.removeItem(at: file(ref))
+        _ = try await test.runner.launch(game: ref.game, in: ref.bottle)
+        #expect(try !store.gameSettings(recipe(ref), in: ref.bottle).fileExists)
+        try await test.runner.stop(ref.bottle)
+    }
+
     @Test func changeASetting() async throws {
         let ref = try await addGame(), recipe = try recipe(ref)
         let echo = try #require(recipe.setting(named: "echo")), detail = try #require(recipe.setting(named: "video/detail"))

@@ -75,7 +75,8 @@ public struct ProgramRunner: Sendable {
     @concurrent
     public func launch(game gameID: Game.ID, in id: Bottle.ID) async throws -> RunningProgram {
         let game = try store.game(gameID, in: id)
-        if let recipe = recipes.recipe(for: game), !store.activity(id).isRunning {
+        // Other programs in the bottle don't matter, only the game writes this file.
+        if let recipe = recipes.recipe(for: game), !isRunning(game, in: id, activity: store.activity(id)) {
             let (_, lock) = try await store.lock(id)
             defer { lock.release() }
             // The game works without them, so a problem here shouldn't keep it from starting.

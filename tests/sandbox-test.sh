@@ -4,7 +4,8 @@
 #   tests/sandbox-test.sh ENGINE_DIR PROBE_EXE
 #
 # Runs the same probe twice. Outside the sandbox every attempt must succeed, which
-# shows the probe works. Inside it every attempt must fail.
+# shows the probe works. Inside it every attempt must fail. A third run gets one folder
+# it may write to, and only that may work.
 set -euo pipefail
 
 [ $# -eq 2 ] || { sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
@@ -29,7 +30,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p "$work/canary" "$work/open/home" "$work/open/prefix"
+mkdir -p "$work/canary" "$work/games/x" "$work/open/home" "$work/open/prefix"
 echo secret > "$work/canary/secret.txt"
 
 python3 -I -c '
@@ -48,11 +49,17 @@ args=("Z:$probe" "Z:$work/canary/secret.txt" "Z:$work/canary" "$port")
 open=$(HOME=$work/open/home WINEPREFIX=$work/open/prefix "$engine/bin/wine" "${args[@]}" 2>"$work/open.err" | tr -d '\r') || true
 boxed=$("$root/tools/sandbox/sandboxed-wine" --engine "$engine" --run-dir "$work/boxed" --read "$probe_dir" -- "${args[@]}" 2>"$work/boxed.err" | tr -d '\r') || true
 
+work_real=$(cd "$work" && pwd -P)
+args[1]="Z:$work_real/canary/secret.txt" args[2]="Z:$work_real/games"
+games=$("$root/tools/sandbox/sandboxed-wine" --engine "$engine" --run-dir "$work/boxed" --read "$probe_dir" --write "$work_real/games" -- "${args[@]}" 2>"$work/games.err" | tr -d '\r') || true
+
 echo "outside: $(echo "$open" | tr '\n' ' ')"
 echo "inside:  $(echo "$boxed" | tr '\n' ' ')"
+echo "folder:  $(echo "$games" | tr '\n' ' ')"
 
 fail=0
 [ "$open" = $'read=1 list=1 write=1 connect=1\nown_drive=1' ] || { echo "FAIL: the probe should reach everything outside the sandbox"; fail=1; python3 -I "$root/tests/harness/faults.py" "$engine" "$work/open.err" || true; }
 [ "$boxed" = $'read=0 list=0 write=0 connect=0\nown_drive=1' ] || { echo "FAIL: the sandbox let something through, or broke Wine"; grep -v ':seh:' "$work/boxed.err" | tail -20; python3 -I "$root/tests/harness/faults.py" "$engine" "$work/boxed.err" || true; fail=1; }
+[ "$games" = $'read=0 list=1 write=1 connect=0\nown_drive=1' ] || { echo "FAIL: only the folder to write to should be open"; grep -v ':seh:' "$work/games.err" | tail -20; python3 -I "$root/tests/harness/faults.py" "$engine" "$work/games.err" || true; fail=1; }
 [ $fail -eq 0 ] && echo "PASS"
 exit $fail

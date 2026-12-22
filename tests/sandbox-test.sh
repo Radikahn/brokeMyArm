@@ -6,9 +6,10 @@
 # Runs the same probe twice. Outside the sandbox every attempt must succeed, which
 # shows the probe works. Inside it every attempt must fail. A third run gets one folder
 # it may write to, and only that may work. A fourth has the internet, and may connect.
+# Then a bottle in which nothing happens mustn't keep the processor busy.
 set -euo pipefail
 
-[ $# -eq 2 ] || { sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+[ $# -eq 2 ] || { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 engine=$(cd "$1" && pwd -P)
 probe_dir=$(cd "$(dirname "$2")" && pwd -P)
@@ -69,5 +70,32 @@ fail=0
 [ "$boxed" = $'read=0 list=0 write=0 connect=0\nown_drive=1' ] || { echo "FAIL: the sandbox let something through, or broke Wine"; grep -v ':seh:' "$work/boxed.err" | tail -20; python3 -I "$root/tests/harness/faults.py" "$engine" "$work/boxed.err" || true; fail=1; }
 [ "$games" = $'read=0 list=1 write=1 connect=0\nown_drive=1' ] || { echo "FAIL: only the folder to write to should be open"; grep -v ':seh:' "$work/games.err" | tail -20; python3 -I "$root/tests/harness/faults.py" "$engine" "$work/games.err" || true; fail=1; }
 [ "$internet" = $'read=0 list=0 write=0 connect=1\nown_drive=1' ] || { echo "FAIL: only connections should be open"; grep -v ':seh:' "$work/internet.err" | tail -20; python3 -I "$root/tests/harness/faults.py" "$engine" "$work/internet.err" || true; fail=1; }
+
+# Prints how many seconds of processor time each program in a bottle took that waits
+# for 8 seconds, leaving out those that took less than 2.
+busy() { # sandbox options...
+  WINEPREFIX=$work/boxed/prefix "$engine/bin/wineserver" -w
+  sleep 12 | "$root/tools/sandbox/sandboxed-wine" --engine "$engine" --run-dir "$work/boxed" "$@" -- cmd /c 'set /p x=' > /dev/null 2>&1 &
+  sleep 3
+  before=$(processor_time)
+  sleep 8
+  processor_time | while read -r pid now name; do
+    was=$(echo "$before" | awk -v pid="$pid" '$1 == pid { print $2 }')
+    awk -v now="$now" -v was="${was:-0}" -v name="$name" 'BEGIN { if (now - was >= 2) printf "%s took %.1f s ", name, now - was }'
+  done
+  [ -n "$before" ] || echo "nothing ran"
+  WINEPREFIX=$work/boxed/prefix "$engine/bin/wineserver" -k || true
+  wait $! || true
+}
+processor_time() { # of everything that has a file of the bottle open: pid, seconds, name
+  local pids
+  pids=$(lsof -t +D "$work/boxed/prefix" 2>/dev/null | paste -sd, -) || true
+  [ -z "$pids" ] || ps -o pid=,time=,command= -p "$pids" | awk '{ split($2, t, ":"); print $1, t[1] * 60 + t[2], $3 }'
+}
+for option in "" --internet; do
+  result=$(busy $option)
+  echo "idle${option:+ $option}: ${result:-nothing is busy}"
+  [ -z "$result" ] || { echo "FAIL: a bottle in which nothing happens keeps the processor busy"; fail=1; }
+done
 [ $fail -eq 0 ] && echo "PASS"
 exit $fail

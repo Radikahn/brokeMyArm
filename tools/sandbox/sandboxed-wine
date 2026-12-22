@@ -101,6 +101,10 @@ profile() {
 (allow default)
 
 (deny network*)
+; Wine waits here for the kernel's news, such as a new network address. When it's
+; refused it asks again at once, which keeps a processor core busy. It's safe: only the
+; kernel sends here (protocol 1 is SYSPROTO_EVENT), and nothing can be sent back.
+(allow network-inbound (require-all (socket-domain AF_SYSTEM) (socket-protocol 1)))
 (deny lsopen)
 (deny appleevent-send)
 (deny process-exec*)
@@ -149,8 +153,6 @@ internet_profile() {
 (allow network-bind network-inbound (local ip))
 ; Names of computers are looked up by a system service with a socket.
 (allow network-outbound (literal "/private/var/run/mDNSResponder"))
-; Wine waits here for news about the Mac's network addresses. Receiving only.
-(allow network-inbound (socket-domain AF_SYSTEM))
 
 ; What a program finds out it can now send away, so unlike without the internet,
 ; it may use only the system services in this list. Not in it, for example: the

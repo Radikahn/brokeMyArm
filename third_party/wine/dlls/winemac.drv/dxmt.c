@@ -62,6 +62,7 @@ struct dxmt_win_data
 struct dxmt_surface
 {
     struct list            entry;
+    HWND                   hwnd;
     HWND                   toplevel;
     struct client_surface *client;
     WineContentView       *view;
@@ -120,6 +121,7 @@ static struct dxmt_win_data *dxmt_get_win_data(HWND hwnd)
         return ret;
     }
     surface->client = client;
+    surface->hwnd = hwnd;
     surface->toplevel = client->toplevel;
     surface->view = impl_from_client_surface(client)->cocoa_view;
 
@@ -183,6 +185,7 @@ static WineMetalView *dxmt_view_create_metal_view(WineContentView *view, MTLDevi
 static void dxmt_view_release_metal_view(WineMetalView *metal_view)
 {
     struct dxmt_surface *surface, *found = NULL;
+    HWND hwnd;
 
     pthread_mutex_lock(&dxmt_mutex);
     LIST_FOR_EACH_ENTRY(surface, &dxmt_surfaces, struct dxmt_surface, entry)
@@ -196,7 +199,13 @@ static void dxmt_view_release_metal_view(WineMetalView *metal_view)
 
     TRACE("metal view %p\n", metal_view);
     macdrv_view_release_metal_view(metal_view);
-    if (found) dxmt_surface_free(found);
+    if (found)
+    {
+        hwnd = found->hwnd;
+        dxmt_surface_free(found);
+        /* Creating this surface hid any older one on the window. Bring that back. */
+        macdrv_dxmt_window_pos_changed(hwnd);
+    }
 }
 
 
@@ -243,7 +252,8 @@ bool macdrv_dxmt_owns_view(WineContentView *view)
 /***********************************************************************
  *              macdrv_dxmt_window_pos_changed
  *
- * Moves and shows the DXMT views of a toplevel window after it changed. Called without locks held.
+ * Moves and shows the DXMT views in a window after it changed. For a toplevel window, that includes
+ * the views in its child windows. Called without locks held.
  */
 void macdrv_dxmt_window_pos_changed(HWND hwnd)
 {
@@ -254,7 +264,7 @@ void macdrv_dxmt_window_pos_changed(HWND hwnd)
     pthread_mutex_lock(&dxmt_mutex);
     LIST_FOR_EACH_ENTRY(surface, &dxmt_surfaces, struct dxmt_surface, entry)
     {
-        if (surface->toplevel != hwnd || !surface->metal_view) continue;
+        if ((surface->toplevel != hwnd && surface->hwnd != hwnd) || !surface->metal_view) continue;
         client_surface_add_ref(surface->client);
         clients[count++] = surface->client;
         if (count == ARRAY_SIZE(clients)) break;

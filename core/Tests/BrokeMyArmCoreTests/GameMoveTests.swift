@@ -296,6 +296,33 @@ struct GameMoveTests {
         #expect(try store.game(ref.game, in: ref.bottle).program == place + #"\Engine\Binaries\Win64\orbit.exe"#)
     }
 
+    @Test func commonFilesStays() async throws {
+        let shared = #"C:\Program Files\Common Files"#, library = try folder("disk/Library")
+        let ref = try await install(shared + #"\Vendor\orbit.exe"#, extra: [shared + #"\Other\other.dll"#])
+        let plan = try await store.planMove(ref, to: .folder(library))
+        #expect(plan.from.path == (try store.bottle(ref.bottle).macURL(windowsPath: shared + #"\Vendor"#))?.path)
+    }
+
+    /// The name that the game was on its way to is someone else's by the time things are put right.
+    @Test func anotherFolderIsNotRenamedBack() async throws {
+        let ref = try await add("Orbit", .inPlace), library = try folder("disk/Library")
+        let original = test.directory.path("installed/Orbit"), away = test.directory.path("installed/Elsewhere")
+        let (_, lock) = try await store.lock(ref.bottle)
+        await #expect(throws: Interrupted.self) {
+            try await store.moveLocked(ref, to: .folder(library), way: .rename, progress: { _ in }) { step in
+                guard step == .named else { return }
+                try files.moveItem(at: original, to: away)
+                try test.directory.file("disk/Library/Orbit/theirs.txt")
+                throw Interrupted()
+            }
+        }
+        lock.release()
+        await store.finishMoves()
+        #expect(try names(library.appending(path: "Orbit")) == ["theirs.txt"])
+        #expect(!files.fileExists(atPath: original.path))
+        #expect(try leftovers(ref) == 0)
+    }
+
     @Test func deletingAMovedInstalledGame() async throws {
         let ref = try await install(#"C:\Program Files\Orbit\orbit.exe"#), library = try folder("disk/Library")
         _ = try await store.moveGame(ref, to: .folder(library))

@@ -40,7 +40,7 @@ def damage(work):
         if settings["name"] == "Star Courier":
             settings["dllOverrides"] = {"winhttp": "disabled"}
         if settings["name"] == "Moonbase":
-            settings["launcher"] = "moonbase"
+            settings["launcher"] = {"recipe": "moonbase"}
         file.write_text(json.dumps(settings))
 
 

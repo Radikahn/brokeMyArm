@@ -198,7 +198,7 @@ struct LauncherPage: View {
         LabeledContent {
             if hasOtherWay {
                 Button(usesSecondWay ? "Go Back to the First Way" : "Try the Second Way") { if isActive { asksToRedraw = true } else { redraw() } }
-                    .disabled(isChanging || state == .opening && !isActive || state == .quitting)
+                    .disabled(isChanging || state == .opening || state == .quitting)
                     .help("Open \(name) again and draw its pages the other way")
             } else if let better = model.engines.first(where: \.showsOtherProcesses) {
                 Button("Change Engine…") { newEngine = better }.disabled(isActive || isChanging).help(isActive ? "Quit \(name) first" : "")

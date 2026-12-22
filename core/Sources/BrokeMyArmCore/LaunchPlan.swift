@@ -102,7 +102,8 @@ public struct LaunchPlan: Sendable, Hashable {
                 try folderRules.check(drive.path)
                 arguments += [state == .readOnly ? "--read" : "--write", drive.path]
             }
-            if !drives.isEmpty { notes.append("In the sandbox, the program can change everything in the bottle's folders.") }
+            let writable = drives.filter { $0.state == .ready }.map(\.folder.path)
+            if !writable.isEmpty { notes.append("In the sandbox, the program can also change everything in \(writable.joined(separator: " and ")).") }
             var readable: [URL] = []
             for directory in [folder, working] where !Self.contains(paths.data, directory) && !readable.contains(directory) && !drives.contains(where: { $0.folder.contains(directory) }) {
                 try Self.checkSandboxFolder(directory, personalHome: personalHome)

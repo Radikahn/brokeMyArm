@@ -17,7 +17,7 @@ recipes/nfs-most-wanted-2012/play.sh
 | Directory | Contents |
 |---|---|
 | `run/game` | The game, 5.6 GB in 2,153 files. Appears as `C:\Games\NFSMW` |
-| `run/prefix` | The Wine prefix, with your settings and saves in it. If you delete it, `play.sh` makes a new one and the game stays, but your progress is gone |
+| `run/prefix` | The Wine prefix, with your settings and saves in it. Don't delete it without copying those first: `play.sh` makes a new one and the game stays, but your progress would be gone |
 | `run/logs` | DXMT's log, `NFS13_d3d11.log` |
 | `logs` | What the scripts log: `install.log`, `unpack-*.log`, `prefix.log`, `wine.log` |
 | `installer`, `setup-files`, `tools` | The unzipped installer, the files taken out of `setup.exe`, and the unpack helper |
@@ -105,6 +105,14 @@ The sandbox gives the game no network, so it can't reach those servers. Nobody h
 ### Not on the default engine
 
 On the Wine 11.23 engine DXMT can't draw in a window at all, so the game was only run on Wine 8.16. That engine is a stopgap: 32-bit DirectX 9 and older crash on it, though this game doesn't use them.
+
+### On our own engine
+
+The game also runs on the engine we build from source, in the version with the fix for the 32-bit crash (`local-fix`: Wine 12.0-rc3, DXMT 0.81). It isn't the default yet, because that engine can't be fetched yet.
+
+- One run of 6 minutes 15 seconds ended at its time limit without a crash: 18,629 frames, about three minutes of them driving on the open road, with a correct picture (`reports/fix-drive/`). The owner played part of it, with sound and Reverberation off, and said it works well.
+- Title screen and Origin notice: 59.9 frames a second. Driving: 40.8 on average, 23.1 in the slowest second. **Don't compare that with the table above.** The Mac's load average rose to 30 during this run, and it was a different stretch of road. A fair comparison needs a quiet Mac.
+- `BMA_AUDIO=off` doesn't silence this engine: Wine's CoreAudio driver was loaded in spite of it. That needs another way before this engine becomes the default.
 
 ## Not tested yet
 

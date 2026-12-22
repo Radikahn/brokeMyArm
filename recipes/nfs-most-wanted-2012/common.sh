@@ -24,6 +24,7 @@ engine=$(cd "$engine" && pwd -P)
 sandbox=$root/tools/sandbox/sandboxed-wine
 cc=$cache/toolchains/llvm-mingw-20261215-ucrt-macos-universal/bin/i686-w64-mingw32-clang
 game_dir_win='C:\Games\NFSMW'
+saves="drive_c/users/$(id -un)/Documents/Criterion Games" # settings and saves, in the prefix
 
 # Never load Mono or Gecko, never write menu entries, and don't start winedbg on
 # a crash: it floods the log and can hang.
@@ -47,7 +48,10 @@ check_prefix_engine() {
   [ -f "$run/prefix/system.reg" ] && [ -f "$prefix_engine" ] || return 0
   if [ "$(cat "$prefix_engine")" != "$(basename "$engine")" ]; then
     echo "The prefix in $run was made by $(cat "$prefix_engine"), not $(basename "$engine")." >&2
-    echo "Remove $run/prefix (the game in $game is kept) and run this again." >&2
+    echo "Your settings and saves are in it, so don't delete it. Move it aside:" >&2
+    echo "  mv '$run/prefix' '$home/prefix-old'" >&2
+    echo "Run this again to make a new one, and close the game. Then copy your settings and saves over:" >&2
+    echo "  cp -Rp '$home/prefix-old/$saves' '$run/prefix/${saves%/*}/'" >&2
     exit 1
   fi
 }
@@ -79,8 +83,7 @@ ensure_prefix() {
 # repeat (see README.md). Settings that are already there are never touched. The
 # file is written from inside the sandbox, so a link there can't lead it elsewhere.
 default_settings() {
-  local settings="Documents/Criterion Games/Need For Speed(TM) Most Wanted/config.NFS13Save"
-  [ ! -e "$run/prefix/drive_c/users/$(id -un)/$settings" ] || return 0
+  [ ! -e "$run/prefix/$saves/Need For Speed(TM) Most Wanted/config.NFS13Save" ] || return 0
   mkdir -p "$tools"
   cp "$recipe/default-settings.cmd" "$recipe/default-settings.ini" "$tools/"
   "$sandbox" --engine "$engine" --run-dir "$run" --read "$tools" -- \

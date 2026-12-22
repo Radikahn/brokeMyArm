@@ -352,6 +352,11 @@ static void setup_options(void)
 
     if (!get_config_key(hkey, appkey, "PresentedFullScreen", buffer, sizeof(buffer)))
         presented_full_screen = IS_OPTION_TRUE(buffer[0]);
+    /* BrokeMyArm decides this for each game it starts, as one prefix can hold several. */
+    {
+        const char *wanted = getenv("WINE_PRESENTED_FULLSCREEN");
+        if (wanted && *wanted) presented_full_screen = IS_OPTION_TRUE(*wanted);
+    }
 
     if (!get_config_key(hkey, appkey, "UsePreciseScrolling", buffer, sizeof(buffer)))
         use_precise_scrolling = IS_OPTION_TRUE(buffer[0]);

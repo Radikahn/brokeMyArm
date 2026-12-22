@@ -19,6 +19,11 @@
  */
 
 #import "config.h"
+
+#include <fcntl.h>
+#include <math.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #import "macdrv.h"
 
 #define GL_SILENCE_DEPRECATION
@@ -1260,18 +1265,108 @@ static inline BOOL stage_manager_enabled(void)
         return [[self presentedWindows] firstObject];
     }
 
+    /* The file in the prefix that remembers where the person left a presented
+       window, or nil. WINE_PRESENTED_NAME keeps games in one prefix apart. */
+    static NSString* presented_memory_path(void)
+    {
+        const char* prefix = getenv("WINEPREFIX");
+        const char* name = getenv("WINE_PRESENTED_NAME");
+        size_t length;
+
+        if (!prefix || !*prefix) return nil;
+        if (!name || !*name) name = "game";
+        length = strlen(name);
+        if (length > 100 || strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") != length)
+            return nil;
+        return [NSString stringWithFormat:@"%s/window-%s", prefix, name];
+    }
+
+    /* Any program in the prefix can write this file, so believe nothing in it. */
+    static BOOL read_presented_memory(NSRect* content)
+    {
+        NSString* path = presented_memory_path();
+        double x, y, width, height;
+        char text[128];
+        struct stat info;
+        ssize_t length = -1;
+        int fd;
+
+        if (!path) return NO;
+        fd = open([path fileSystemRepresentation], O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+        if (fd == -1) return NO;
+        if (!fstat(fd, &info) && S_ISREG(info.st_mode))
+            length = read(fd, text, sizeof(text) - 1);
+        close(fd);
+        if (length <= 0) return NO;
+        text[length] = 0;
+        if (sscanf(text, "%lf %lf %lf %lf", &x, &y, &width, &height) != 4) return NO;
+        if (!isfinite(x) || !isfinite(y) || !isfinite(width) || !isfinite(height)) return NO;
+        if (fabs(x) > 100000 || fabs(y) > 100000 || width < 1 || width > 100000 || height < 1 || height > 100000)
+            return NO;
+        *content = NSMakeRect(x, y, width, height);
+        return YES;
+    }
+
+    - (void) rememberPresentedWindow
+    {
+        NSString* path;
+        NSRect content;
+        char text[128];
+        int fd, length;
+
+        if (!presented || !presentedPlaced || enteringFullScreen || exitingFullScreen ||
+            ([self styleMask] & NSWindowStyleMaskFullScreen) || [self isMiniaturized] || [self inLiveResize])
+            return;
+        if (!(path = presented_memory_path())) return;
+
+        content = [self contentRectForFrameRect:[self frame]];
+        length = snprintf(text, sizeof(text), "%.0f %.0f %.0f %.0f\n", NSMinX(content), NSMinY(content),
+                          NSWidth(content), NSHeight(content));
+        fd = open([path fileSystemRepresentation], O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 0600);
+        if (fd == -1) return;
+        if (write(fd, text, length) == length) ftruncate(fd, length);
+        close(fd);
+    }
+
     - (void) placePresentedWindow
     {
         NSScreen* screen = [self screen] ?: [[NSScreen screens] firstObject];
-        NSRect room = [self contentRectForFrameRect:[screen visibleFrame]];
-        NSSize size = presentedWineRect.size;
-        CGFloat scale = MIN(1, MIN(NSWidth(room) / size.width, NSHeight(room) / size.height));
-        NSRect content;
+        NSRect remembered;
+        BOOL haveRemembered = read_presented_memory(&remembered);
+        NSRect room, content;
+        NSSize size;
+        CGFloat scale;
 
-        content.size.width = floor(size.width * scale);
-        content.size.height = floor(size.height * scale);
-        content.origin.x = floor(NSMidX(room) - content.size.width / 2);
-        content.origin.y = floor(NSMidY(room) - content.size.height / 2);
+        if (haveRemembered)
+        {
+            /* It goes back to the screen it was on, if that one is still there. */
+            for (NSScreen* other in [NSScreen screens])
+            {
+                if (NSPointInRect(NSMakePoint(NSMidX(remembered), NSMidY(remembered)), [other frame]))
+                {
+                    screen = other;
+                    break;
+                }
+            }
+        }
+        room = [self contentRectForFrameRect:[screen visibleFrame]];
+
+        if (haveRemembered)
+        {
+            content.size.width = MAX(160, MIN(remembered.size.width, NSWidth(room)));
+            content.size.height = MAX(120, MIN(remembered.size.height, NSHeight(room)));
+            content.origin.x = MAX(NSMinX(room), MIN(remembered.origin.x, NSMaxX(room) - content.size.width));
+            content.origin.y = MAX(NSMinY(room), MIN(remembered.origin.y, NSMaxY(room) - content.size.height));
+        }
+        else
+        {
+            size = presentedWineRect.size;
+            scale = MIN(1, MIN(NSWidth(room) / size.width, NSHeight(room) / size.height));
+            content.size.width = floor(size.width * scale);
+            content.size.height = floor(size.height * scale);
+            content.origin.x = floor(NSMidX(room) - content.size.width / 2);
+            content.origin.y = floor(NSMidY(room) - content.size.height / 2);
+        }
         [self setFrame:[self frameRectForContentRect:content] display:YES];
     }
 
@@ -3071,6 +3166,8 @@ static inline BOOL stage_manager_enabled(void)
     {
         TRACE("win %p/%p\n", self.hwnd, self);
 
+        [self rememberPresentedWindow];
+
         if (!maximized && !presented)
         {
             macdrv_event* event = macdrv_create_event(WINDOW_RESIZE_ENDED, self);
@@ -3168,6 +3265,7 @@ static inline BOOL stage_manager_enabled(void)
             [[[self contentView] inputContext] invalidateCharacterCoordinates];
             [[WineApplicationController sharedController] presentedWindowChanged:self];
             [self updateFullscreen];
+            [self rememberPresentedWindow];
             return;
         }
 

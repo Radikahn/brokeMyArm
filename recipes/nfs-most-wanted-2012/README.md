@@ -122,6 +122,7 @@ The game also runs on the engine we build from source, with its fix for the 32-b
 - **A real keyboard and a mouse.** I only tried key presses made inside Wine. The owner used a controller.
 - **A race event.** The opening drive is free driving to a meeting point.
 - **1920x1080, the game's graphics settings, full screen** (`BMA_DESKTOP=off`).
+- **A window you can resize.** `play.sh`'s engine can't. The app with our own engine can: see [Five minutes with Most Wanted](../../engine/README.md#five-minutes-with-most-wanted).
 
 ## Open problems
 

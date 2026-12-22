@@ -67,7 +67,17 @@ The test starts a pretend game (`game.c`) with GDI, Direct3D 9 (OpenGL) and Dire
 
 ### What a person has to check
 
-Nobody has seen any of this on a screen yet.
+Nobody has seen any of this on a screen yet. Most Wanted has been started once in such a window on our engine, with the display off: the driver presented its window, wrote down where it was, and the game reached its title screen with no licence prompt.
+
+#### Five minutes with Most Wanted
+
+`play.sh` uses an engine without these windows, so use the app, built with `app/build.sh`, and an engine from `engine/build.sh`. Choose **Add Game…** and pick `~/Library/Caches/brokemyarm/games/nfs-most-wanted-2012/run/game`. That makes a copy (5.6 GB) with settings and saves of its own, so turn Reverberation off in the game's audio settings.
+
+1. **Start it.** The window has a title bar. Drag a corner: the picture grows with it, keeps its shape, with black bars at the sides or above and below, and doesn't flicker.
+2. **Full screen.** Press the green button, then press Control-Option-Command-F to come back. The window returns to its size and place.
+3. **Mouse in menus.** In the window at another size, and again in full screen, point at menu items near the corners and click them. The item under the pointer is the one that lights up and opens.
+4. **Remembered.** Resize and move the window, quit the game and start it again. It comes back there.
+5. **Starts as.** On the game's page set **Starts as** to **Full Screen** and start it. Note whether it fills the screen at once or only after a click.
 
 - **Full screen**: the green button, Window > Enter Full Screen (Control-Option-Command-F) and back. macOS refuses to enter full screen while the display is off, so the test can't do it. The picture is placed by the same code as for any other size.
 - The picture itself: smooth, not blurred more than the size explains, black bars, no flicker while an edge is dragged.

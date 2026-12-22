@@ -239,7 +239,7 @@ struct BottleCommand: AsyncParsableCommand {
 struct GameCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "game", abstract: "Add games to the library that the app shows, and play them.",
-        subcommands: [Add.self, Install.self, List.self, Play.self, Move.self, Settings.self, Remove.self])
+        subcommands: [Add.self, Install.self, List.self, Play.self, Window.self, Move.self, Settings.self, Remove.self])
 
     struct Add: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
@@ -255,10 +255,12 @@ struct GameCommand: AsyncParsableCommand {
         @Flag(help: "Play the game from its own folder without a copy. The folder becomes a drive of the bottle, and programs there can change it.") var inPlace = false
         @Option(help: "The graphics method.") var method: MethodChoice = .automatic
         @Option(help: "The window's size, such as 1280x720, or \"game\" to let the game decide.") var window = DesktopSize.standard.description
+        @Flag(help: "Start that window in full screen.") var fullScreen = false
         @Argument(parsing: .postTerminator, help: "Arguments for the game, after --.") var arguments: [String] = []
 
         func validate() throws {
             if window != "game" && DesktopSize(window)?.isValid != true { throw ValidationError("\"\(window)\" isn't a size such as 1280x720, or \"game\".") }
+            if fullScreen && window == "game" { throw ValidationError("--full-screen needs a window size. With --window game, the game decides.") }
             if inPlace && copyTo != nil { throw ValidationError("--in-place and --copy-to can't be used together.") }
             if bottle != nil && engine != nil { throw ValidationError("An existing bottle keeps its engine, so --engine and --bottle can't be used together.") }
             if bottle != nil && access.isGiven { throw ValidationError("An existing bottle keeps its sandbox setting, so --bottle can't be used with --sandbox, --internet or --no-sandbox. See: bma help bottle sandbox") }
@@ -298,6 +300,7 @@ struct GameCommand: AsyncParsableCommand {
             defer { signals.forEach { $0.cancel() } }
             do {
                 let ref = try await work.value
+                if fullScreen { _ = try await workspace.bottles.updateGame(ref.game, in: ref.bottle) { $0.startsInFullScreen = true } }
                 let bottle = try workspace.bottles.bottle(ref.bottle)
                 print("Added \"\(new.name)\" to the bottle \"\(bottle.name)\" in \(bottle.paths.directory.path)")
             } catch is CancellationError {
@@ -390,6 +393,45 @@ struct GameCommand: AsyncParsableCommand {
                                    context: .init(program: plan.program, engine: plan.engine, method: plan.method.id, engines: workspace.engines.all()))
             if report.isProblem { printError("\n\(report.title). \(report.message)") }
             throw codeToPassOn(status, failed: report.isProblem)
+        }
+    }
+
+    struct Window: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Show or change the window a game runs in.",
+            discussion: """
+                With a size, the game runs in one Mac window. You can drag it to any size, and its picture is scaled. \
+                The next start puts it back where you left it. With "game", the game opens its own windows.
+                """)
+        @Argument(help: "The game's name.") var game: String
+        @Argument(help: "The size the game sees, such as 1280x720, or \"game\".") var size: String?
+        @Flag(inversion: .prefixedNo, help: "Start in full screen, or in a window.") var fullScreen: Bool?
+        @Option(help: "The bottle it's in, when several games have this name.") var bottle: String?
+
+        func validate() throws {
+            if let size, size != "game", DesktopSize(size)?.isValid != true { throw ValidationError("\"\(size)\" isn't a size such as 1280x720, or \"game\".") }
+        }
+
+        func run() async throws {
+            let match = try GameCommand.find(game, bottle: bottle)
+            var current = match.game
+            if size != nil || fullScreen != nil {
+                if fullScreen == true && (size.map { $0 == "game" } ?? (current.desktop == nil)) {
+                    throw ValidationError("Full screen needs a window size, such as: bma game window \"\(current.name)\" 1280x720 --full-screen")
+                }
+                current = try await workspace.bottles.updateGame(current.id, in: match.bottle.id) { [size, fullScreen] game in
+                    if let size { game.desktop = DesktopSize(size) }
+                    if let fullScreen { game.startsInFullScreen = fullScreen }
+                }
+            }
+            guard let desktop = current.desktop else {
+                print("Window: decided by the game")
+                return
+            }
+            print("Window: \(desktop), starts \(current.startsInFullScreen ? "in full screen" : "as a window")")
+            if let engine = try? workspace.engines.engine(match.bottle.settings.engine), !engine.showsDesktopsAtAnySize {
+                printError("Note: \(Engine.windowCaution)")
+            }
         }
     }
 

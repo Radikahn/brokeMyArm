@@ -15,6 +15,9 @@ public struct Game: Identifiable, Codable, Hashable, Sendable {
     /// The size of the Windows desktop that the game runs in, as one Mac window.
     /// Nil lets the game make its own windows and ask for full screen.
     public var desktop: DesktopSize?
+    /// The window of that desktop starts in full screen. It takes an engine with
+    /// `showsDesktopsAtAnySize`, and does nothing without a desktop.
+    public var startsInFullScreen: Bool
     public var added: Date
     public var lastPlayed: Date?
     /// The file number of `folder`, if BrokeMyArm made it. Removing the game may delete
@@ -27,7 +30,8 @@ public struct Game: Identifiable, Codable, Hashable, Sendable {
     public internal(set) var installedFolder: String?
 
     public init(id: UUID = UUID(), name: String, program: String, folder: String? = nil, arguments: [String] = [],
-                graphicsMethod: MethodChoice = .automatic, desktop: DesktopSize? = .standard, added: Date = .now, lastPlayed: Date? = nil) {
+                graphicsMethod: MethodChoice = .automatic, desktop: DesktopSize? = .standard, startsInFullScreen: Bool = false,
+                added: Date = .now, lastPlayed: Date? = nil) {
         self.id = id
         self.name = name
         self.program = program
@@ -35,8 +39,13 @@ public struct Game: Identifiable, Codable, Hashable, Sendable {
         self.arguments = arguments
         self.graphicsMethod = graphicsMethod
         self.desktop = desktop
+        self.startsInFullScreen = startsInFullScreen
         self.added = added
         self.lastPlayed = lastPlayed
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, program, folder, arguments, graphicsMethod, desktop, startsInFullScreen = "fullScreen", added, lastPlayed, madeFolder
     }
 
     public init(from decoder: Decoder) throws {
@@ -48,6 +57,7 @@ public struct Game: Identifiable, Codable, Hashable, Sendable {
         arguments = try c.decodeIfPresent([String].self, forKey: .arguments) ?? []
         graphicsMethod = try c.decodeIfPresent(MethodChoice.self, forKey: .graphicsMethod) ?? .automatic
         desktop = try c.decodeIfPresent(DesktopSize.self, forKey: .desktop)
+        startsInFullScreen = try c.decodeIfPresent(Bool.self, forKey: .startsInFullScreen) ?? false
         added = try c.decodeIfPresent(Date.self, forKey: .added) ?? .distantPast
         lastPlayed = try c.decodeIfPresent(Date.self, forKey: .lastPlayed)
         madeFolder = try c.decodeIfPresent(UInt64.self, forKey: .madeFolder)

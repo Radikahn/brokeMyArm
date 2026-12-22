@@ -50,7 +50,7 @@ public struct Samples {
 
     /// The same, for an app that hasn't noticed it yet.
     public func addEngineFiles() throws {
-        try TestWorkspace.addEngine("local-wine-12.1-fixed", manifest: #"{"manifestVersion": 1, "name": "Wine 12.1 with fixes", "windowsArchitectures": ["i386", "x86_64"], "graphicsMethods": ["dxmt", "wine"], "fixes": ["wow64-mode-switch"]}"#, in: test.directory)
+        try TestWorkspace.addEngine("local-wine-12.1-fixed", manifest: #"{"manifestVersion": 1, "name": "Wine 12.1 with fixes", "windowsArchitectures": ["i386", "x86_64"], "graphicsMethods": ["dxmt", "wine"], "fixes": ["wow64-mode-switch"], "features": ["resizable-desktop"]}"#, in: test.directory)
     }
 
     /// An engine that shows launchers, and draws their pages both ways.

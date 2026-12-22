@@ -10,6 +10,12 @@ extension Engine {
     /// Whether a window can show what another process draws into it, as browsers do.
     public var showsOtherProcesses: Bool { manifest?.features?.contains("cross-process-windows") == true }
 
+    /// The window that a game with a window size runs in can have any size and go
+    /// to full screen, and the picture is scaled with it.
+    public var showsDesktopsAtAnySize: Bool { manifest?.features?.contains("resizable-desktop") == true }
+
+    public static let windowCaution = "This engine's game window has a fixed size and can't go to full screen. Use a newer engine."
+
     public static let launcherCaution = "This engine can't show the pages of a game launcher, so its window will probably stay black. Use a newer engine."
 }
 

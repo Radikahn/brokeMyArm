@@ -12,7 +12,7 @@ struct ToolTests {
         let id = try #require(bottle["games"]?.items?.first?["id"])
         let game = try await test.call("get_game", ["game": id])
         #expect(game["program"]?["type"] == "32-bit" && game["engine"] == "engine-1")
-        #expect(game["settings"] == ["program": #"C:\Games\Tiny Orbit\orbit.exe"#, "arguments": [], "method": "automatic", "window": "1280x720"])
+        #expect(game["settings"] == ["program": #"C:\Games\Tiny Orbit\orbit.exe"#, "arguments": [], "method": "automatic", "window": "1280x720", "full_screen": false])
         #expect(game["other_programs"] == [#"C:\Games\Tiny Orbit\editor.exe"#])
         #expect(game["methods"]?.items?.contains { $0["fit"] == "recommended" } == true)
         #expect(try await test.call("get_bottle", ["bottle": "tiny orbit"])["dll_overrides"] == [:])
@@ -51,6 +51,9 @@ struct ToolTests {
     @Test func playUntilItCrashes() async throws {
         let test = try await TestServer(patience: .seconds(1))
         _ = try await test.call("update_game", ["game": "Tiny Orbit", "window": "1280x720"])
+        #expect(try await test.call("update_game", ["game": "Tiny Orbit", "full_screen": true])["full_screen"] == true)
+        #expect(try await test.error("update_game", ["game": "Tiny Orbit", "window": "game", "full_screen": true]).contains("window size"))
+        _ = try await test.call("update_game", ["game": "Tiny Orbit", "full_screen": false])
         let playing = try await test.call("play_game", ["game": "Tiny Orbit"])
         #expect(playing["state"] == "working" && playing["now"] == "The game is running")
         #expect(try await test.call("list_library")["bottles"]?.items?.first?["games"]?.items?.first?["state"] == "running")

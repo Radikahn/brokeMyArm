@@ -18,13 +18,16 @@ public struct LaunchRequest: Sendable, Hashable {
     /// Run in a Windows desktop of this size, which is one Mac window. Nil lets the
     /// program make its own windows.
     public var desktop: DesktopSize?
+    /// Start that window in full screen.
+    public var isFullScreen: Bool
     /// What to call that window. Nil for the program's name.
     public var title: String?
     /// Nil for the bottle's setting.
     public var logDetail: LogDetail?
 
     public init(program: String, arguments: [String] = [], workingDirectory: URL? = nil, method: MethodChoice? = nil,
-                forceMethod: Bool = false, isSandboxed: Bool = false, desktop: DesktopSize? = nil, title: String? = nil, logDetail: LogDetail? = nil) {
+                forceMethod: Bool = false, isSandboxed: Bool = false, desktop: DesktopSize? = nil, isFullScreen: Bool = false,
+                title: String? = nil, logDetail: LogDetail? = nil) {
         self.program = program
         self.arguments = arguments
         self.workingDirectory = workingDirectory
@@ -32,6 +35,7 @@ public struct LaunchRequest: Sendable, Hashable {
         self.forceMethod = forceMethod
         self.isSandboxed = isSandboxed
         self.desktop = desktop
+        self.isFullScreen = isFullScreen
         self.title = title
         self.logDetail = logDetail
     }
@@ -39,7 +43,7 @@ public struct LaunchRequest: Sendable, Hashable {
     /// A game with its own settings. A method that someone picked is used even if it
     /// doesn't seem to fit: they chose it with the reasons in front of them.
     public init(_ game: Game) {
-        self.init(program: game.program, arguments: game.arguments, method: game.graphicsMethod, forceMethod: true, desktop: game.desktop, title: game.name)
+        self.init(program: game.program, arguments: game.arguments, method: game.graphicsMethod, forceMethod: true, desktop: game.desktop, isFullScreen: game.startsInFullScreen, title: game.name)
     }
 }
 
@@ -73,7 +77,7 @@ public struct LaunchPlan: Sendable, Hashable {
         logDetail = request.logDetail ?? bottle.settings.logDetail
         var overrides = WineSupport.overrides(engine: engine).merging(method.dllOverrides) { $1 }
         for (name, value) in bottle.settings.dllOverrides { overrides[name.lowercased()] = value }
-        let environment = WineSupport.environment(paths: paths)
+        var environment = WineSupport.environment(paths: paths)
             .merging(method.environment) { $1 }
             .merging(bottle.settings.environment) { $1 }
             .merging(["WINEDLLOVERRIDES": WineSupport.overrideString(overrides), "WINEDEBUG": logDetail.wineDebug(custom: bottle.settings.wineDebug)]) { $1 }
@@ -96,10 +100,15 @@ public struct LaunchPlan: Sendable, Hashable {
             // understands Windows paths. The name is the window's title.
             let name = [request.title ?? "", String(program.name.prefix { $0 != "." })].lazy.map(Self.desktopName).first { !$0.isEmpty } ?? "Game"
             command = ["explorer", "/desktop=\(name),\(desktop)", bottle.windowsPath(file)]
+            // Our Mac driver reads these. The name keeps the remembered window
+            // sizes of a bottle's games apart.
+            environment["WINE_PRESENTED_NAME"] = name
+            if request.isFullScreen { environment["WINE_PRESENTED_FULLSCREEN"] = "y" }
         }
         command += request.arguments
 
         var notes = drives.compactMap { folder, state in state.problem.map { "Drive \(folder.letter): (\(folder.path)): \($0)." } }
+        if request.desktop != nil && request.isFullScreen && !engine.showsDesktopsAtAnySize { notes.append(Engine.windowCaution) }
         let sandbox = request.isSandboxed ? .on : bottle.settings.sandboxLevel
         if sandbox.isSandboxed {
             guard let sandboxTool, FileManager.default.isExecutableFile(atPath: sandboxTool.path) else { throw CoreError.sandboxToolMissing }

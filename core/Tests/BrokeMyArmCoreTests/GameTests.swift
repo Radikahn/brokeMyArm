@@ -259,6 +259,15 @@ struct GameStoreTests {
         }
     }
 
+    @Test func fullScreenIsStored() throws {
+        var settings = BottleSettings(name: "A", games: [Game(name: "G", program: #"C:\g.exe"#)])
+        #expect(try BottleSettings.read(settings.encoded(), path: "x").games.first?.startsInFullScreen == false)
+        settings.games[0].startsInFullScreen = true
+        let data = try settings.encoded()
+        #expect(String(decoding: data, as: UTF8.self).contains(#""fullScreen" : true"#))
+        #expect(try BottleSettings.read(data, path: "x").games.first?.startsInFullScreen == true)
+    }
+
     @Test func argumentText() {
         #expect(ArgumentText.split(#" -w  "a b" --name="C D" "" "#) == ["-w", "a b", "--name=C D", ""])
         #expect(ArgumentText.split(ArgumentText.join(["-w", "a b", ""])) == ["-w", "a b", ""])

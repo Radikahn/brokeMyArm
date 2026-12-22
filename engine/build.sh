@@ -191,7 +191,7 @@ assemble() { # target
   "windowsArchitectures": ["i386", "x86_64"],
   "graphicsMethods": ["dxmt", "wine"],
   "fixes": ["wow64-mode-switch"],
-  "features": ["browser-arguments"]
+  "features": ["browser-arguments", "resizable-desktop"]
 }
 END
   "$root/engine/check-engine.sh" "$stage" >&2

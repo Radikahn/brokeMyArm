@@ -55,25 +55,24 @@ A window is presented when it covers the whole screen of a Wine desktop, and sta
 tools/test-turn engine/window-test/scale-test.sh "$engine"   # no FAIL lines, exit status 0
 ```
 
-The test starts a pretend game (`game.c`) with GDI, Direct3D 9 (OpenGL) and Direct3D 11 (DXMT), and loads `scalespy.m` into Wine, which resizes the window and clicks in it without touching the real pointer. It checks where macOS has put the views, what size the game still draws at, where clicks, drags and the wheel arrive in Windows, and where the pointer is held when the game holds it. It runs with the display off. With the display on it also compares colours on the screen.
+The test starts a pretend game (`game.c`) with GDI, Direct3D 9 (OpenGL) and Direct3D 11 (DXMT), and loads `scalespy.m` into Wine, which resizes the window and clicks in it without touching the real pointer. It checks where macOS has put the views, what size the game still draws at, where clicks, drags and the wheel arrive in Windows, how large the pointer's picture is, and where the pointer is held when the game holds it. It runs with the display off. With the display on it also compares colours on the screen.
 
 ### What a person has to check
 
 Nobody has seen any of this on a screen yet.
 
-- **Full screen**: the green button, Control-Command-F and back. macOS refuses to enter full screen while the display is off, so the test can't do it. The picture is placed by the same code as for any other size.
+- **Full screen**: the green button, Window > Enter Full Screen (Control-Option-Command-F) and back. macOS refuses to enter full screen while the display is off, so the test can't do it. The picture is placed by the same code as for any other size.
 - The picture itself: smooth, not blurred more than the size explains, black bars, no flicker while an edge is dragged.
-- Moving the pointer without a button down. The test can only click and drag, because for plain moves the driver asks macOS which window is under the pointer.
+- Moving the pointer without a button down. The test can only click and drag, because for plain moves the driver asks macOS which window is under the pointer. Games that read relative moves get them scaled too, which is just as untested.
 - A game that holds the pointer for mouse look, at every edge of the picture, and in full screen.
 - A display with double density, and moving the window to the second display. Both displays of this Mac have single density.
-- Minimizing, hiding with Command-H, and a game that ends, crashes or hangs while in full screen.
+- A game that changes to a window with a caption while it is in full screen: it should leave full screen.
+- Minimizing, hiding, and a game that ends, crashes or hangs while in full screen.
 
 ### Not done
 
-- The pointer's picture keeps its size when the game's picture is scaled.
 - Other windows of the game, such as a dialog, are neither scaled nor moved along. A click on the picture where Windows thinks the dialog is goes to the dialog.
 - The window for typing Chinese, Japanese or Korean appears where the text would be without scaling.
-- When a presented window stops being one while it is in full screen, it comes back with the frame it had as a Mac window.
 - Size and position are not remembered for the next start.
 
 ## `engine.json`
@@ -89,7 +88,7 @@ Every engine has this file at its root, next to `bin/`:
   "windowsArchitectures": ["i386", "x86_64"],
   "graphicsMethods": ["dxmt", "wine"],
   "fixes": ["wow64-mode-switch"],
-  "features": ["browser-arguments"]
+  "features": ["browser-arguments", "resizable-desktop"]
 }
 ```
 
@@ -115,6 +114,7 @@ In this engine, DXMT's `d3d10core`, `d3d11` and `dxgi` DLLs replace Wine's. So `
 | Feature | What it does |
 |---|---|
 | `browser-arguments` | Adds switches to a program's command line when it starts, from the text value `BrowserArguments` in `HKEY_CURRENT_USER\Software\Wine\AppDefaults\program.exe`. It leaves out processes that have a `--type`, which are Chromium's own helpers. Launchers need this. See [docs/launchers.md](../docs/launchers.md#the-biggest-obstacle-the-window-stays-black) |
+| `resizable-desktop` | The window of a game in a Wine desktop can have any size and go to full screen. `PresentedFullScreen` = `y` under `HKEY_CURRENT_USER\Software\Wine\Mac Driver` starts it in full screen. See [Game windows of any size](#game-windows-of-any-size) |
 
 Both lists are written in `build.sh`, so change them together with the code they name.
 

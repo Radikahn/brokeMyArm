@@ -15,6 +15,7 @@
 #include "d3d11_device.hpp"
 #include "util_cpu_fence.hpp"
 #include "util_env.hpp"
+#include "util_error.hpp"
 #include "util_string.hpp"
 #include "util_win32_compat.h"
 #include "util_hotpatch.h"
@@ -114,6 +115,13 @@ public:
   };
 };
 
+static bool
+IsOwnWindow(HWND hWnd) {
+  DWORD window_process_id = 0;
+  GetWindowThreadProcessId(hWnd, &window_process_id);
+  return window_process_id == GetCurrentProcessId();
+}
+
 template <bool EnableMetalFX>
 class MTLD3D11SwapChain final : public MTLDXGISubObject<IDXGISwapChain4, MTLD3D11Device> {
 public:
@@ -135,6 +143,10 @@ public:
     native_view_ = WMT::CreateMetalViewFromHWND((intptr_t)hWnd, pDevice->GetMTLDevice(), layer_weak_);
 
     if (!native_view_) {
+      // A window of another process can go away at any time, and only some Mac drivers can show
+      // what we draw in one. That is the caller's error to handle, not a broken installation.
+      if (!IsOwnWindow(hWnd))
+        throw MTLD3DError("CreateSwapChain: the Mac driver gave no Metal layer for a window of another process");
       ERR("Failed to create metal view, it seems like your Wine has no exported symbols needed by DXMT.");
       abort();
     }
@@ -1113,12 +1125,10 @@ CreateSwapChain(
     return DXGI_ERROR_INVALID_CALL;
   InitReturnPtr(ppSwapChain);
 
-  DWORD window_process_id;
-  GetWindowThreadProcessId(hWnd, &window_process_id);
-  if (GetProcessId(GetCurrentProcess()) != window_process_id) {
-    ERR("CreateSwapChain: cross-process swapchain not supported yet");
-    return E_FAIL;
-  }
+  // A browser's GPU process draws into a window of the browser itself. The Mac driver then hands
+  // out a Metal layer that the window's process shows, so nothing else differs for us.
+  if (!IsOwnWindow(hWnd))
+    WARN("CreateSwapChain: the window belongs to another process, which has to show the picture");
 
   Com<IMTLDXGIDevice> layer_factory;
   if (FAILED(pDevice->QueryInterface(IID_PPV_ARGS(&layer_factory)))) {
@@ -1133,19 +1143,24 @@ CreateSwapChain(
   if (ConvertSwapChainFormat(pDesc->Format) == WMTPixelFormatInvalid) {
     return E_INVALIDARG;
   }
-  if (env::getEnvVar("DXMT_METALFX_SPATIAL_SWAPCHAIN") == "1") {
-    if (pDevice->GetMTLDevice().supportsFXSpatialScaler()) {
-      *ppSwapChain = new MTLD3D11SwapChain<true>(
-          pFactory, pDevice, layer_factory.ptr(), hWnd, pDesc, pFullscreenDesc
-      );
-      return S_OK;
-    } else {
-      WARN("MetalFX spatial scaler is not supported on this device");
+  try {
+    if (env::getEnvVar("DXMT_METALFX_SPATIAL_SWAPCHAIN") == "1") {
+      if (pDevice->GetMTLDevice().supportsFXSpatialScaler()) {
+        *ppSwapChain = new MTLD3D11SwapChain<true>(
+            pFactory, pDevice, layer_factory.ptr(), hWnd, pDesc, pFullscreenDesc
+        );
+        return S_OK;
+      } else {
+        WARN("MetalFX spatial scaler is not supported on this device");
+      }
     }
+    *ppSwapChain = new MTLD3D11SwapChain<false>(
+        pFactory, pDevice, layer_factory.ptr(), hWnd, pDesc, pFullscreenDesc
+    );
+  } catch (const MTLD3DError &e) {
+    ERR(e.message());
+    return E_FAIL;
   }
-  *ppSwapChain = new MTLD3D11SwapChain<false>(
-      pFactory, pDevice, layer_factory.ptr(), hWnd, pDesc, pFullscreenDesc
-  );
   return S_OK;
 };
 

@@ -150,7 +150,8 @@ extension AppModel {
 
     /// Asks for the installer of a launcher, and where its games should go.
     public func startInstallingLauncher(_ recipe: LauncherRecipe? = nil, installer: URL? = nil) {
-        guard let recipe = recipe ?? workspace.recipes.launchers.first else { return }
+        // Steam is the one most people want. The picker stays sorted by name.
+        guard let recipe = recipe ?? workspace.recipes.launcher("steam") ?? workspace.recipes.launchers.first else { return }
         launcherInstall = LauncherInstallModel(recipe: recipe, installer: installer, model: self)
     }
 }

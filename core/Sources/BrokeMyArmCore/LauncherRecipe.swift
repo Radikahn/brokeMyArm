@@ -5,14 +5,15 @@ import Foundation
 /// `recipes/*/launcher.json`, so a new launcher needs no new code.
 public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
     public struct Installer: Decodable, Hashable, Sendable {
-        /// What the file is called when it comes from the official page.
+        /// What the file is called when it comes from the official page. One `*` stands
+        /// for a part that changes, such as a version.
         public let fileNames: [String]
         public let arguments: [String]
 
         /// Browsers rename a second download to "Setup (1).exe".
         public func matches(_ file: URL) -> Bool {
             let name = (file.lastPathComponent as NSString).deletingPathExtension.replacing(/\ ?\(\d+\)$/, with: "")
-            return fileNames.contains { ($0 as NSString).deletingPathExtension.caseInsensitiveCompare(name) == .orderedSame }
+            return fileNames.contains { LauncherRecipe.matches(name.lowercased(), pattern: ($0 as NSString).deletingPathExtension.lowercased()) }
         }
     }
 
@@ -24,6 +25,10 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
             case steam
             /// `folder` has one folder per game, with `__Installer/installerdata.xml`.
             case ea
+            /// `folder` has one JSON file per game, `*.item`, as in Epic's launcher.
+            case epic
+            /// The bottle's registry has one key per game. `registry` says where.
+            case registry
         }
         public struct Setting: Decodable, Hashable, Sendable {
             /// Relative to the Windows user's folder, with slashes. The file's name
@@ -33,12 +38,55 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
             public let key: String
         }
 
+        /// Where the games are in the registry, and which values say what.
+        public struct Registry: Decodable, Hashable, Sendable {
+            /// Has one key per game. In `HKEY_LOCAL_MACHINE\Software`, the part for
+            /// 32-bit programs is searched as well.
+            public let key: String
+            /// The value with the game's folder. Without one, a key isn't a game.
+            public let folder: String
+            /// The value with its name. The name of its folder if there is none.
+            public let name: String?
+            /// Where the game's ID is. If nil, it's the name of the key.
+            public let id: ID?
+            /// A value that only an extra has, such as the game that it belongs to.
+            public let partOf: String?
+            /// A file in the game's folder that tells whether it's all there.
+            public let state: State?
+
+            /// The ID is the word that follows `after` in this value.
+            public struct ID: Decodable, Hashable, Sendable {
+                public let value: String
+                public let after: String
+            }
+            /// Once the game is installed, `file` starts with the byte `installed`.
+            /// A game without the file counts as installed.
+            public struct State: Decodable, Hashable, Sendable {
+                public let file: String
+                public let installed: UInt8
+            }
+        }
+
         public let format: Format
-        public let folder: String
+        /// Nil only for the format `registry`.
+        public let folder: String?
+        public let registry: Registry?
         /// Where the launcher writes down a folder that someone chose instead.
         public let folderSetting: Setting?
         /// IDs of entries that aren't games.
         public let hidden: [String]
+        /// What `{id}` has to be for a game, where that isn't the ID in the list. An ID
+        /// may have a language at its end, such as `_enus`, that isn't in here.
+        public let ids: [String: String]
+
+        init(format: Format, folder: String? = nil, registry: Registry? = nil, folderSetting: Setting? = nil, hidden: [String] = [], ids: [String: String] = [:]) {
+            self.format = format
+            self.folder = folder
+            self.registry = registry
+            self.folderSetting = folderSetting
+            self.hidden = hidden
+            self.ids = ids
+        }
     }
 
     public struct RegistryValue: Decodable, Hashable, Sendable {
@@ -63,7 +111,8 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
     public let programs: [String]
     /// For every start.
     public let arguments: [String]
-    /// Starts a game, with `{id}` for the game's ID. The launcher starts first if it has to.
+    /// Starts a game, with `{id}` for the game's ID, `{urlID}` for the same with `%3A` and
+    /// so on, and `{folder}` for its folder. The launcher starts first if it has to.
     public let playArguments: [String]
     /// Asks a running launcher to end. Nil if there is no known way.
     public let quitArguments: [String]?
@@ -114,10 +163,17 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
         guard page.scheme == "https", page.host()?.isEmpty == false else { throw fail("its page has to start with https://") }
         guard !installer.fileNames.isEmpty else { throw fail("it names no installer") }
         guard !programs.isEmpty else { throw fail("it names no program") }
-        for path in programs + [library.folder] where path.wholeMatch(of: /C:\\[^\/]+/) == nil || path.contains("..") {
+        guard (library.format == .registry) == (library.registry != nil), library.registry != nil || library.folder != nil else {
+            throw fail("the format \(library.format.rawValue) needs \(library.format == .registry ? "\"registry\"" : "a folder, and no \"registry\"")")
+        }
+        if let games = library.registry {
+            guard Self.isRegistryKey(games.key) else { throw fail("\"\(games.key)\" isn't a registry key") }
+            if let file = games.state?.file, file.contains(where: { "\\/:".contains($0) }) || ["", ".", ".."].contains(file) { throw fail("\"\(file)\" isn't a file name") }
+        }
+        for path in programs + [library.folder].compactMap(\.self) where path.wholeMatch(of: /C:\\[^\/]+/) == nil || path.contains("..") {
             throw fail("\"\(path)\" isn't a path on the C drive")
         }
-        guard playArguments.contains(where: { $0.contains("{id}") }) else { throw fail("playArguments has no {id}") }
+        guard playArguments.contains(where: { $0.contains("{id}") || $0.contains("{urlID}") }) else { throw fail("playArguments has no {id}") }
         if let file = library.folderSetting?.file, file.split(separator: "/").contains("..") || file.dropLast(file.split(separator: "/").last?.count ?? 0).contains("*") {
             throw fail("\"\(file)\" isn't a file in the Windows user's folder")
         }
@@ -125,7 +181,7 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
             throw fail("browserArguments needs file names, and one line for each")
         }
         for value in registry {
-            guard value.key.wholeMatch(of: /HKEY_(CURRENT_USER|LOCAL_MACHINE)(\\[^\\\[\]]+)+/) != nil else { throw fail("\"\(value.key)\" isn't a registry key") }
+            guard Self.isRegistryKey(value.key) else { throw fail("\"\(value.key)\" isn't a registry key") }
         }
         let texts = registry.flatMap { value in
             guard case .text(let text) = value.data else { return [value.key, value.name] }
@@ -136,11 +192,28 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
         try BottleSettings(name: name, environment: environment, dllOverrides: dllOverrides).validate()
     }
 
+    private static func isRegistryKey(_ key: String) -> Bool { key.wholeMatch(of: /HKEY_(CURRENT_USER|LOCAL_MACHINE)(\\[^\\\[\]]+)+/) != nil }
+
+    /// Whether `*` in a pattern can stand for the rest of the name.
+    static func matches(_ name: String, pattern: String) -> Bool {
+        let parts = pattern.split(separator: "*", maxSplits: 1, omittingEmptySubsequences: false)
+        return parts.count == 1 ? name == pattern : name.count >= pattern.count - 1 && name.hasPrefix(parts[0]) && name.hasSuffix(parts[1])
+    }
+
+    /// Whether it can be passed on. It comes from files that any program in the bottle can write.
+    static func isID(_ game: String) -> Bool { game.wholeMatch(of: /[A-Za-z0-9._:,-]{1,300}/) != nil }
+
+    /// Whether starting a game takes its folder too.
+    var playsWithFolder: Bool { playArguments.contains { $0.contains("{folder}") } }
+
     /// What to pass to the launcher so that it starts a game.
-    func arguments(toPlay game: String) throws -> [String] {
-        // It comes from a file that any program in the bottle can write.
-        guard game.wholeMatch(of: /[A-Za-z0-9._:,-]{1,300}/) != nil else { throw CoreError.invalidSetting(reason: "\"\(game.prefix(100))\" can't be a game's ID") }
-        return arguments + playArguments.map { $0.replacing("{id}", with: game) }
+    func arguments(toPlay game: String, in folder: String = "") throws -> [String] {
+        guard Self.isID(game) else { throw CoreError.invalidSetting(reason: "\"\(game.prefix(100))\" can't be a game's ID") }
+        let id = library.ids[game] ?? library.ids[game.replacing(/_(de|en|es|fr|it|ja|ko|pl|pt|ru|zh)[a-z]{2}$/, with: "")] ?? game, plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
+        return arguments + playArguments.map {
+            // The folder comes last, because it can have any text in it.
+            $0.replacing("{id}", with: id).replacing("{urlID}", with: id.addingPercentEncoding(withAllowedCharacters: plain) ?? id).replacing("{folder}", with: folder)
+        }
     }
 
     /// The recipe's registry values as a file for Wine's `regedit`.
@@ -185,13 +258,15 @@ extension LauncherRecipe.Installer {
 }
 
 extension LauncherRecipe.Library {
-    private enum CodingKeys: String, CodingKey { case format, folder, folderSetting, hidden }
+    private enum CodingKeys: String, CodingKey { case format, folder, registry, folderSetting, hidden, ids }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         format = try c.decode(Format.self, forKey: .format)
-        folder = try c.decode(String.self, forKey: .folder)
+        folder = try c.decodeIfPresent(String.self, forKey: .folder)
+        registry = try c.decodeIfPresent(Registry.self, forKey: .registry)
         folderSetting = try c.decodeIfPresent(Setting.self, forKey: .folderSetting)
         hidden = try c.decodeIfPresent([String].self, forKey: .hidden) ?? []
+        ids = try c.decodeIfPresent([String: String].self, forKey: .ids) ?? [:]
     }
 }
 

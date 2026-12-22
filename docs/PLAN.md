@@ -68,7 +68,7 @@ Directories appear when they have something in them.
 
 **Phase two:**
 
-5. **Launchers.** Steam and the EA app, with games installed anywhere on the Mac.
+5. **Launchers.** Steam, the EA app, GOG Galaxy, the Epic Games Launcher, Ubisoft Connect and Battle.net, with games installed anywhere on the Mac.
 6. **MCP server.** An assistant such as Claude can set up, start and debug everything the app can.
 7. **Windows and logs.** Game windows that can be resized or fill the screen, and the logs of everything that runs.
 

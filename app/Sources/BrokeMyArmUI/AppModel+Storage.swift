@@ -2,7 +2,7 @@ import AppKit
 import BrokeMyArmCore
 import Observation
 
-/// A game that someone is moving, from choosing a place to the end.
+/// A game that someone is moving: first in the sheet that asks where to, then while it moves.
 @MainActor @Observable
 public final class MoveModel: Identifiable {
     public nonisolated let id = UUID()
@@ -12,12 +12,10 @@ public final class MoveModel: Identifiable {
     public nonisolated let isInBottle: Bool
     public internal(set) var target: MoveTarget?
     public internal(set) var plan: MovePlan?
-    /// Why the game can't go there, or why the move failed.
+    /// Why the game can't go there.
     public internal(set) var problem: String?
     /// Set while the game moves.
     public internal(set) var progress: BottleProgress?
-    /// Set when it has moved and there is still something to say.
-    public internal(set) var result: MoveResult?
     @ObservationIgnored var planning: Task<Void, Never>?
     @ObservationIgnored var work: Task<Void, Never>?
 
@@ -43,13 +41,13 @@ extension AppModel {
     // MARK: Moving a game
 
     public func startMoving(_ ref: GameRef) {
-        guard moving == nil, let entry = entry(ref) else { return }
+        guard moving == nil, moves[ref] == nil, let entry = entry(ref), !state(of: entry).isActive else { return }
         moving = MoveModel(entry: entry)
     }
 
     /// Looks at what a move there would do. Changes nothing.
     public func chooseDestination(_ target: MoveTarget) {
-        guard let move = moving, !move.isMoving else { return }
+        guard let move = moving else { return }
         move.planning?.cancel()
         move.target = target
         move.plan = nil
@@ -66,34 +64,46 @@ extension AppModel {
         }
     }
 
+    /// Closes the sheet and moves the game, which the person can follow on the game's page.
     public func move() {
-        guard let move = moving, let target = move.target, move.plan?.estimate.fits == true, !move.isMoving else { return }
-        move.progress = .preparing
-        move.problem = nil
+        guard let move = moving, let target = move.target, move.plan?.estimate.fits == true, moves[move.ref] == nil else { return }
         let store = workspace.bottles, ref = move.ref
+        move.progress = .preparing
+        moves[ref] = move
+        moving = nil
         move.work = Task {
+            // A Mac that goes to sleep would leave the copy half done.
+            let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Moving a game")
+            defer {
+                ProcessInfo.processInfo.endActivity(awake)
+                moves[ref] = nil
+            }
+            await finishSaving()
             do {
                 let result = try await store.moveGame(ref, to: target) { step in
                     Task { @MainActor in if move.isMoving { move.progress = step } }
                 }
-                move.progress = nil
-                await refresh()
-                if result.old == nil { closeMove() } else { move.result = result }
+                if let old = result.old { notice = Notice(title: "\(move.name) was moved", message: "It's now in \(result.folder.path). \(old.message)") }
             } catch is CancellationError {
-                move.progress = nil
-                closeMove()
             } catch {
-                move.progress = nil
-                move.problem = Self.words(error)
-                await refresh()
+                notice = Notice(title: "\(move.name) couldn't be moved", message: Self.words(error))
             }
+            move.progress = nil
+            await refresh()
         }
     }
 
-    /// Stops a move, which leaves the game where it was, or closes the sheet.
-    public func cancelMove() {
-        guard let move = moving else { return }
-        if move.isMoving { move.work?.cancel() } else { closeMove() }
+    /// Whether a game of this bottle is on its way, so that nothing in it can start.
+    public func isMoving(in bottle: Bottle.ID) -> Bool { moves.keys.contains { $0.bottle == bottle } }
+
+    /// Stops a move, which leaves the game where it was.
+    public func cancelMove(_ ref: GameRef) { moves[ref]?.work?.cancel() }
+
+    /// Stops every move and waits until what they left is cleaned up, before the app quits.
+    public func cancelMoves() async {
+        let running = Array(moves.values)
+        for move in running { move.work?.cancel() }
+        for move in running { await move.work?.value }
     }
 
     public func closeMove() {

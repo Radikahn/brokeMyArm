@@ -65,6 +65,8 @@ public final class AppModel {
     public var selection: SidebarItem? = .library
     public var newGame: NewGameModel?
     public var moving: MoveModel?
+    /// The games that are on their way to another place.
+    public internal(set) var moves: [GameRef: MoveModel] = [:]
     public let storage = StorageModel()
     public var launcherInstall: LauncherInstallModel?
     /// Each bottle that has a game launcher, with its games.
@@ -268,7 +270,7 @@ public final class AppModel {
     // MARK: Playing
 
     public func play(_ ref: GameRef) async {
-        guard let entry = entry(ref), !starting.contains(ref) else { return }
+        guard let entry = entry(ref), !starting.contains(ref), !isMoving(in: ref.bottle) else { return }
         reports[ref] = nil
         starting.insert(ref)
         defer { starting.remove(ref) }
@@ -450,6 +452,7 @@ public final class AppModel {
 
     private func run(_ addition: Addition) {
         addition.error = nil
+        addition.isShortOfSpace = false
         addition.progress = .preparing
         let store = workspace.bottles, runner = workspace.runner
         addition.task = Task {
@@ -477,6 +480,7 @@ public final class AppModel {
                 forget(addition)
             } catch {
                 addition.error = (error as? CoreError)?.description ?? error.localizedDescription
+                if case .notEnoughSpace = error as? CoreError { addition.isShortOfSpace = true }
             }
         }
     }
@@ -596,6 +600,7 @@ public final class Addition: Identifiable {
     public let icon: NSImage?
     public internal(set) var progress = BottleProgress.preparing
     public internal(set) var error: String?
+    public internal(set) var isShortOfSpace = false
     @ObservationIgnored var task: Task<Void, Never>?
 
     public nonisolated var name: String {

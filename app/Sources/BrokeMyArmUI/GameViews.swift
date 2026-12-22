@@ -183,10 +183,16 @@ struct PlayButton: View {
 
     var body: some View {
         let state = model.state(of: entry)
-        PlayControl(name: entry.name, state: state, size: size, canPlay: model.engineChanges[entry.bottle.id] == nil) {
-            Task { await model.play(entry.id) }
-        } quit: {
-            asksToStop = true
+        Group {
+            if model.moves[entry.id] != nil {
+                BusyControl("Moving", name: entry.name, size: size).controlSize(size == .large ? .extraLarge : .regular)
+            } else {
+                PlayControl(name: entry.name, state: state, size: size, canPlay: model.engineChanges[entry.bottle.id] == nil && !model.isMoving(in: entry.bottle.id)) {
+                    Task { await model.play(entry.id) }
+                } quit: {
+                    asksToStop = true
+                }
+            }
         }
         .confirmationDialog(StopQuestion.title(entry, state), isPresented: $asksToStop) {
             Button(StopQuestion.button(state), role: .destructive) { Task { await model.stop(entry.bottle.id) } }

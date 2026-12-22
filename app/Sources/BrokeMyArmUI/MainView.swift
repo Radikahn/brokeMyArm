@@ -100,6 +100,19 @@ private struct Sidebar: View {
                     }
                 }
             }
+            if !model.moves.isEmpty {
+                Section("Moving") {
+                    ForEach(model.games.filter { model.moves[$0.id] != nil }) { entry in
+                        HStack(spacing: 8) {
+                            GameIcon(image: model.icons.icon(for: entry.programURL), size: 20)
+                            Text(entry.name).lineLimit(1)
+                            Spacer(minLength: 4)
+                            ProgressView().controlSize(.mini)
+                        }
+                        .tag(SidebarItem.game(entry.id))
+                    }
+                }
+            }
             if !model.launchers.isEmpty {
                 Section("Launchers") {
                     ForEach(model.launchers) { status in
@@ -162,14 +175,18 @@ struct GameCommands: View {
 
     var body: some View {
         switch model.state(of: entry) {
-        case .stopped: Button("Play") { Task { await model.play(entry.id) } }
+        case .stopped: Button("Play") { Task { await model.play(entry.id) } }.disabled(model.isMoving(in: entry.bottle.id))
         case .running: Button("Quit…") { StopAlert.ask(entry, model: model) }
         case .bottleBusy: Button("Stop…") { StopAlert.ask(entry, model: model) }
         case .starting, .stopping: EmptyView()
         }
         Divider()
         Button("Show Settings") { model.selection = .game(entry.id) }
-        Button("Move…") { model.startMoving(entry.id) }.disabled(model.state(of: entry).isActive)
+        if model.moves[entry.id] == nil {
+            Button("Move…") { model.startMoving(entry.id) }.disabled(model.state(of: entry).isActive)
+        } else {
+            Button("Cancel Move") { model.cancelMove(entry.id) }
+        }
         Button("Show in Finder") { Finder.showFiles(of: entry) }
         Button("Show Logs") { model.openLogs(LogTarget(entry), openWindow) }
     }

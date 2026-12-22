@@ -144,6 +144,9 @@ func drawAll() async throws {
     samples.model.selection = .bottles
     try await draw("9-bottles", size: window, MainView(model: samples.model))
     try await draw("9-bottles-details", size: window, BottlesPage(model: samples.model, expanded: [games[1].bottle]))
+    samples.model.selection = .storage
+    await samples.model.loadStorage()
+    try await draw("9-storage", size: window, MainView(model: samples.model))
     samples.model.selection = .library
 
     samples.model.selection = .game(games[1])

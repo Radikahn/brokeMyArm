@@ -90,6 +90,12 @@ public struct NewGameSheet: View {
                     Text(path).lineLimit(1).truncationMode(.middle).help(path)
                 }
                 if let estimate = sheet.estimate, sheet.location == .bottle { LabeledContent("Size") { SizeText(estimate: estimate) } }
+                if sheet.location == .bottle, sheet.estimate?.fits == false {
+                    Button("See What Takes Space") {
+                        model.newGame = nil
+                        model.selection = .storage
+                    }
+                }
             }
             LocationSection(sheet: sheet)
             Section {

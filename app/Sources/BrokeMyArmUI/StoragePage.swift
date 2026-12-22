@@ -101,7 +101,7 @@ struct StoragePage: View {
         case .launcher(let id):
             Button("Show Launcher Page") { model.selection = .launcher(id) }
         case .launcherGame(let id, _):
-            Button("Move or Uninstall…") { if let recipe = model.launcher(id)?.recipe { model.explainMoving(recipe) } }
+            Button("How to Move or Uninstall It…") { if let recipe = model.launcher(id)?.recipe { model.explainMoving(recipe) } }
             Button("Show Launcher Page") { model.selection = .launcher(id) }
         case .engine:
             Button("Remove Engine…") { doomed = item }

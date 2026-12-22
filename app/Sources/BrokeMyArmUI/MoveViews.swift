@@ -1,20 +1,27 @@
 import BrokeMyArmCore
 import SwiftUI
 
-/// Where a game's files are, on its page, with a way to move them.
+/// Where a game's files are, on its page, with a way to move them and to follow the move.
 struct MoveRow: View {
     let entry: GameEntry
     let model: AppModel
     let isBusy: Bool
 
     var body: some View {
-        LabeledContent("Location") {
-            Button("Move…") { model.startMoving(entry.id) }.disabled(isBusy).help(isBusy ? "Quit the game first" : "Move it to another folder or disk")
+        if let move = model.moves[entry.id], let step = move.progress {
+            HStack(alignment: .bottom, spacing: 12) {
+                MoveProgress(step: step)
+                Button("Cancel Move", role: .cancel) { model.cancelMove(entry.id) }
+            }
+        } else {
+            LabeledContent("Location") {
+                Button("Move…") { model.startMoving(entry.id) }.disabled(isBusy).help(isBusy ? "Quit the game first" : "Move it to another folder or disk")
+            }
         }
     }
 }
 
-/// Choose a place, see what happens, and move.
+/// Choose a place and see what a move there does.
 struct MoveSheet: View {
     let move: MoveModel
     let model: AppModel
@@ -22,31 +29,19 @@ struct MoveSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Move \(move.name)").font(.title2.weight(.semibold))
-            if let result = move.result {
-                Text("It's now in \(result.folder.path).").textSelection(.enabled)
-                if let old = result.old { FootNote(text: old.message, isWarning: true) }
-                HStack {
-                    Spacer()
-                    Button("Done") { model.closeMove() }.keyboardShortcut(.defaultAction)
-                }
-            } else {
-                Text("Saved games and settings stay in the bottle, unless the game keeps them in its own folder.")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                if !move.isMoving { places }
-                summary
-                if let problem = move.problem { FootNote(text: problem, isWarning: true) }
-                if let step = move.progress { MoveProgress(step: step) }
-                HStack {
-                    Spacer()
-                    Button("Cancel", role: .cancel) { model.cancelMove() }.keyboardShortcut(.cancelAction)
-                    Button("Move") { model.move() }.keyboardShortcut(.defaultAction)
-                        .disabled(move.plan?.estimate.fits != true || move.isMoving)
-                }
+            Text("Saved games and settings stay in the bottle, unless the game keeps them in its own folder.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            places
+            summary
+            if let problem = move.problem { FootNote(text: problem, isWarning: true) }
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { model.closeMove() }.keyboardShortcut(.cancelAction)
+                Button("Move") { model.move() }.keyboardShortcut(.defaultAction).disabled(move.plan?.estimate.fits != true)
             }
         }
         .padding(20)
         .frame(width: 520)
-        .interactiveDismissDisabled(move.isMoving)
     }
 
     private var places: some View {
@@ -60,7 +55,7 @@ struct MoveSheet: View {
         if let plan = move.plan {
             VStack(alignment: .leading, spacing: 6) {
                 LabeledContent("From") { path(plan.from) }
-                LabeledContent("To") { path(plan.to) }
+                LabeledContent("To") { path(plan.to.appending(path: plan.name)) }
                 LabeledContent("Size") {
                     Text(plan.size.formatted(.byteCount(style: .file)) + (plan.isInstant ? ", takes no space on the same disk" : ", copied and then compared"))
                 }
@@ -70,6 +65,10 @@ struct MoveSheet: View {
                 ForEach(plan.notes, id: \.self) { FootNote(text: $0.message, isWarning: true) }
                 if !plan.estimate.fits {
                     FootNote(text: CoreError.notEnoughSpace(needed: plan.estimate.needed, available: plan.estimate.available).description, isWarning: true)
+                    Button("See What Takes Space") {
+                        model.closeMove()
+                        model.selection = .storage
+                    }
                 }
             }
         } else if move.isPlanning {

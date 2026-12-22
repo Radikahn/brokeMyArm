@@ -25,7 +25,7 @@ extension Tool {
             "last_run": await call.lastRun(of: found) ?? "It hasn't been played yet.",
         ]
         do {
-            guard let url = bottle.paths.macURL(windowsPath: game.program) else { throw CoreError.fileNotFound(path: game.program) }
+            guard let url = bottle.macURL(windowsPath: game.program) else { throw CoreError.fileNotFound(path: game.program) }
             let program = try WindowsProgram(url: url), advice = MethodAdvice(program: program, engine: engine)
             answer["program"] = .fields([
                 "type": .string(program.bitness.description), "directx": .array(program.directXVersions.map(JSON.int)),
@@ -123,7 +123,7 @@ extension ToolCall {
     /// Programs in the game's folder that Play could start instead, as Windows paths.
     func otherPrograms(of found: FoundGame) async -> [String] {
         let folder = found.game.folder ?? found.game.program.split(separator: "\\").dropLast().joined(separator: "\\")
-        guard let url = found.bottle.paths.macURL(windowsPath: folder), let scan = try? await GameScan.scan(url) else { return [] }
+        guard let url = found.bottle.macURL(windowsPath: folder), let scan = try? await GameScan.scan(url) else { return [] }
         return scan.candidates.filter { $0.role != .support && $0.role != .installer }
             .map { folder + "\\" + $0.relativePath.replacing("/", with: "\\") }
             .filter { $0.caseInsensitiveCompare(found.game.program) != .orderedSame }.prefix(20).map { $0 }
@@ -140,7 +140,7 @@ extension ToolCall {
 
     /// What a game runs with, so that a report can suggest something else.
     func context(of found: FoundGame) -> RunReport.Context {
-        let program = found.bottle.paths.macURL(windowsPath: found.game.program).flatMap { try? WindowsProgram(url: $0) }
+        let program = found.bottle.macURL(windowsPath: found.game.program).flatMap { try? WindowsProgram(url: $0) }
         let engine = try? workspace.engines.engine(found.bottle.settings.engine)
         let method: GraphicsMethod.ID? = if case .method(let id) = found.game.graphicsMethod { id } else { MethodAdvice(program: program, engine: engine).recommended?.id }
         return RunReport.Context(program: program, engine: engine, method: method, engines: workspace.engines.all())

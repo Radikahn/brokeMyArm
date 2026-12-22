@@ -263,6 +263,9 @@ extern bool macdrv_client_surface_acquire_metal_swapchain(struct macdrv_client_s
 
 extern bool macdrv_dxmt_owns_view(WineContentView *view);
 extern void macdrv_dxmt_window_pos_changed(HWND hwnd);
+extern void macdrv_dxmt_window_destroyed(HWND hwnd);
+extern void macdrv_dxmt_show_remote_layer(HWND hwnd, unsigned int context_id, pid_t pid);
+extern void macdrv_dxmt_remove_remote_layer(HWND hwnd, unsigned int context_id);
 
 extern struct macdrv_win_data *get_win_data(HWND hwnd);
 extern void release_win_data(struct macdrv_win_data *data);

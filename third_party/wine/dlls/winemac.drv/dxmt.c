@@ -34,6 +34,14 @@
  * nothing else would keep the view visible and positioned. Surfaces that carry a DXMT view are therefore
  * re-presented whenever their window moves (macdrv_dxmt_window_pos_changed), and the window surface
  * flush leaves them visible (macdrv_dxmt_owns_view). The surface is released together with the view.
+ *
+ * A window of another process has no view here. That is how a Chromium browser draws: its GPU process
+ * presents into a child window of the browser process. DXMT then gets a Metal layer that this process
+ * exports through a CAContext (a WineCAContextSwapChain, as Vulkan uses for top-level windows of other
+ * processes), and the window's process is told its ID with WM_MACDRV_CREATE_REMOTE_LAYER. There,
+ * macdrv_dxmt_show_remote_layer() creates a client surface for the window and puts a CALayerHost for
+ * that ID in its view. From then on that view is kept in place like one with a DXMT view in it. This
+ * is also how Chromium shows its own GPU process's layers on macOS.
  */
 
 #if 0
@@ -43,6 +51,8 @@
 #include "config.h"
 
 #include <dispatch/dispatch.h>
+#include <errno.h>
+#include <signal.h>
 
 #include "macdrv.h"
 
@@ -56,9 +66,11 @@ struct dxmt_win_data
     WineContentView      *cocoa_view;
     WineContentView      *client_cocoa_view;
     struct dxmt_surface  *surface;
+    struct dxmt_remote   *remote;
 };
 
-/* A client surface handed to DXMT, and the Metal view DXMT created in it */
+/* A client surface in a window of this process, and what is shown in it: the Metal view that DXMT
+ * created, or the layer of another process (context_id, exported by the process pid) */
 struct dxmt_surface
 {
     struct list            entry;
@@ -67,6 +79,17 @@ struct dxmt_surface
     struct client_surface *client;
     WineContentView       *view;
     WineMetalView         *metal_view;
+    unsigned int           context_id;
+    pid_t                  pid;
+};
+
+/* A Metal layer of this process for a window of another one. DXMT gets its address as the view to
+ * draw in and as the Metal view, so those two are only ever compared, never used as views. */
+struct dxmt_remote
+{
+    struct list            entry;
+    HWND                   hwnd;
+    WineMetalSwapChain_id  swapchain;
 };
 
 /* Same order as CrossOver's table; DXMT reads fields by position */
@@ -86,6 +109,9 @@ struct macdrv_functions_t
 
 static pthread_mutex_t dxmt_mutex = PTHREAD_MUTEX_INITIALIZER;
 static struct list dxmt_surfaces = LIST_INIT(dxmt_surfaces);
+static struct list dxmt_remotes = LIST_INIT(dxmt_remotes);
+/* How many surfaces show the layer of another process. Changed with the mutex held. */
+static LONG dxmt_remote_layer_count;
 
 /* Returned when there is nothing to draw into; DXMT does not check for NULL */
 static struct dxmt_win_data no_window;
@@ -98,6 +124,41 @@ static void dxmt_surface_free(struct dxmt_surface *surface)
 }
 
 
+/* Whether a surface has something in it to keep on screen */
+static inline BOOL dxmt_surface_is_shown(const struct dxmt_surface *surface)
+{
+    return surface->metal_view || surface->context_id;
+}
+
+
+/* Returns the remote layer that DXMT knows by this address, if it is one. Called with the mutex held. */
+static struct dxmt_remote *dxmt_find_remote(const void *ptr)
+{
+    struct dxmt_remote *remote;
+
+    LIST_FOR_EACH_ENTRY(remote, &dxmt_remotes, struct dxmt_remote, entry)
+        if (remote == ptr) return remote;
+    return NULL;
+}
+
+
+/* The first half of a remote layer: something to hand to DXMT in place of a view */
+static struct dxmt_remote *dxmt_remote_create(HWND hwnd)
+{
+    struct dxmt_remote *remote;
+    DWORD pid = 0;
+
+    if (!NtUserGetWindowThread(hwnd, &pid) || pid == GetCurrentProcessId()) return NULL;
+    if (!(remote = calloc(1, sizeof(*remote)))) return NULL;
+    remote->hwnd = hwnd;
+
+    pthread_mutex_lock(&dxmt_mutex);
+    list_add_tail(&dxmt_remotes, &remote->entry);
+    pthread_mutex_unlock(&dxmt_mutex);
+    return remote;
+}
+
+
 static struct dxmt_win_data *dxmt_get_win_data(HWND hwnd)
 {
     struct macdrv_win_data *data;
@@ -107,7 +168,21 @@ static struct dxmt_win_data *dxmt_get_win_data(HWND hwnd)
     WineWindow *cocoa_window;
 
     /* Only windows of this process have a Cocoa window to put a view in */
-    if (!(data = get_win_data(hwnd))) return &no_window;
+    if (!(data = get_win_data(hwnd)))
+    {
+        struct dxmt_remote *remote;
+
+        if (!(ret = calloc(1, sizeof(*ret))) || !(remote = dxmt_remote_create(hwnd)))
+        {
+            free(ret);
+            return &no_window;
+        }
+        ret->hwnd = hwnd;
+        ret->cocoa_view = ret->client_cocoa_view = (WineContentView *)remote;
+        ret->remote = remote;
+        TRACE("hwnd %p of another process, remote %p\n", hwnd, remote);
+        return ret;
+    }
     cocoa_window = data->cocoa_window;
     release_win_data(data);
 
@@ -139,9 +214,19 @@ static struct dxmt_win_data *dxmt_get_win_data(HWND hwnd)
 static void dxmt_release_win_data(struct dxmt_win_data *data)
 {
     struct dxmt_surface *surface;
+    struct dxmt_remote *remote;
     BOOL unused = FALSE;
 
     if (!data || data == &no_window) return;
+
+    /* Neither is a remote layer that did not get as far as a swapchain */
+    if ((remote = data->remote))
+    {
+        pthread_mutex_lock(&dxmt_mutex);
+        if ((unused = !remote->swapchain)) list_remove(&remote->entry);
+        pthread_mutex_unlock(&dxmt_mutex);
+        if (unused) free(remote);
+    }
 
     /* A surface that did not get a Metal view is not needed any more */
     if ((surface = data->surface))
@@ -161,12 +246,49 @@ static WineWindow *dxmt_get_cocoa_window(HWND hwnd, BOOL require_on_screen)
 }
 
 
+/* The second half of a remote layer: the layer itself, which also tells the window's process */
+static WineMetalView *dxmt_remote_create_swapchain(struct dxmt_remote *remote)
+{
+    WineMetalSwapChain_id swapchain;
+    HWND hwnd = remote->hwnd;
+    RECT rect;
+
+    /* DXMT gives the layer its device and, with the size of its pictures, its real size */
+    if (!NtUserGetClientRect(hwnd, &rect, NtUserGetWinMonitorDpi(hwnd, MDT_RAW_DPI))) return NULL;
+    if (!(swapchain = macdrv_create_offscreen_swapchain(hwnd, cgrect_from_rect(rect)))) return NULL;
+
+    pthread_mutex_lock(&dxmt_mutex);
+    if (dxmt_find_remote(remote) && !remote->swapchain)
+    {
+        remote->swapchain = swapchain;
+        swapchain = NULL;
+    }
+    pthread_mutex_unlock(&dxmt_mutex);
+
+    if (swapchain)
+    {
+        macdrv_destroy_swapchain(swapchain);
+        return NULL;
+    }
+    TRACE("hwnd %p remote %p\n", hwnd, remote);
+    return (WineMetalView *)remote;
+}
+
+
 static WineMetalView *dxmt_view_create_metal_view(WineContentView *view, MTLDevice_id device)
 {
     struct dxmt_surface *surface;
+    struct dxmt_remote *remote;
     WineMetalView *metal_view;
 
-    if (!view || !(metal_view = macdrv_view_create_metal_view(view, device))) return NULL;
+    if (!view) return NULL;
+
+    pthread_mutex_lock(&dxmt_mutex);
+    remote = dxmt_find_remote(view);
+    pthread_mutex_unlock(&dxmt_mutex);
+    if (remote) return dxmt_remote_create_swapchain(remote);
+
+    if (!(metal_view = macdrv_view_create_metal_view(view, device))) return NULL;
 
     pthread_mutex_lock(&dxmt_mutex);
     LIST_FOR_EACH_ENTRY(surface, &dxmt_surfaces, struct dxmt_surface, entry)
@@ -182,10 +304,37 @@ static WineMetalView *dxmt_view_create_metal_view(WineContentView *view, MTLDevi
 }
 
 
+static CAMetalLayer *dxmt_view_get_metal_layer(WineMetalView *metal_view)
+{
+    WineMetalSwapChain_id swapchain = NULL;
+    struct dxmt_remote *remote;
+
+    pthread_mutex_lock(&dxmt_mutex);
+    if ((remote = dxmt_find_remote(metal_view))) swapchain = remote->swapchain;
+    pthread_mutex_unlock(&dxmt_mutex);
+
+    if (remote) return swapchain ? macdrv_swapchain_get_layer(swapchain) : NULL;
+    return macdrv_view_get_metal_layer(metal_view);
+}
+
+
 static void dxmt_view_release_metal_view(WineMetalView *metal_view)
 {
     struct dxmt_surface *surface, *found = NULL;
+    struct dxmt_remote *remote;
     HWND hwnd;
+
+    pthread_mutex_lock(&dxmt_mutex);
+    if ((remote = dxmt_find_remote(metal_view))) list_remove(&remote->entry);
+    pthread_mutex_unlock(&dxmt_mutex);
+    if (remote)
+    {
+        /* This tells the window's process, too */
+        TRACE("remote %p\n", remote);
+        if (remote->swapchain) macdrv_destroy_swapchain(remote->swapchain);
+        free(remote);
+        return;
+    }
 
     pthread_mutex_lock(&dxmt_mutex);
     LIST_FOR_EACH_ENTRY(surface, &dxmt_surfaces, struct dxmt_surface, entry)
@@ -218,7 +367,7 @@ __attribute__((visibility("default"))) const struct macdrv_functions_t macdrv_fu
     .macdrv_create_metal_device = macdrv_create_metal_device,
     .macdrv_release_metal_device = macdrv_release_metal_device,
     .macdrv_view_create_metal_view = dxmt_view_create_metal_view,
-    .macdrv_view_get_metal_layer = macdrv_view_get_metal_layer,
+    .macdrv_view_get_metal_layer = dxmt_view_get_metal_layer,
     .macdrv_view_release_metal_view = dxmt_view_release_metal_view,
     .on_main_thread = NULL,
 };
@@ -239,7 +388,7 @@ bool macdrv_dxmt_owns_view(WineContentView *view)
     pthread_mutex_lock(&dxmt_mutex);
     LIST_FOR_EACH_ENTRY(surface, &dxmt_surfaces, struct dxmt_surface, entry)
     {
-        if (surface->view != view || !surface->metal_view) continue;
+        if (surface->view != view || !dxmt_surface_is_shown(surface)) continue;
         ret = true;
         break;
     }
@@ -254,26 +403,136 @@ bool macdrv_dxmt_owns_view(WineContentView *view)
  *
  * Moves and shows the DXMT views in a window after it changed. For a toplevel window, that includes
  * the views in its child windows. Called without locks held.
+ *
+ * The layer of another process is hidden with its window as well. Nobody else would do that: the
+ * process that draws does not hear about it and goes on presenting.
  */
 void macdrv_dxmt_window_pos_changed(HWND hwnd)
 {
-    struct client_surface *clients[8];
+    struct { struct client_surface *client; HWND hwnd; BOOL remote; } found[16];
     struct dxmt_surface *surface;
     UINT i, count = 0;
+    HWND root = 0;
+
+    /* A window between the toplevel one and the layer's can move or hide them both */
+    if (dxmt_remote_layer_count) root = NtUserGetAncestor(hwnd, GA_ROOT);
 
     pthread_mutex_lock(&dxmt_mutex);
     LIST_FOR_EACH_ENTRY(surface, &dxmt_surfaces, struct dxmt_surface, entry)
     {
-        if ((surface->toplevel != hwnd && surface->hwnd != hwnd) || !surface->metal_view) continue;
+        if (!dxmt_surface_is_shown(surface)) continue;
+        if (surface->toplevel != hwnd && surface->hwnd != hwnd &&
+            !(surface->context_id && root && surface->toplevel == root)) continue;
         client_surface_add_ref(surface->client);
-        clients[count++] = surface->client;
-        if (count == ARRAY_SIZE(clients)) break;
+        found[count].client = surface->client;
+        found[count].hwnd = surface->hwnd;
+        found[count].remote = surface->context_id != 0;
+        if (++count == ARRAY_SIZE(found)) break;
     }
     pthread_mutex_unlock(&dxmt_mutex);
 
     for (i = 0; i < count; i++)
     {
-        client_surface_present(clients[i]);
-        client_surface_release(clients[i]);
+        client_surface_present(found[i].client);
+        if (found[i].remote)
+        {
+            /* win32u refreshes the toplevel of the surface in client_surface_present() */
+            BOOL hidden = !NtUserIsWindowVisible(found[i].hwnd);
+            macdrv_set_view_hidden(impl_from_client_surface(found[i].client)->cocoa_view, hidden);
+        }
+        client_surface_release(found[i].client);
     }
+}
+
+
+/* Takes the layers of other processes out of the list that match, and gives them up. With all three
+ * arguments empty, that is the ones whose process no longer exists. */
+static void dxmt_remove_remote_layers(HWND hwnd, unsigned int context_id, BOOL whole_window)
+{
+    struct list removed = LIST_INIT(removed);
+    struct dxmt_surface *surface, *next;
+
+    pthread_mutex_lock(&dxmt_mutex);
+    LIST_FOR_EACH_ENTRY_SAFE(surface, next, &dxmt_surfaces, struct dxmt_surface, entry)
+    {
+        if (!surface->context_id) continue;
+        if (whole_window) { if (surface->hwnd != hwnd) continue; }
+        else if (context_id) { if (surface->hwnd != hwnd || surface->context_id != context_id) continue; }
+        else if (surface->pid <= 0 || kill(surface->pid, 0) != -1 || errno != ESRCH) continue;
+        list_remove(&surface->entry);
+        list_add_tail(&removed, &surface->entry);
+        dxmt_remote_layer_count--;
+    }
+    pthread_mutex_unlock(&dxmt_mutex);
+
+    LIST_FOR_EACH_ENTRY_SAFE(surface, next, &removed, struct dxmt_surface, entry)
+    {
+        TRACE("hwnd %p context_id %u pid %d\n", surface->hwnd, surface->context_id, (int)surface->pid);
+        dxmt_surface_free(surface);
+    }
+}
+
+
+/***********************************************************************
+ *              macdrv_dxmt_show_remote_layer
+ *
+ * Shows in a window of this process what another process draws for it. Called on the window's thread
+ * when the message of that process arrives, without locks held.
+ */
+void macdrv_dxmt_show_remote_layer(HWND hwnd, unsigned int context_id, pid_t pid)
+{
+    struct dxmt_surface *surface;
+    struct client_surface *client;
+
+    /* A process that crashed released nothing. This is where its successor turns up. */
+    dxmt_remove_remote_layers(0, 0, FALSE);
+
+    if (!context_id || !NtUserIsWindow(hwnd)) return;
+    if (!(surface = calloc(1, sizeof(*surface))) || !(client = macdrv_CreateClientSurface(hwnd, 0, FALSE)))
+    {
+        free(surface);
+        return;
+    }
+    surface->client = client;
+    surface->hwnd = hwnd;
+    surface->toplevel = client->toplevel;
+    surface->view = impl_from_client_surface(client)->cocoa_view;
+    surface->context_id = context_id;
+    surface->pid = pid;
+    macdrv_view_show_remote_layer(surface->view, context_id);
+
+    pthread_mutex_lock(&dxmt_mutex);
+    list_add_tail(&dxmt_surfaces, &surface->entry);
+    dxmt_remote_layer_count++;
+    pthread_mutex_unlock(&dxmt_mutex);
+
+    TRACE("hwnd %p context_id %u pid %d view %p\n", hwnd, context_id, (int)pid, surface->view);
+    /* The surface came up visible. Its window may not be. */
+    macdrv_dxmt_window_pos_changed(hwnd);
+}
+
+
+/***********************************************************************
+ *              macdrv_dxmt_remove_remote_layer
+ *
+ * The other process released its layer.
+ */
+void macdrv_dxmt_remove_remote_layer(HWND hwnd, unsigned int context_id)
+{
+    if (!context_id) return;
+    dxmt_remove_remote_layers(hwnd, context_id, FALSE);
+    /* Creating its surface hid any older one on the window. Bring that back. */
+    macdrv_dxmt_window_pos_changed(hwnd);
+}
+
+
+/***********************************************************************
+ *              macdrv_dxmt_window_destroyed
+ *
+ * A window of this process is going away, and with it what other processes drew for it. They may
+ * never release that, and nothing else would take their view out of the toplevel window.
+ */
+void macdrv_dxmt_window_destroyed(HWND hwnd)
+{
+    dxmt_remove_remote_layers(hwnd, 0, TRUE);
 }

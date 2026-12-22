@@ -247,7 +247,7 @@ struct LogTests {
     }
 
     @Test func detail() async throws {
-        let test = try TestWorkspace(), bottle = try await test.bottles.create(name: "A", isSandboxed: false)
+        let test = try TestWorkspace(), bottle = try await test.bottles.create(name: "A", sandbox: .off)
         let program = try test.program()
         func channels(_ request: LaunchRequest) throws -> String? { try test.runner.plan(request, in: bottle.id).process.environment["WINEDEBUG"] }
         #expect(try channels(LaunchRequest(program: program)) == "fixme-all")

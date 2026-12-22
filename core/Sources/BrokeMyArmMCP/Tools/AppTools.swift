@@ -23,7 +23,11 @@ extension Tool {
         let path = isWindowsPath ? program : file.path
         return try await call.job("Run \(file.lastPathComponent) in \(bottle.name)", canCancel: false) { job in
             // What we have to say comes before what the assistant wrote.
-            var message = bottle.settings.sandbox ? "" : "The bottle has no sandbox, so the program can read, change and delete your files, and use the internet.\n\n"
+            var message = switch bottle.settings.sandboxLevel {
+            case .on: ""
+            case .withInternet: "The program can use the internet, and send away what is in the bottle and its folders.\n\n"
+            case .off: "The bottle has no sandbox, so the program can read, change and delete your files, and use the internet.\n\n"
+            }
             message += "BrokeMyArm will run:\n\(PlainText.visible(path))"
             if !arguments.isEmpty { message += "\n\nWith the arguments:\n\(PlainText.visible(ArgumentText.join(arguments)))" }
             try await call.ask(job, about: bottle, "Run \(file.lastPathComponent)?", message: message)

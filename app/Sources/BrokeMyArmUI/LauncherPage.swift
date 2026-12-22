@@ -28,6 +28,10 @@ struct LauncherPage: View {
             }
             if status.isInstalled { games }
             troubleshooting
+            Section("Safety") {
+                SandboxSetting(bottle: status.bottle, name: name, model: model, levels: SandboxLevel.forLaunchers, isDisabled: isActive)
+                if status.bottle.settings.sandbox { FootNote(text: "Nobody has tried a real launcher in the sandbox yet. If something doesn't work, quit \(name), turn the sandbox off here and try again.") }
+            }
             FoldersSection(bottle: status.bottle, model: model, isBusy: isActive, note: isActive ? "Quit \(name) before adding or changing a drive." : nil)
         }
         .formStyle(.grouped)

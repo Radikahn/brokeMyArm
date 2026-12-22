@@ -31,7 +31,7 @@ struct LauncherTests {
     /// A bottle whose installer has put the launcher in place.
     private func installed() async throws -> Bottle.ID {
         let installer = try test.directory.file("downloads/MoonbaseSetup.exe", PEBuilder().build())
-        let id = try await runner.install(NewInstallation(name: "Moonbase", installer: installer, isSandboxed: false, launcher: recipe())).bottle
+        let id = try await runner.install(NewInstallation(name: "Moonbase", installer: installer, sandbox: .off, launcher: recipe())).bottle
         try put("Program Files/Moonbase/moonbase.exe", PEBuilder().build(), in: id)
         return id
     }

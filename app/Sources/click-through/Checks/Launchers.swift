@@ -25,8 +25,10 @@ let launcherChecks = [
         try app.see("MoonbaseSetup.exe")
         try app.choose("Inside its bottle", from: "Where its games go")
         try app.seeNo("Folder for its games")
-        try app.press("Install Without the Sandbox")
-        try app.expect("a launcher") { model.launchers.count == 1 && test.wine.state.withLock { !$0.programs.isEmpty } }
+        try app.choose("Sandbox with internet", from: "What it can reach")
+        try app.see("Nobody has tried a real launcher in the sandbox yet")
+        try app.press("Install in the Sandbox")
+        try app.expect("a launcher") { model.launchers.count == 1 && model.launchers.first?.bottle.settings.sandboxLevel == .withInternet && test.wine.state.withLock { !$0.programs.isEmpty } }
         try app.title("Moonbase")
         try app.see("Follow the steps in the installer's window")
 

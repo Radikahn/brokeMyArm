@@ -122,7 +122,7 @@ private struct BottleRow: View {
             }
         }
         LabeledContent("Engine", value: model.engine(for: bottle)?.displayName ?? "Missing: \(bottle.settings.engine ?? "none installed")")
-        LabeledContent("Sandbox", value: bottle.settings.sandbox ? "On" : "Off: programs can reach your files and the internet")
+        LabeledContent("Access", value: bottle.settings.sandboxLevel.name).help(bottle.settings.sandboxLevel.reach)
         LabeledContent("Size on disk", value: sizeText(size))
     }
 
@@ -176,7 +176,7 @@ struct NameSheet: View {
     let model: AppModel
     @State private var name: String
     @State private var engine: String?
-    @State private var isSandboxed = true
+    @State private var sandbox = SandboxLevel.on
     @Environment(\.dismiss) private var dismiss
 
     init(purpose: Purpose, model: AppModel) {
@@ -227,7 +227,7 @@ struct NameSheet: View {
                 } footer: {
                     if let problem { FootNote(text: problem, isWarning: true) }
                 }
-                if case .create = purpose { Section { SandboxChoice(isOn: $isSandboxed, offNote: "Everything in this bottle can") } }
+                if case .create = purpose { Section { SandboxChoice(level: $sandbox, engine: model.engines.first { $0.id == engine }) } }
             }
             .formStyle(.grouped)
             .fixedSize(horizontal: false, vertical: true)
@@ -243,7 +243,7 @@ struct NameSheet: View {
 
     private func finish() {
         switch purpose {
-        case .create: model.create(NewBottle(name: name, engine: engine, isSandboxed: isSandboxed))
+        case .create: model.create(NewBottle(name: name, engine: engine, sandbox: sandbox))
         case .rename(let bottle): Task { await model.rename(bottle.id, to: name) }
         case .duplicate(let bottle): model.duplicate(bottle, as: name)
         }

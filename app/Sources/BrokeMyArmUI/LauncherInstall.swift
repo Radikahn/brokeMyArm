@@ -13,6 +13,8 @@ public final class LauncherInstallModel: Identifiable {
     public var usesGamesFolder = true
     public var folder: URL
     public var engine: String?
+    /// Without the sandbox, until someone has tried a real launcher in it.
+    public var sandbox = SandboxLevel.off
     @ObservationIgnored private let model: AppModel
 
     init(recipe: LauncherRecipe, installer: URL?, model: AppModel) {
@@ -22,6 +24,8 @@ public final class LauncherInstallModel: Identifiable {
         folder = suggestedGamesFolder(for: recipe)
         engine = model.engines.first(where: \.showsLaunchers)?.id ?? model.engines.first?.id
     }
+
+    static let untried = "Nobody has tried a real launcher in the sandbox yet. If something doesn't work, turn the sandbox off on the launcher's page."
 
     /// Something that stops the installation, or nil.
     var problem: String? {
@@ -37,13 +41,15 @@ public final class LauncherInstallModel: Identifiable {
         if let installer, !recipe.installer.matches(installer) {
             result.append("The file isn't called like \(recipe.name)'s installer (\(recipe.installer.fileNames.joined(separator: ", "))). Make sure it's from the official page.")
         }
-        if let caution = model.launcherCaution(engine: model.engines.first { $0.id == engine }) { result.append(caution) }
+        let engine = model.engines.first { $0.id == engine }
+        if let caution = model.launcherCaution(engine: engine) { result.append(caution) }
+        if sandbox == .withInternet, let engine, !engine.checksCertificatesInSandbox { result.append(Engine.certificateCaution) }
         return result
     }
 
     public func install() {
         guard problem == nil, let installer else { return }
-        model.install(NewInstallation(name: model.freeName(recipe.name), installer: installer, engine: engine, isSandboxed: false,
+        model.install(NewInstallation(name: model.freeName(recipe.name), installer: installer, engine: engine, sandbox: sandbox,
                                       launcher: recipe, folder: usesGamesFolder ? folder : nil), icon: nil)
     }
 }
@@ -108,13 +114,21 @@ public struct LauncherInstallSheet: View {
                         }
                     }
                 }
+                Section {
+                    Picker(selection: $sheet.sandbox) {
+                        ForEach(SandboxLevel.forLaunchers, id: \.self) { Text($0.name).tag($0) }
+                    } label: {
+                        Text("What it can reach")
+                        Text(sheet.sandbox.reach)
+                    }
+                }
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
             .scrollDisabled(true)
             .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 6) {
-                FootNote(text: "\(name) needs the internet, so it runs without the sandbox. It, and every game it installs, can read, change and delete every file you can. Only go on if you trust it.", isWarning: true)
+                FootNote(text: sheet.sandbox == .off ? "Only go on if you trust \(name) and every game that it installs." : LauncherInstallModel.untried, isWarning: true)
                 ForEach(sheet.warnings, id: \.self) { FootNote(text: $0, isWarning: true) }
                 if let problem = sheet.problem, sheet.installer != nil || model.engines.isEmpty { FootNote(text: problem, isWarning: true) }
             }
@@ -123,7 +137,7 @@ public struct LauncherInstallSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Install Without the Sandbox") {
+                Button(sheet.sandbox == .off ? "Install Without the Sandbox" : "Install in the Sandbox") {
                     sheet.install()
                     dismiss()
                 }
@@ -178,4 +192,9 @@ private struct StepLabel: View {
             }
         }
     }
+}
+
+extension SandboxLevel {
+    /// A launcher can't do anything without the internet.
+    static let forLaunchers = [withInternet, off]
 }

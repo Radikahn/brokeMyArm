@@ -6,12 +6,12 @@ public struct NewBottle: Hashable, Sendable {
     public var name: String
     /// Nil means the default engine.
     public var engine: String?
-    public var isSandboxed: Bool
+    public var sandbox: SandboxLevel
 
-    public init(name: String, engine: String? = nil, isSandboxed: Bool = true) {
+    public init(name: String, engine: String? = nil, sandbox: SandboxLevel = .on) {
         self.name = name
         self.engine = engine
-        self.isSandboxed = isSandboxed
+        self.sandbox = sandbox
     }
 }
 

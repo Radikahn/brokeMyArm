@@ -24,8 +24,10 @@ let libraryChecks = [
         try app.drop(try app.main { try app.samples.racer() })
         try app.type("My Racer", into: "Name")
         try app.choose("Wine built-in (OpenGL)", from: "Graphics method")
-        try app.press("Run in the sandbox")
-        try app.see("read, change and delete every file")
+        try app.choose("Sandbox with internet", from: "Access")
+        try app.see("none of your other files")
+        try app.choose("No sandbox", from: "Access")
+        try app.see("read, change and delete all your files")
         try app.key("\r", [])
         try app.title("My Racer")
         try app.expect("the game as it was set up") {
@@ -68,7 +70,7 @@ let libraryChecks = [
         try app.prepare { try await app.samples.endInstaller(leavesGame: false) }
         try app.see("No game was installed")
         try app.checkLabels("the page of an installer that left nothing")
-        try app.press("Run Without Sandbox…")
+        try app.press("Run With More Access…")
         try app.see("Only do this if you trust it")
         try app.press("Turn Off the Sandbox")
         try app.see("The installer is running")

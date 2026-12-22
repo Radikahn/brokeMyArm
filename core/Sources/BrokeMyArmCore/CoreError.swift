@@ -36,7 +36,7 @@ public enum CoreError: Error, Equatable, Sendable {
     /// `damaged` lists settings files that couldn't be read. One may be the bottle in question.
     case bottleNotFound(name: String, damaged: [String] = [])
     case bottleRunning(name: String, action: String)
-    case bottleModeConflict(name: String, runningSandboxed: Bool?)
+    case bottleModeConflict(name: String, running: SandboxLevel?)
     case bottleEngineConflict(name: String, runningEngine: String)
     case bottleBusy
     case bottleUnsafe(path: String, reason: String)
@@ -51,8 +51,8 @@ public enum CoreError: Error, Equatable, Sendable {
     case folderNotAllowed(path: String, reason: String)
     case folderUnavailable(letter: String, path: String, reason: String)
     case folderInUse(letter: String, games: [String])
-    /// `isSandboxed` is about the other bottle, the one that's named.
-    case folderSharedAcrossSandbox(path: String, bottle: String, isSandboxed: Bool)
+    /// `sandbox` is about the other bottle, the one that's named.
+    case folderSharedAcrossSandbox(path: String, bottle: String, sandbox: SandboxLevel)
     case driveNotFound(letter: String)
 
     // Launching
@@ -120,15 +120,9 @@ extension CoreError: LocalizedError, CustomStringConvertible {
                 + (damaged.isEmpty ? "" : " It may be one whose settings can't be read: \(damaged.joined(separator: ", ")). `bma bottle list` says what's wrong.")
         case .bottleRunning(let name, let action):
             "Programs are still running in \"\(name)\". Stop the bottle before you \(action) it."
-        case .bottleModeConflict(let name, let sandboxed):
-            switch sandboxed {
-            case true?:
-                "\"\(name)\" is already running in the sandbox. Mixing sandboxed and normal programs would let the sandboxed ones out, so stop the bottle first."
-            case false?:
-                "\"\(name)\" is already running without the sandbox. Mixing sandboxed and normal programs would let the sandboxed ones out, so stop the bottle first."
-            case nil:
-                "\"\(name)\" is being used by something other than BrokeMyArm. Stop the bottle first."
-            }
+        case .bottleModeConflict(let name, let running):
+            running.map { "\"\(name)\" is already running \($0.phrase). All programs in a bottle have to run the same way, or one could reach more through another, so stop the bottle first." }
+                ?? "\"\(name)\" is being used by something other than BrokeMyArm. Stop the bottle first."
         case .bottleEngineConflict(let name, let engine):
             "\"\(name)\" is already running with a different engine (\(engine)). Stop the bottle first."
         case .bottleBusy:
@@ -153,9 +147,9 @@ extension CoreError: LocalizedError, CustomStringConvertible {
             "Drive \(letter): (\(path)) can't be used: \(reason)."
         case .folderInUse(let letter, let games):
             "Drive \(letter): is still needed for \(games.map { "\"\($0)\"" }.joined(separator: ", ")). Take \(games.count == 1 ? "it" : "them") off the list of games first, or point the drive at another folder."
-        case .folderSharedAcrossSandbox(let path, let bottle, let isSandboxed):
-            "\(path) is also used by \"\(bottle)\", which runs \(isSandboxed ? "in" : "without") the sandbox. "
-                + "A sandboxed program could change a game there that then runs without the sandbox. Use a folder of its own for each, or the same sandbox setting for both bottles."
+        case .folderSharedAcrossSandbox(let path, let bottle, let sandbox):
+            "\(path) is also used by \"\(bottle)\", which runs \(sandbox.phrase). "
+                + "A program could reach more than its bottle allows through a game or file there. Use a folder of its own for each, or the same sandbox setting for both bottles."
         case .driveNotFound(let letter):
             "This bottle has no drive \(letter):. Its drives are C: and the folders you add to it."
         case .sandboxToolMissing:

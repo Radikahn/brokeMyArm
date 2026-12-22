@@ -166,7 +166,7 @@ struct RemovalTests {
         let test = try TestWorkspace(launcher: TestLauncher.recipe)
         let setup = try test.directory.file("downloads/MoonbaseSetup.exe", PEBuilder().build())
         let recipe = try #require(test.runner.recipes.launcher("moonbase"))
-        let id = try await test.runner.install(NewInstallation(name: "Moonbase", installer: setup, isSandboxed: false, launcher: recipe)).bottle
+        let id = try await test.runner.install(NewInstallation(name: "Moonbase", installer: setup, sandbox: .off, launcher: recipe)).bottle
         _ = try await test.runner.stop(id)
         await #expect(throws: CoreError.self) { try await add(test, "Racer", to: id) }
         // One that got there before this rule.
@@ -178,7 +178,7 @@ struct RemovalTests {
     /// `sandboxed-wine` says never to do this.
     @Test func nothingFromTheSandboxRunsOutsideIt() async throws {
         let test = try TestWorkspace()
-        let closed = try await test.bottles.create(name: "Closed"), open = try await test.bottles.create(name: "Open", isSandboxed: false)
+        let closed = try await test.bottles.create(name: "Closed"), open = try await test.bottles.create(name: "Open", sandbox: .off)
         let program = try test.program("shared/planted.exe"), inside = closed.paths.driveC.path + "/planted.exe"
         try FileManager.default.copyItem(atPath: program, toPath: inside)
         _ = try await test.bottles.addFolder(test.directory.path("shared"), to: closed.id)

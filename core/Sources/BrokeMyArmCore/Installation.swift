@@ -17,19 +17,19 @@ public struct NewInstallation: Sendable {
     public var installer: URL
     /// Nil for the best one we have.
     public var engine: String?
-    /// Without the sandbox, the installer and everything it installs can reach the
-    /// person's files and the internet, so let them decide. Launchers need this.
-    public var isSandboxed: Bool
-    /// Set if the installer is a game launcher's. It can't be sandboxed then.
+    /// What the installer and everything it installs can reach, which is the person's
+    /// choice. Launchers need the internet.
+    public var sandbox: SandboxLevel
+    /// Set if the installer is a game launcher's.
     public var launcher: LauncherRecipe?
     /// A folder on the Mac that the new bottle sees as a drive, to install into.
     public var folder: URL?
 
-    public init(name: String, installer: URL, engine: String? = nil, isSandboxed: Bool = true, launcher: LauncherRecipe? = nil, folder: URL? = nil) {
+    public init(name: String, installer: URL, engine: String? = nil, sandbox: SandboxLevel = .on, launcher: LauncherRecipe? = nil, folder: URL? = nil) {
         self.name = name
         self.installer = installer
         self.engine = engine
-        self.isSandboxed = isSandboxed
+        self.sandbox = sandbox
         self.launcher = launcher
         self.folder = folder
     }
@@ -77,20 +77,20 @@ extension ProgramRunner {
     @concurrent
     public func install(_ new: NewInstallation, progress: @Sendable (BottleProgress) -> Void = { _ in }) async throws -> RunningProgram {
         try BottleSettings.validateName(new.name)
-        if let launcher = new.launcher, new.isSandboxed { throw CoreError.invalidSetting(reason: "\(launcher.name) needs the internet, so it can't run in the sandbox") }
+        if let launcher = new.launcher, new.sandbox == .on { throw CoreError.invalidSetting(reason: "\(launcher.name) needs the internet, so it can't run in the sandbox without it") }
         let installer = try LaunchPlan.realPath(new.installer.path)
         let program = NewInstallation.isPackage(installer) ? nil : try WindowsProgram(url: installer)
         let engine = try store.engines.engine(new.engine ?? program.flatMap { store.engines.recommended(for: $0)?.id })
 
         // A sandboxed program sees the folder it's in, which mustn't be Downloads or
         // the like. So an installer that sits there is copied into the bottle.
-        let files = new.isSandboxed && PersonalFolders(home: personalHome).holdsPersonalFiles(installer.deletingLastPathComponent()) ? try Self.parts(of: installer) : []
+        let files = new.sandbox.isSandboxed && PersonalFolders(home: personalHome).holdsPersonalFiles(installer.deletingLastPathComponent()) ? try Self.parts(of: installer) : []
         let size = files.reduce(Int64(0)) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
         let estimate = CopyEstimate(from: installer, size: size, to: store.directory)
         guard estimate.fits else { throw CoreError.notEnoughSpace(needed: estimate.needed, available: estimate.available) }
 
         var settings = BottleSettings(name: try store.freeBottleName(for: new.name), engine: engine.id)
-        settings.sandbox = new.isSandboxed
+        settings.sandboxLevel = new.sandbox
         settings.launcher = new.launcher.map { BottleLauncher(recipe: $0.id) }
         // A launcher's games folder may be a new one that we suggested.
         if let folder = new.folder, new.launcher != nil { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }

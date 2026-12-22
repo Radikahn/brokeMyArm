@@ -14,8 +14,15 @@ public struct BottleSettings: Codable, Hashable, Sendable {
     public var graphicsMethod: MethodChoice
     /// Every program in this bottle runs in the sandbox. The first sandboxed run
     /// turns this on, because that program could have changed the bottle's Windows
-    /// files, which a normal run would load. See `BottleStore.setSandboxed`.
-    public internal(set) var sandbox = false
+    /// files, which a normal run would load. See `BottleStore.setSandbox`.
+    public private(set) var sandbox = false
+    /// Programs in the sandbox may use the internet. Nil unless they may, and next to
+    /// `sandbox`, so that an app that doesn't know it never gives a program more.
+    private var sandboxInternet: Bool?
+    public internal(set) var sandboxLevel: SandboxLevel {
+        get { SandboxLevel(isSandboxed: sandbox, hasInternet: sandboxInternet == true) }
+        set { (sandbox, sandboxInternet) = (newValue.isSandboxed, newValue == .withInternet ? true : nil) }
+    }
     /// Extra environment variables for programs.
     public var environment: [String: String]
     /// Overrides by DLL name without `.dll`. These win over the graphics method's.
@@ -49,7 +56,7 @@ public struct BottleSettings: Codable, Hashable, Sendable {
     public static let defaultWineDebug = "fixme-all"
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case version, name, created, engine, graphicsMethod, sandbox, environment, dllOverrides, wineDebug, logDetail, games, folders, installation, launcher
+        case version, name, created, engine, graphicsMethod, sandbox, sandboxInternet, environment, dllOverrides, wineDebug, logDetail, games, folders, installation, launcher
     }
 
     public init(from decoder: Decoder) throws {
@@ -60,6 +67,7 @@ public struct BottleSettings: Codable, Hashable, Sendable {
         engine = try c.decodeIfPresent(String.self, forKey: .engine)
         graphicsMethod = try c.decodeIfPresent(MethodChoice.self, forKey: .graphicsMethod) ?? .automatic
         sandbox = try c.decodeIfPresent(Bool.self, forKey: .sandbox) ?? false
+        sandboxInternet = try c.decodeIfPresent(Bool.self, forKey: .sandboxInternet)
         environment = try c.decodeIfPresent([String: String].self, forKey: .environment) ?? [:]
         dllOverrides = try c.decodeIfPresent([String: DLLOverride].self, forKey: .dllOverrides) ?? [:]
         wineDebug = try c.decodeIfPresent(String.self, forKey: .wineDebug) ?? Self.defaultWineDebug

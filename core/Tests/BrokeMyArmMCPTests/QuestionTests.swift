@@ -8,7 +8,7 @@ import Testing
 /// counts only for what the question said, and nothing risky happens without one.
 struct QuestionTests {
     /// Tiny Orbit's bottle, without a sandbox.
-    private func open(_ test: TestServer) async throws { _ = try await test.store.setSandboxed(test.ref.bottle, false) }
+    private func open(_ test: TestServer) async throws { _ = try await test.store.setSandbox(test.ref.bottle, .off) }
 
     private func settings(_ test: TestServer) throws -> BottleSettings { try test.store.bottle(test.ref.bottle).settings }
 
@@ -70,7 +70,7 @@ struct QuestionTests {
         let test = try await TestServer(patience: .seconds(10), launcher: TestLauncher.recipe)
         let setup = try test.test.directory.file("downloads/MoonbaseSetup.exe", PEBuilder().build())
         let recipe = try #require(test.test.runner.recipes.launcher("moonbase"))
-        let id = try await test.test.runner.install(NewInstallation(name: "Moonbase", installer: setup, isSandboxed: false, launcher: recipe)).bottle
+        let id = try await test.test.runner.install(NewInstallation(name: "Moonbase", installer: setup, sandbox: .off, launcher: recipe)).bottle
         try TestLauncher.fill(test.store.paths(id))
         _ = try await test.test.runner.stop(id)
         async let refused = test.error("add_game", ["path": .string(test.test.directory.path("installed/Tiny Orbit").path), "bottle": "Moonbase"])
@@ -114,7 +114,7 @@ struct QuestionTests {
     @Test func anInstallerOutsideTheSandboxIsAskedEachTime() async throws {
         let test = try await TestServer(patience: .seconds(10))
         let setup = try test.test.program("downloads of mine/setup.exe")
-        let id = try await test.test.runner.install(NewInstallation(name: "Marble", installer: URL(filePath: setup), isSandboxed: false)).bottle
+        let id = try await test.test.runner.install(NewInstallation(name: "Marble", installer: URL(filePath: setup), sandbox: .off)).bottle
         _ = try await test.test.runner.stop(id)
         #expect(try await question(test, "run_installer", ["bottle": "Marble"]).message.contains(setup))
     }

@@ -26,9 +26,9 @@ public struct NewGame: Sendable {
     public var engine: String?
     /// Nil makes a new bottle.
     public var bottle: Bottle.ID?
-    /// For a new bottle. Without the sandbox, everything in it can reach the
-    /// person's files and the internet, so let them decide.
-    public var isSandboxed = true
+    /// For a new bottle. See `SandboxLevel.reach` for what each means, and let the
+    /// person decide about more than the default.
+    public var sandbox = SandboxLevel.on
     /// Where the files go. `.inPlace` needs the game's whole folder, not one program.
     public var destination = GameDestination.bottle
 
@@ -115,7 +115,7 @@ extension BottleStore {
         var game = Self.game(new, folderName: folderName)
         let engine = try engines.engine(new.engine)
         var settings = BottleSettings(name: try freeBottleName(for: new.name), engine: engine.id, games: [game])
-        settings.sandbox = new.isSandboxed
+        settings.sandboxLevel = new.sandbox
         var made: UInt64?
         let bottle = try await create(settings, engine: engine, progress: progress) { paths in
             // Nothing but Wine's own setup has run in here yet, so there are no links to fear.
@@ -185,7 +185,7 @@ extension BottleStore {
             settings = existing.settings
         } else {
             settings = BottleSettings(name: try freeBottleName(for: new.name), engine: try engines.engine(new.engine).id)
-            settings.sandbox = new.isSandboxed
+            settings.sandboxLevel = new.sandbox
         }
         let (folders, drive) = try drive(for: path, in: settings, except: new.bottle)
 

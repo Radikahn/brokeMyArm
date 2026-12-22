@@ -16,7 +16,7 @@ extension Tool {
         let engine = try? call.workspace.engines.engine(bottle.settings.engine)
         var answer: [String: JSON] = [
             "id": .string(game.id.uuidString), "name": .name(game.name), "state": call.isRunning(found) ? "running" : "stopped",
-            "bottle": ["id": .string(bottle.id.description), "name": .name(bottle.name), "sandbox": .bool(bottle.settings.sandbox)],
+            "bottle": ["id": .string(bottle.id.description), "name": .name(bottle.name), "sandbox": .bool(bottle.settings.sandbox), "internet": .bool(bottle.settings.sandboxLevel.hasInternet)],
             "settings": [
                 "program": .name(game.program), "arguments": .array(game.arguments.map(JSON.name)),
                 "method": .string(game.graphicsMethod.text), "window": .string(game.desktop?.description ?? "game"),
@@ -160,16 +160,17 @@ extension Tool {
                 "note": call.isRunning(found) ? "The game is running. The change counts from its next start." : nil,
             ])
         }
-        // Without a sandbox, these decide what gets at the person's files.
+        // Outside the full sandbox, these decide what gets at the person's files or the internet.
         var asked: [String] = []
         if let program, program != found.game.program { asked.append("Play will run:\n\(PlainText.visible(program))") }
         if let arguments, arguments != found.game.arguments {
             asked.append(arguments.isEmpty ? "It gets no arguments any more." : "It gets the arguments:\n\(PlainText.visible(ArgumentText.join(arguments)))")
         }
-        guard !found.bottle.settings.sandbox, !asked.isEmpty else { return try await update() }
+        let level = found.bottle.settings.sandboxLevel
+        guard level != .on, !asked.isEmpty else { return try await update() }
         return try await call.job("Change \(found.game.name)") { [asked] job in
             try await call.ask(job, about: found.bottle, "Change what Play runs for \"\(found.game.name)\"?",
-                               message: "The bottle has no sandbox, so what runs in it can read, change and delete your files, and use the internet.\n\n" + asked.joined(separator: "\n\n"))
+                               message: (level == .off ? "The bottle has no sandbox, so what runs in it can read, change and delete your files, and use the internet." : "What runs in the bottle can use the internet, and send away what is in the bottle and its folders.") + "\n\n" + asked.joined(separator: "\n\n"))
             return try await update()
         }
     }

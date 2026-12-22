@@ -38,7 +38,7 @@ extension Tool {
             "installer": settings.installation.map { .name($0.installer) }, "installed_programs": installed, "size_in_bytes": size,
             "id": .string(bottle.id.description), "name": .name(bottle.name), "now": running,
             "engine": .string((try? call.workspace.engines.engine(settings.engine).id) ?? settings.engine ?? "none installed"),
-            "sandbox": .bool(settings.sandbox), "method": .string(settings.graphicsMethod.text),
+            "sandbox": .bool(settings.sandbox), "internet": .bool(settings.sandboxLevel.hasInternet), "method": .string(settings.graphicsMethod.text),
             "environment": .object(settings.environment.mapValues(JSON.name)), "dll_overrides": .object(settings.dllOverrides.mapValues { .string($0.rawValue) }),
             "wine_debug": .name(settings.wineDebug), "log_detail": .string(settings.logDetail.rawValue), "folder": .string(bottle.paths.directory.path),
             "games": .array(settings.games.map { ["id": .string($0.id.uuidString), "name": .name($0.name)] }),
@@ -86,24 +86,26 @@ extension Tool {
     }
 
     private static let setSandbox = Tool(
-        "set_sandbox", title: "Turn a bottle's sandbox on or off", .changes,
+        "set_sandbox", title: "Choose what a bottle's programs can reach", .changes,
         """
-        The sandbox keeps programs in a bottle away from the internet and from the person's files. Launchers and online games only work without it. \
-        Turning it off needs a yes from the person, in the app, and nothing may be running in the bottle. Leave it on unless there is a reason.
+        The sandbox keeps programs in a bottle away from the internet and from the person's files. With internet, they also reach the internet and the home network. \
+        Online games and most programs that download something get by with that. Without the sandbox they reach everything, which is how launchers are installed, because no real one has been tried in it yet. \
+        Giving a bottle more needs a yes from the person, in the app, and nothing may be running in it. Give it no more than it needs.
         """,
-        parameters: [.bottle, .flag("on", "true to turn the sandbox on, false to turn it off.").required]
+        parameters: [.bottle, .flag("on", "true for the sandbox, false to turn it off.").required, .internet]
     ) { call in
-        let bottle = try call.bottle(), isOn = call.flag("on") == true
-        if bottle.settings.sandbox == isOn { return ["bottle": .name(bottle.name), "sandbox": .bool(isOn), "note": "It was already so."] }
-        return try await call.job("Turn \(isOn ? "on" : "off") the sandbox of \(bottle.name)") { job in
-            if !isOn {
-                try await call.ask(job, about: bottle, "Turn off the sandbox for \"\(bottle.name)\"?", message: """
-                    Everything in this bottle will be able to read, change and delete your files, and use the internet. \
-                    That includes anything that programs left behind there earlier. Only do this if you trust all of it.
-                    """ + ToolCall.startsWith(bottle))
+        let bottle = try call.bottle(), now = bottle.settings.sandboxLevel, level = try call.sandboxLevel("on") ?? .on
+        let result: JSON = ["bottle": .name(bottle.name), "sandbox": .bool(level.isSandboxed), "internet": .bool(level.hasInternet)]
+        if now == level { return .fields(["bottle": .name(bottle.name), "sandbox": .bool(level.isSandboxed), "internet": .bool(level.hasInternet), "note": "It was already so."]) }
+        return try await call.job("Change \(bottle.name) to: \(level.name)") { job in
+            if level > now {
+                let title = level == .off ? "Turn off the sandbox for \"\(bottle.name)\"?" : "Let \"\(bottle.name)\" use the internet?"
+                try await call.ask(job, about: bottle, title, message: level.warning
+                    + " Anything that programs left behind there earlier can do this too, so only allow it if you trust all of it."
+                    + call.caution(level, engine: bottle.settings.engine) + ToolCall.startsWith(bottle))
             }
-            _ = try await call.workspace.bottles.setSandboxed(bottle.id, isOn)
-            return ["bottle": .name(bottle.name), "sandbox": .bool(isOn)]
+            _ = try await call.workspace.bottles.setSandbox(bottle.id, level)
+            return result
         }
     }
 }

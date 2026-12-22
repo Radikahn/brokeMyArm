@@ -12,8 +12,8 @@ public struct LaunchRequest: Sendable, Hashable {
     /// Accept a method that probably won't work. See `MethodAssessment.canBeForced`.
     public var forceMethod: Bool
     /// Run with no network and no access to personal files. False means the bottle's
-    /// setting decides: it can't turn the sandbox off. A sandboxed run makes the
-    /// bottle stay sandboxed.
+    /// setting decides: it can't turn the sandbox off. Such a run makes the bottle
+    /// stay that way.
     public var isSandboxed: Bool
     /// Run in a Windows desktop of this size, which is one Mac window. Nil lets the
     /// program make its own windows.
@@ -49,7 +49,8 @@ public struct LaunchPlan: Sendable, Hashable {
     public let engine: Engine
     public let method: GraphicsMethod
     public let methodReason: String
-    public let isSandboxed: Bool
+    public let sandbox: SandboxLevel
+    public var isSandboxed: Bool { sandbox.isSandboxed }
     public let desktop: DesktopSize?
     public let logDetail: LogDetail
     public let process: ProcessSpec
@@ -95,13 +96,14 @@ public struct LaunchPlan: Sendable, Hashable {
         command += request.arguments
 
         var notes = drives.compactMap { folder, state in state.problem.map { "Drive \(folder.letter): (\(folder.path)): \($0)." } }
-        let isSandboxed = request.isSandboxed || bottle.settings.sandbox
-        if isSandboxed {
+        let sandbox = request.isSandboxed ? .on : bottle.settings.sandboxLevel
+        if sandbox.isSandboxed {
             guard let sandboxTool, FileManager.default.isExecutableFile(atPath: sandboxTool.path) else { throw CoreError.sandboxToolMissing }
-            notes.append(bottle.settings.sandbox
-                ? "This bottle always uses the sandbox."
-                : "From now on, this bottle always uses the sandbox, because the program could change its Windows files.")
-            var arguments = ["--engine", engine.directory.path, "--run-dir", paths.data.path]
+            notes.append(sandbox == bottle.settings.sandboxLevel
+                ? "This bottle always uses the sandbox\(sandbox == .withInternet ? ", with internet" : "")."
+                : "From now on, this bottle always uses the sandbox, without internet, because the program could change its Windows files.")
+            if sandbox == .withInternet && !engine.checksCertificatesInSandbox { notes.append(Engine.certificateCaution) }
+            var arguments = ["--engine", engine.directory.path, "--run-dir", paths.data.path] + sandbox.toolArguments
             for (drive, state) in drives where state.isUsable {
                 // The settings can be edited by hand, so check again.
                 try folderRules.check(drive.path)
@@ -128,7 +130,7 @@ public struct LaunchPlan: Sendable, Hashable {
         }
         self.program = program
         self.engine = engine
-        self.isSandboxed = isSandboxed
+        self.sandbox = sandbox
         self.desktop = request.desktop
         self.notes = notes
     }

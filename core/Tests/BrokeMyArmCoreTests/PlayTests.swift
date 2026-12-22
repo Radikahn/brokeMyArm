@@ -53,7 +53,7 @@ struct PlayTests {
     }
 
     @Test func aProgramOutsideTheBottleInADesktop() async throws {
-        let bottle = try await store.create(name: "A", isSandboxed: false)
+        let bottle = try await store.create(name: "A", sandbox: .off)
         let program = try test.program("tools/mod tool.exe")
         let plan = try runner.plan(LaunchRequest(program: program, desktop: .standard), in: bottle.id)
         #expect(plan.process.arguments == ["explorer", "/desktop=mod-tool,1280x720", "Z:" + program.replacing("/", with: "\\")])
@@ -78,7 +78,7 @@ struct PlayTests {
     @Test func aLauncherCountsUntilItsGameEnds() throws {
         let alive = try #require(ProcessIdentity(pid: getpid()))
         func session(_ programs: [StartedProgram]) -> BottleSession {
-            BottleSession(engine: "e", isSandboxed: true, started: .now, program: "x", processes: programs)
+            BottleSession(engine: "e", sandbox: .on, started: .now, program: "x", processes: programs)
         }
         let launcher = StartedProgram(path: "/launcher", process: nil), tool = StartedProgram(path: "/tool", process: alive)
         #expect(session([launcher]).state(of: "/launcher") == .ended)

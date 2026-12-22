@@ -38,13 +38,11 @@ public struct ProgramRunner: Sendable {
         try await checkCompatible(plan(request, in: id), with: bottle)
         // Plan again now that no program of another mode can be changing the bottle.
         let plan = try plan(request, in: id)
-        try store.checkSharing(bottle.settings.folders.map(\.path), isSandboxed: plan.isSandboxed, except: id)
-        if !plan.isSandboxed { try store.checkOrigin([plan.program.url, plan.process.workingDirectory], except: id) }
+        try store.checkSharing(bottle.settings.folders.map(\.path), sandbox: plan.sandbox, except: id)
+        try store.checkOrigin([plan.program.url, plan.process.workingDirectory], sandbox: plan.sandbox, except: id)
         try bottle.paths.writeDrives(bottle.settings.folders, isRunning: sessions.activity(bottle.paths).isRunning)
-        if plan.isSandboxed {
-            // Before the program starts, so that no crash or failure can skip it.
-            if !bottle.settings.sandbox { try store.save(id) { $0.sandbox = true } }
-        }
+        // Before the program starts, so that no crash or failure can skip it.
+        if plan.sandbox < bottle.settings.sandboxLevel { try store.save(id) { $0.sandboxLevel = plan.sandbox } }
 
         let header = Self.logHeader(plan, bottle: bottle)
         let log = try LogStore(bottle.paths).create(for: plan.program.name, header: header)
@@ -58,7 +56,7 @@ public struct ProgramRunner: Sendable {
             session = current
             session.program = plan.program.name
         } else {
-            session = BottleSession(engine: plan.engine.directory.path, isSandboxed: plan.isSandboxed, started: .now,
+            session = BottleSession(engine: plan.engine.directory.path, sandbox: plan.sandbox, started: .now,
                                     program: plan.program.name, processes: [])
         }
         try sessions.save(session, bottle.paths)
@@ -176,12 +174,13 @@ public struct ProgramRunner: Sendable {
     public func logs(_ id: Bottle.ID) -> [LogFile] { LogStore(store.paths(id)).all() }
 
     /// Wine's server opens files on behalf of its programs. If a sandboxed program
-    /// shared a server with a normal one, it could reach files through it.
+    /// shared a server with a normal one, it could reach files through it. The server also
+    /// makes the connections, so one without internet could use it through another.
     private func checkCompatible(_ plan: LaunchPlan, with bottle: Bottle) async throws {
         func conflict() -> CoreError? {
             guard case .running(let session) = sessions.activity(bottle.paths) else { return nil }
-            guard let session else { return .bottleModeConflict(name: bottle.name, runningSandboxed: nil) }
-            if session.isSandboxed != plan.isSandboxed { return .bottleModeConflict(name: bottle.name, runningSandboxed: session.isSandboxed) }
+            guard let session else { return .bottleModeConflict(name: bottle.name, running: nil) }
+            if session.sandbox != plan.sandbox { return .bottleModeConflict(name: bottle.name, running: session.sandbox) }
             if session.engine != plan.engine.directory.path {
                 return .bottleEngineConflict(name: bottle.name, runningEngine: URL(filePath: session.engine).lastPathComponent)
             }
@@ -201,7 +200,7 @@ public struct ProgramRunner: Sendable {
             "Bottle: \(bottle.name)",
             "Engine: \(plan.engine.id)",
             "Graphics: \(plan.method.name). \(plan.methodReason)",
-            "Sandbox: \(plan.isSandboxed ? "on" : "off")",
+            "Sandbox: \(plan.sandbox == .withInternet ? "on, with internet" : plan.isSandboxed ? "on" : "off")",
             "Log detail: \(plan.logDetail.rawValue)",
             "WINEDLLOVERRIDES: \(environment["WINEDLLOVERRIDES"] ?? "")",
             "WINEDEBUG: \(environment["WINEDEBUG"] ?? "")",

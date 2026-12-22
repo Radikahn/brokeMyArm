@@ -22,7 +22,7 @@ public final class NewGameModel: Identifiable {
     /// Nil for a new bottle.
     public var bottle: Bottle.ID? { didSet { updateEngine(); folderChanged() } }
     /// For a new bottle.
-    public var isSandboxed = true
+    public var sandbox = SandboxLevel.on
     /// Where the game's files go. For an installer, `.copy` means: install into a folder.
     public var location = Location.bottle { didSet { folderChanged() } }
     /// For `.copy`.
@@ -99,7 +99,7 @@ public final class NewGameModel: Identifiable {
 
     public var installation: NewInstallation? {
         guard canAdd, let installer else { return nil }
-        var new = NewInstallation(name: name.trimmingCharacters(in: .whitespacesAndNewlines), installer: installer, engine: engine?.id, isSandboxed: isSandboxed)
+        var new = NewInstallation(name: name.trimmingCharacters(in: .whitespacesAndNewlines), installer: installer, engine: engine?.id, sandbox: sandbox)
         if location == .copy { new.folder = chosenFolder }
         return new
     }
@@ -112,7 +112,7 @@ public final class NewGameModel: Identifiable {
         new.desktop = desktop
         new.engine = engine?.id
         new.bottle = bottle
-        new.isSandboxed = isSandboxed
+        new.sandbox = sandbox
         new.destination = destination
         return new
     }

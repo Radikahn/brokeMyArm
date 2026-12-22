@@ -55,7 +55,7 @@ struct ApprovalTests {
 
     @Test func turningTheSandboxOnNeedsNoQuestion() async throws {
         let test = try await TestServer()
-        _ = try await test.store.setSandboxed(test.ref.bottle, false)
+        _ = try await test.store.setSandbox(test.ref.bottle, .off)
         try await test.call("set_sandbox", ["bottle": "Tiny Orbit", "on": true])
         #expect(try isSandboxed(test))
     }

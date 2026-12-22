@@ -172,16 +172,16 @@ struct LibraryTests {
             return sheet
         }
         let game = try await open(app.install())
-        #expect(game.isSandboxed && game.result?.isSandboxed == true)
-        game.isSandboxed = false
+        #expect(game.sandbox == .on && game.result?.sandbox == .on)
+        game.sandbox = .off
         model.add(try #require(game.result), icon: nil)
         await model.additions.first?.task?.value
         #expect(model.games.count == 1 && model.games.first?.isSandboxed == false)
 
         let setup = try await open(app.test.directory.file("disc/setup.exe", PEBuilder().build()))
-        #expect(setup.isSandboxed && setup.installation?.isSandboxed == true)
-        setup.isSandboxed = false
-        #expect(setup.installation?.isSandboxed == false)
+        #expect(setup.sandbox == .on && setup.installation?.sandbox == .on)
+        setup.sandbox = .withInternet
+        #expect(setup.installation?.sandbox == .withInternet)
     }
 
     // MARK: The library
@@ -218,7 +218,7 @@ struct LibraryTests {
             #expect(model.entry(ref)?.name == "Name \(number)")
         }
         model.updateBottle(ref.bottle) { $0.environment = ["A": "b"] }
-        model.setSandboxed(ref.bottle, false)
+        model.setSandbox(ref.bottle, .off)
         await model.finishSaving()
         let entry = try #require(model.entry(ref))
         #expect(entry.name == "Name 29" && entry.bottle.settings.environment == ["A": "b"] && !entry.isSandboxed)

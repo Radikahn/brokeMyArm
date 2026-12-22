@@ -30,7 +30,7 @@ extension BottleStore {
         if let other = settings.folders.first(where: { FolderRules.overlap($0.path, path) }) {
             throw CoreError.folderNotAllowed(path: path, reason: "it overlaps with \(other.path), which is drive \(other.letter): of \"\(settings.name)\"")
         }
-        try checkSharing([path], isSandboxed: settings.sandbox, except: id)
+        try checkSharing([path], sandbox: settings.sandboxLevel, except: id)
         let taken = Set(settings.folders.map(\.letter))
         guard let letter = BottleFolder.letters.first(where: { !taken.contains($0) }) else {
             throw CoreError.invalidSetting(reason: "every drive letter of \"\(settings.name)\" is taken")

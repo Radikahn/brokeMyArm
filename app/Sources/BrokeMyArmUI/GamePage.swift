@@ -8,7 +8,6 @@ struct GamePage: View {
     let model: AppModel
     @State private var asksToRemove = false
     @State private var files: GameFiles?
-    @State private var asksToLeaveSandbox = false
     @State private var newEngine: Engine?
     @State private var showsAdvanced: Bool
     @Environment(\.openWindow) private var openWindow
@@ -65,11 +64,6 @@ struct GamePage: View {
         // Again when the game ends, because it saves its settings then.
         .task(id: "\(entry.game.program) \(entry.bottle.settings.engine ?? "") \(state.isActive)") { await model.loadDetails(entry.id) }
         .toolbar { toolbar }
-        .confirmationDialog("Turn off the sandbox for \(entry.name)?", isPresented: $asksToLeaveSandbox) {
-            Button("Turn Off the Sandbox", role: .destructive) { model.setSandboxed(entry.bottle.id, false) }
-        } message: {
-            Text("Everything in this game's bottle will be able to read, change and delete your files, and use the internet. That includes anything that programs left behind there earlier. Only do this if you trust all of it.")
-        }
         .confirmationDialog("Change the engine to \(newEngine?.displayName ?? "")?", isPresented: Binding { newEngine != nil } set: { if !$0 { newEngine = nil } }, presenting: newEngine) { engine in
             Button("Change Engine") { Task { await model.changeEngine(entry.bottle.id, to: engine.id) } }
         } message: { engine in
@@ -175,11 +169,7 @@ struct GamePage: View {
 
     private var safety: some View {
         Section("Safety") {
-            Toggle(isOn: Binding { entry.isSandboxed } set: { isOn in if isOn { model.setSandboxed(entry.bottle.id, true) } else { asksToLeaveSandbox = true } }) {
-                Text("Run in the sandbox")
-                Text("No internet, and no access to your files.")
-            }
-            .disabled(state.isActive)
+            SandboxSetting(bottle: entry.bottle, name: entry.name, model: model, isDisabled: state.isActive)
         }
     }
 

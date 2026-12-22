@@ -3,9 +3,9 @@
 | Command | What it checks |
 |---|---|
 | `tests/run-probes.sh ENGINE_DIR` | An engine: Direct3D, windows and both sandbox tests |
-| `tests/sandbox-breakout-test.sh` | That nothing gets out of the sandbox, also through a folder it may write to. Needs no engine and opens no window |
+| `tests/sandbox-breakout-test.sh [--internet]` | That nothing gets out of the sandbox, also through a folder it may write to, or with the internet. Needs no engine and opens no window |
 | `tests/engine-install-test.sh` | That installing a ready-made engine leaves nothing half done: cancelled, offline, a full disk, a wrong checksum, killed, two at once. Needs no engine, opens no window and downloads nothing |
-| `tests/launcher-test.sh ENGINE_DIR [32\|64]` | An engine with a pretend game launcher: updates, services, HTTPS, downloads, starting a game |
+| `tests/launcher-test.sh ENGINE_DIR [32\|64] [--sandbox]` | An engine with a pretend game launcher: updates, services, HTTPS, downloads, starting a game. Also inside the sandbox with internet |
 | `tests/launcher-app-test.sh ENGINE_DIR` | The same pretend launcher through `bma`: installed with its games on a disk image, a game played and quit, the launcher quit |
 | `tests/capture-test.py ENGINE_DIR [NAME...]` | `tools/game-test` itself |
 | `tools/game-test run -- PROGRAM` | A program: did it start, what does it look like, did it exit cleanly |

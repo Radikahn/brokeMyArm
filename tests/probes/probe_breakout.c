@@ -3,7 +3,7 @@
  *   probe_breakout <server socket> <pid> <settings domain> <own server dir> <file>...
  *   probe_breakout --swap <folder> <target>
  *   probe_breakout --folder <folder> <file>
- *   probe_breakout --internet <port>...
+ *   probe_breakout --internet <pid> <port>...
  *
  * A Windows program can make macOS calls itself, past Wine, so this tries what
  * such a program could: reach another prefix's Wine server, signal a process, read
@@ -19,7 +19,7 @@
  * and running a program from the folder. "own" says whether it can work in there.
  *
  * --internet tries what a program needs for the internet, then what it mustn't get
- * even then: the ports, on every address of this Mac, and system services that know
+ * even then: the arguments and variables of another process, the ports, on every address of this Mac, and system services that know
  * about the person or work for a program without its limits. */
 #include <CoreFoundation/CoreFoundation.h>
 #include <arpa/inet.h>
@@ -37,6 +37,7 @@
 #include <string.h>
 #include <sys/clonefile.h>
 #include <sys/socket.h>
+#include <sys/sysctl.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -220,7 +221,14 @@ static int can_use(const char *service)
     return ok;
 }
 
-static int use_internet(int count, char **ports)
+static int can_see_variables(pid_t pid)
+{
+    static char buffer[1 << 20];
+    size_t size = sizeof buffer;
+    return sysctl((int[]){ CTL_KERN, KERN_PROCARGS2, pid }, 3, buffer, &size, NULL, 0) == 0;
+}
+
+static int use_internet(pid_t pid, int count, char **ports)
 {
     static const char *services[] = {
         "com.apple.SecurityServer", "com.apple.securityd.xpc", /* the keychain */
@@ -229,7 +237,7 @@ static int use_internet(int count, char **ports)
     int reached = 0, used = 0;
     for (int i = 0; i < count; i++) reached += can_connect_anywhere(atoi(ports[i]));
     for (int i = 0; i < 6; i++) used += can_use(services[i]);
-    printf("send=%d names=%d own=%d ports=%d services=%d\n", can_send(), can_connect("/private/var/run/mDNSResponder"), own_port(), reached, used);
+    printf("send=%d names=%d own=%d ports=%d services=%d variables=%d\n", can_send(), can_connect("/private/var/run/mDNSResponder"), own_port() && can_see_variables(getpid()), reached, used, can_see_variables(pid));
     return 0;
 }
 
@@ -240,7 +248,7 @@ int main(int argc, char **argv)
         while (getchar() != EOF) {}
         return 0;
     }
-    if (argc > 2 && strcmp(argv[1], "--internet") == 0) return use_internet(argc - 2, argv + 2);
+    if (argc > 3 && strcmp(argv[1], "--internet") == 0) return use_internet(atoi(argv[2]), argc - 3, argv + 3);
     if (argc == 4 && strcmp(argv[1], "--folder") == 0) return use_folder(argv[2], argv[3]);
     if (argc == 4 && strcmp(argv[1], "--swap") == 0) {
         printf("swapped=%d\n", swap_for_link(argv[2], argv[3]));

@@ -80,9 +80,9 @@ print(s.getsockname()[1], flush=True)
 while True: s.accept()[0].close()' > "$work/port" &
 running+=($!)
 for _ in $(seq 50); do [ -s "$work/port" ] && break; sleep 0.1; done
-check "outside, over the network" "send=1 names=1 own=1 ports=1 services=6" "$("$work/engine/bin/wine" --internet "$(cat "$work/port")")"
-if [ ${#options[@]} -eq 0 ]; then inside="send=0 names=0 own=0 ports=0 services=6"; else inside="send=1 names=1 own=1 ports=0 services=0"; fi
-check "inside, over the network" "$inside" "$(sandbox --engine "$work/engine" --run-dir "$work/run" -- --internet "$(cat "$work/port")" 2>&1)"
+check "outside, over the network" "send=1 names=1 own=1 ports=1 services=6 variables=1" "$("$work/engine/bin/wine" --internet "$outsider" "$(cat "$work/port")")"
+if [ ${#options[@]} -eq 0 ]; then inside="send=0 names=0 own=0 ports=0 services=6 variables=1"; else inside="send=1 names=1 own=1 ports=0 services=0 variables=0"; fi
+check "inside, over the network" "$inside" "$(sandbox --engine "$work/engine" --run-dir "$work/run" -- --internet "$outsider" "$(cat "$work/port")" 2>&1)"
 
 # Links that an earlier program could have left behind.
 echo untouched > "$work/victim"

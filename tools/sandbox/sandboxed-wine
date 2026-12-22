@@ -1,15 +1,16 @@
 #!/bin/bash
-# Runs a Windows program we don't trust. It gets no network, can't read your
-# files, can't touch your other programs, and can only write inside its own run
-# directory and the folders you name with --write.
+# Runs a Windows program we don't trust. It gets no network unless you allow it,
+# can't read your files, can't touch your other programs, and can only write inside
+# its own run directory and the folders you name with --write.
 #
-#   sandboxed-wine --engine DIR --run-dir DIR [--read DIR]... [--write DIR]... -- PROGRAM [ARGS...]
+#   sandboxed-wine --engine DIR --run-dir DIR [--read DIR]... [--write DIR]... [--internet] -- PROGRAM [ARGS...]
 #
 # --engine   Wine install to use (the directory that contains bin/wine)
 # --run-dir  Holds everything the program may write: Wine prefix, home, temp files
 # --read     Extra directory the program may read, such as an installer. Repeatable.
 # --write    Extra directory the program may read and change, such as one for games.
 #            Give its real path, without links. Repeatable.
+# --internet Lets the program use the network, for launchers and online games
 #
 # A folder that several sandboxed programs may write to is a way for them to reach
 # each other, and whatever else runs the programs in it. Never run a file from such
@@ -20,11 +21,22 @@
 # the sandbox would hand the program files the sandbox is meant to block.
 #
 # What the program can still do: see which other programs are running, with their
-# arguments and environment variables, and use the clipboard. If the app you start
+# arguments and environment variables (not with --internet), and use the clipboard. If the app you start
 # this from may record the screen or control the Mac, the program may do that too.
+#
+# With --internet it can also send away what it learns that way, and what is in its
+# bottle and its folders. macOS has no rule for these, so they stay possible:
+# - It reaches the whole home network, such as a router's or a printer's page.
+# - Other computers in the home network reach a program that waits for connections.
+#   macOS's own firewall, in System Settings, can stop that.
+# - It reaches programs on this Mac that begin to wait for connections after it
+#   started, and those on ports from 49152. The others are closed to it.
+# In return it may use only the few system services that it needs. The list is below.
+# Every program in a prefix has to be started the same way, with or without this: the
+# connections are made by Wine's server, which keeps the rules of the first one.
 set -euo pipefail
 
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 realdir() { (cd "$1" && pwd -P); }
 quote() { printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')"; }
 
@@ -102,6 +114,12 @@ profile() {
 (deny file-write*)
 (allow file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/dtracehelper") (literal "/dev/tty"))
 EOF
+  # What every user of this Mac may read, but a program with the internet needn't.
+  # Before the folders that are allowed, because those may be in here.
+  [ -z "$internet" ] || cat <<'EOF'
+(deny file-read* (subpath "/opt") (subpath "/usr/local") (subpath "/private/var/log")
+  (subpath "/Library/Application Support") (subpath "/Library/Preferences") (subpath "/Library/Logs") (subpath "/Library/Keychains"))
+EOF
   echo "(allow process-exec* (subpath $(quote "$engine")))"
   for dir in "$run" "$server_dir" ${writable[@]+"${writable[@]}"}; do echo "(allow file-write* (subpath $(quote "$dir")))"; done
   # What's in these folders, but not the folders themselves: the next program that
@@ -136,9 +154,19 @@ internet_profile() {
 
 ; What a program finds out it can now send away, so unlike without the internet,
 ; it may use only the system services in this list. Not in it, for example: the
-; keychain, Spotlight (names and contents of files), accounts, contacts, the camera,
-; the microphone and other recording (tccd), and what mounts and ejects disks.
+; keychain, Spotlight (names and contents of files), accounts, contacts, downloads in
+; the background, what mounts and ejects disks, and news from other apps (distributed
+; notifications, so a program doesn't notice when the keyboard layout changes).
+; To see what was refused:
+;   log show --last 5m --predicate 'process == "launchd" AND eventMessage CONTAINS "denied lookup"'
 (deny mach-lookup)
+; Which other programs run, and their arguments and variables, which can hold passwords.
+; It takes both rules.
+(deny process-info*)
+(allow process-info* (target same-sandbox))
+(deny sysctl-read (sysctl-name-prefix "kern.procargs2"))
+; The service for sound records too, so voice chat doesn't work.
+(deny device-microphone device-camera)
 (allow mach-lookup
   ; Certificates: what the Mac trusts. Wine's list of root certificates comes from it.
   (global-name "com.apple.trustd")

@@ -206,6 +206,8 @@ public final class FakeWine: ProcessLauncher, WineServerLocator, BottleProcessTa
         public var signals: [(pid: Int32, signal: Int32)] = []
         /// Programs that only end when they are killed.
         public var stubborn: Set<Int32> = []
+        /// What `regedit` was given.
+        public var registryFiles: [String] = []
     }
     public let state = Mutex(State())
 
@@ -243,6 +245,11 @@ public final class FakeWine: ProcessLauncher, WineServerLocator, BottleProcessTa
             if status == .exited(0) && !FileManager.default.fileExists(atPath: prefix + "/system.reg") { try makePrefix(prefix, home: spec.environment["HOME"]!) }
             return FakeProcess(status: status)
         }
+        if spec.arguments.contains("regedit") {
+            let text = (try? Data(contentsOf: URL(filePath: spec.environment["TMPDIR"]! + "/BrokeMyArm launcher.reg"))).flatMap { String(data: $0, encoding: .utf16) }
+            state.withLock { $0.registryFiles.append(text ?? "") }
+            return FakeProcess(status: .exited(0))
+        }
         let process = FakeProcess()
         state.withLock { state in
             state.servers.insert(prefix)
@@ -273,8 +280,11 @@ public struct TestWorkspace: Sendable {
     public var bottles: BottleStore { workspace.bottles }
     public var runner: ProgramRunner { workspace.runner }
 
-    /// - Parameter recipe: The `game.json` of one game.
-    public init(engines: [String] = ["engine-1"], recipe: String? = nil) throws {
+    /// - Parameters:
+    ///   - recipe: The `game.json` of one game.
+    ///   - launcher: The `launcher.json` of one launcher.
+    public init(engines: [String] = ["engine-1"], recipe: String? = nil, launcher: String? = nil) throws {
+        if let launcher { try directory.file("recipes/a-launcher/launcher.json", Data(launcher.utf8)) }
         if let recipe { try directory.file("recipes/a-game/game.json", Data(recipe.utf8)) }
         for engine in engines { try Self.addEngine(engine, in: directory) }
         try directory.file("sandboxed-wine", executable: true)

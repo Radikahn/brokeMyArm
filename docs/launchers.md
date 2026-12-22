@@ -1,0 +1,129 @@
+# Game launchers
+
+People install Steam or the EA app in a bottle, sign in there and download the games they own. The launcher starts them, so their copy protection works the way the publisher intends.
+
+**No real launcher has been tried yet.** Everything here about Steam and the EA app comes from public sources, read on 22 December 2026. What we have tested is a pretend launcher of our own that does the same difficult things (see [Our test](#our-test)).
+
+## What we expect
+
+| | Steam | EA app |
+|---|---|---|
+| Installs | Likely | Likely |
+| Shows its window | Only on an engine that adds switches to its browser | Same |
+| Signs in | Likely | Likely |
+| Downloads games | Likely | Likely |
+| Plays games without anti-cheat | Depends on the game | Depends on the game |
+| Plays games with kernel anti-cheat | No | No: this rules out recent Battlefield and EA Sports FC games |
+
+A launcher needs the internet, so its bottle can't use the sandbox. Everything in that bottle can then reach the person's files.
+
+## The biggest obstacle: the window stays black
+
+Both launchers draw their pages with an embedded Chromium browser. Chromium draws from a second process, its GPU process, into a window that belongs to the first. Neither upstream Wine's Mac driver nor DXMT supports that:
+
+- `third_party/wine/dlls/winemac.drv/window.c`: "Cross-process child window Metal swapchains are not implemented"
+- `third_party/dxmt/src/d3d11/d3d11_swapchain.cpp`: "cross-process swapchain not supported yet"
+
+Reports of a black Steam window with this combination: [Wine bug 60263](https://bugs.winehq.org/show_bug.cgi?id=60263), [DXMT issue 141](https://github.com/3Shain/dxmt/issues/141), [Gcenx issues 170](https://github.com/Gcenx/macOS_Wine_builds/issues/170) and [174](https://github.com/Gcenx/macOS_Wine_builds/issues/174). The Windows programs start and sign-in works behind the black picture, so a black window doesn't mean the launcher is broken.
+
+There are two ways out.
+
+**1. Switches that keep the browser in one process.** This is what we do. Steam doesn't pass on such switches from its own command line (measured in DXMT issue 141), so Wine has to add them when the browser starts. Recipes list them under `browserArguments`. Only engines whose `engine.json` names the feature `browser-arguments` add them.
+
+| Program | Switches | Reported to work by |
+|---|---|---|
+| `steamwebhelper.exe` | `--no-sandbox --in-process-gpu --disable-gpu` | [Alloy](https://github.com/FlakeIdea/alloy/blob/main/patches/wine/0001-kernelbase-steamwebhelper-in-process-gpu.patch), on CrossOver's Wine 11 |
+| `steamwebhelper.exe` | `--disable-gpu --single-process` | [Soju](https://github.com/BCD1210/soju/blob/main/docs/STEAM-GAMES.md), on upstream Wine 11.0. It also starts Steam with `-no-cef-sandbox -cef-single-process -noverifyfiles` |
+| `EADesktop.exe` | `--in-process-gpu` | [Alloy](https://github.com/FlakeIdea/alloy/blob/main/patches/wine/0037-kernelbase-ea-app-in-process-gpu.patch). With `--disable-gpu` as well, its window stayed empty |
+
+None of these reports used Wine 12, and they don't agree on the best set for Steam. Others replace `steamwebhelper.exe` with a program of their own. We don't: Steam puts the original back when it updates.
+
+**2. Let one process show what another one draws.** The better fix, because the browser then runs as it was made to. A [working version](https://github.com/codeWonderland/neutron/blob/main/tools/wine-dxmt/winemac-remote-metal.patch) for Wine 11.18 needs about 620 lines in Wine's Mac driver and [a small change in DXMT](https://github.com/codeWonderland/neutron/blob/main/tools/dxmt-patch/cross-process-swapchain.patch). We haven't ported it. It needs someone who can look at the screen, and it's the next thing to do if the switches aren't enough.
+
+## Steam
+
+| | | Source |
+|---|---|---|
+| Official page | <https://store.steampowered.com/about/> | |
+| Installer | `SteamSetup.exe`, 32-bit. It only installs an updater, which downloads the rest at the first start | [Winetricks](https://github.com/Winetricks/winetricks/blob/master/src/winetricks) (`load_steam`) |
+| Folder | `C:\Program Files (x86)\Steam`, also since the client is 64-bit | [Winetricks](https://github.com/Winetricks/winetricks/blob/master/src/winetricks), [Gcenx issue 170](https://github.com/Gcenx/macOS_Wine_builds/issues/170) from September 2026 |
+| Windows version | 64-bit Windows 10 or 11, since 2026. Wine 12 says it's Windows 10 unless told otherwise | [Report on the change](https://www.club386.com/?p=125304) |
+| Browser | `steamwebhelper.exe` in `bin\cef\cef.win7x64`, 64-bit | [DXMT issue 141](https://github.com/3Shain/dxmt/issues/141) |
+| Service | "Steam Client Service", for installing games' extras. Steam also runs without it | Assumed |
+| Fonts | Arial and Times New Roman. macOS has both, and Wine uses the Mac's fonts | [Wine bug 37110](https://bugs.winehq.org/show_bug.cgi?id=37110) |
+| .NET, Visual C++ | Not needed for Steam. It installs what each game needs before the first start | Assumed |
+| Start a game | `steam.exe -applaunch ID` | [Valve](https://developer.valvesoftware.com/wiki/Command_line_options) |
+| Quit | `steam.exe -shutdown` | [Valve](https://developer.valvesoftware.com/wiki/Command_line_options) |
+| List of games | `steamapps\libraryfolders.vdf`, then `steamapps\appmanifest_ID.acf` in each folder | [Lutris](https://github.com/lutris/lutris/blob/master/lutris/util/steam/appmanifest.py) |
+
+Known failures:
+
+| What happens | Cause and fix |
+|---|---|
+| Black window | See above |
+| "Unexpected Transport Error" 0x3008 or 0x3016, or the window can't connect | On macOS 27.3 a network filter such as LuLu or Microsoft Defender hides a connection's port from Wine. It's a macOS bug; turn the filter off ([Wine bug 60704](https://bugs.winehq.org/show_bug.cgi?id=60704)). A VPN such as Tailscale isn't known to do it, but is worth quitting to find out |
+| Sign-in waits forever, also with a QR code | Wine's `bcrypt` lacked `OpaqueKeyBlob` for key pairs ([Gcenx issue 159](https://github.com/Gcenx/macOS_Wine_builds/issues/159)). Wine 12.0-rc3 has it |
+| Pages without any text | Wine didn't find FreeType. The log says "cannot find the FreeType font library" ([DXMT issue 141](https://github.com/3Shain/dxmt/issues/141)) |
+| Buttons stop reacting after 11 to 13 games | Steam waits for more than 64 things at once, which Wine can't do. Quit Steam and open it again ([Wine bug 60334](https://bugs.winehq.org/show_bug.cgi?id=60334)) |
+| No window at all after a crash | Chromium left a lock behind. Delete `SingletonLock` in Steam's `htmlcache` folder ([Soju](https://github.com/BCD1210/soju/blob/main/docs/STEAM-GAMES.md)) |
+
+Advice that looks useful but is out of date: `-no-cef-sandbox`, `-cef-disable-gpu` and similar options for `steam.exe`, `-vgui`, `-noreactlogin`, and disabling `libglesv2.dll`. Steam has dropped or filtered them, or they make things worse ([Gcenx issue 174](https://github.com/Gcenx/macOS_Wine_builds/issues/174), [Wine bug 53802](https://bugs.winehq.org/show_bug.cgi?id=53802)).
+
+## EA app
+
+| | | Source |
+|---|---|---|
+| Official page | <https://www.ea.com/ea-app> | |
+| Installer | `EAappInstaller.exe`, about 2 MB. It downloads the rest, about 2.5 GB when installed | [Unifideck](https://github.com/mubaraknumann/unifideck/blob/staging/docs/feasibility/ea.md) |
+| Folder | `C:\Program Files\Electronic Arts\EA Desktop\EA Desktop` | [Heroic](https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/blob/main/src/common/sideload_presets.ts) |
+| Programs | `EALauncher.exe` starts `EADesktop.exe`, which holds the browser. Its helpers are called `EACefSubProcess.exe` | [Unifideck](https://github.com/mubaraknumann/unifideck/blob/staging/docs/feasibility/ea.md), [Alloy](https://github.com/FlakeIdea/alloy/blob/main/patches/wine/0037-kernelbase-ea-app-in-process-gpu.patch) |
+| Service | `EABackgroundService`. If it's missing, the app asks to be installed again and again | [CodeWeavers' forum](https://www.codeweavers.com/compatibility/crossover/forum/ea-app?msg=348782) |
+| .NET | Its installer needs Mono, which our engines include | [Wine bug 56266](https://bugs.winehq.org/show_bug.cgi?id=56266) |
+| Fonts | Its browser crashed without Microsoft's core fonts. macOS has those | [Wine bug 56266](https://bugs.winehq.org/show_bug.cgi?id=56266) |
+| Start a game | `EALauncher.exe "origin2://game/launch?offerIds=ID&autoDownload=1"`, which also offers to download it | [Lutris](https://github.com/lutris/lutris/blob/master/lutris/services/ea_app.py) |
+| Quit | No option is known. Its own menu works, or force quit | |
+| List of games | One folder per game in `C:\Program Files\EA Games`, each with `__Installer\installerdata.xml` | [Lutris](https://github.com/lutris/lutris/blob/master/lutris/services/ea_app.py) |
+| Another folder for games | `user.downloadinplacedir` in `AppData\Local\Electronic Arts\EA Desktop\user_*.ini` | [Mod Organizer](https://github.com/ModOrganizer2/modorganizer-basic_games/blob/master/eadesktop_utils.py) |
+
+The EA app also has a list of all games in `C:\ProgramData\EA Desktop`, but encrypts it. We don't read that one. Our list therefore can't tell a game that is downloading from one that's ready.
+
+Known failures:
+
+| What happens | Cause and fix |
+|---|---|
+| Empty window, or none | See above |
+| The window flashes white, most of all its title bar | It mixes two ways of drawing in one window, which Wine's Mac driver handles badly since 11.16 ([Wine bug 60282](https://bugs.winehq.org/show_bug.cgi?id=60282)). It can still be used |
+| Black sign-in window with Wine Staging | A Staging patch we don't have ([Wine bug 59918](https://bugs.winehq.org/show_bug.cgi?id=59918)) |
+| A game doesn't start | With more than about 32,000 characters of environment variables ([Wine bug 56941](https://bugs.winehq.org/show_bug.cgi?id=56941)). We pass on very few |
+| Broken after an update of the EA app | CrossOver 25.0.1 and 26.1 and Proton 11.0 had to fix this. Look for their changes ([CrossOver](https://www.codeweavers.com/crossover/changelog), [Proton](https://github.com/ValveSoftware/Proton/releases)) |
+
+## What others changed in Wine for launchers
+
+We haven't ported any of these, because we can't test them without the launchers. If something fails, look here first.
+
+| Change | For | Where |
+|---|---|---|
+| Show another process's drawing in a child window | Steam, EA app and every Chromium browser | [neutron](https://github.com/codeWonderland/neutron/blob/main/tools/wine-dxmt/winemac-remote-metal.patch), [Wine bug 60263](https://bugs.winehq.org/show_bug.cgi?id=60263) |
+| Wait for more than 64 pipes | Steam after many games | [Wine bug 55705](https://bugs.winehq.org/show_bug.cgi?id=55705) |
+| Read a connection's port once it's connected | Steam with a network filter | [Wine bug 60704](https://bugs.winehq.org/show_bug.cgi?id=60704) |
+| Keep named keys | Epic Games Launcher's sign-in | [Alloy 0022](https://github.com/FlakeIdea/alloy/tree/main/patches/wine) |
+| Pass on a packet's TOS and TTL | Valve's network code in games | [Alloy 0020](https://github.com/FlakeIdea/alloy/tree/main/patches/wine) |
+| Use less memory for Chromium | Every Chromium browser: Wine uses hundreds of MB more for each process | [Wine bug 58805](https://bugs.winehq.org/show_bug.cgi?id=58805) |
+
+CodeWeavers' [changelog](https://www.codeweavers.com/crossover/changelog) names these launcher fixes since version 23, without saying what changed: the EA app (23.0.0, 25.0.1), Steam's black window (23.0.1), Rockstar (24.0.5), GOG Galaxy and Epic (25.0.0, 26.3.0), and Steam's downloads and connections (25.1.0). The code is in the source archive of each release.
+
+## Our test
+
+`tests/launcher-test.sh ENGINE [32|64]` runs a pretend launcher, `tests/programs/moonbase.c`, against a small web server on this Mac. It does what real launchers do and what often goes wrong with Wine:
+
+- A small installer downloads the launcher over HTTPS and starts it.
+- The launcher runs a Windows service, talks to it through a named pipe, and starts a browser in a process of its own.
+- It downloads its own update, replaces its program and starts again with the arguments it had.
+- A second start hands its arguments to the first one and ends, as with `steam.exe -applaunch ID`.
+- It downloads a game into a library on another drive, which is a folder on the Mac, and keeps Steam's kind of files about it.
+- The game, `tests/programs/orbit.c`, only runs if the launcher started it. That is our own pretend licence check.
+- The launcher notices when the game ends, and keeps running.
+
+The test also checks HTTPS by itself, in 32 and 64 bits: a good certificate is accepted once the prefix trusts its authority, and one from another authority, for another name or from the past is refused. By hand, we also checked two public websites against the certificates that Wine takes from macOS.
+
+It can't show that a real launcher works. Its pages are one colour drawn with Direct3D 11, not Chromium, and it doesn't sign in anywhere.

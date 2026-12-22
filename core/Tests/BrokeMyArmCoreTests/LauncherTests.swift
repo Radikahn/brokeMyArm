@@ -1,0 +1,206 @@
+import Foundation
+import Testing
+@testable import BrokeMyArmCore
+import BrokeMyArmTestSupport
+
+struct LauncherTests {
+    static let recipe = """
+        {"version": 1, "id": "moonbase", "name": "Moonbase", "page": "https://moonbase.example/get",
+         "installer": {"fileNames": ["MoonbaseSetup.exe"], "arguments": ["/start"]},
+         "programs": ["C:\\\\Program Files\\\\Moonbase\\\\new.exe", "C:\\\\Program Files\\\\Moonbase\\\\moonbase.exe"],
+         "arguments": ["-quiet"], "playArguments": ["-play", "moon://{id}"], "quitArguments": ["-shutdown"],
+         "library": {"format": "steam", "folder": "C:\\\\Program Files\\\\Moonbase", "hidden": ["7"]},
+         "browserArguments": {"moonweb.exe": "--one --two=\\"a b\\""},
+         "dllOverrides": {"moonui": "native"}, "environment": {"MOON": "full"},
+         "registry": [{"key": "HKEY_CURRENT_USER\\\\Software\\\\Moonbase", "name": "Path", "text": "C:\\\\Games"},
+                      {"key": "HKEY_CURRENT_USER\\\\Software\\\\Moonbase", "name": "Count", "number": 258}]}
+        """
+    let test: TestWorkspace
+    var store: BottleStore { test.bottles }
+    var runner: ProgramRunner { test.runner }
+
+    init() throws { test = try TestWorkspace(launcher: Self.recipe) }
+
+    private func recipe() throws -> LauncherRecipe { try #require(runner.recipes.launcher("moonbase")) }
+    private func put(_ path: String, _ data: Data, in id: Bottle.ID) throws {
+        let file = store.paths(id).driveC.appending(path: path)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: file)
+    }
+    private func put(_ path: String, _ text: String, in id: Bottle.ID) throws { try put(path, Data(text.utf8), in: id) }
+    /// A bottle whose installer has put the launcher in place.
+    private func installed() async throws -> Bottle.ID {
+        let installer = try test.directory.file("downloads/MoonbaseSetup.exe", PEBuilder().build())
+        let id = try await runner.install(NewInstallation(name: "Moonbase", installer: installer, isSandboxed: false, launcher: recipe())).bottle
+        try put("Program Files/Moonbase/moonbase.exe", PEBuilder().build(), in: id)
+        return id
+    }
+    private var lastArguments: [String] { test.wine.state.withLock { $0.specs.last { $0.executable.lastPathComponent == "wine" }?.arguments ?? [] } }
+
+    // MARK: The recipe
+
+    /// The ones we ship. A mistake in one would only show as a missing launcher.
+    @Test func ourRecipesCanBeRead() throws {
+        let folder = URL(filePath: #filePath).appending(path: "../../../../recipes").standardized
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).map { $0.appending(path: "launcher.json") }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+        #expect(files.count >= 2)
+        for file in files {
+            let recipe = try LauncherRecipe(data: Data(contentsOf: file))
+            #expect(recipe.id == file.deletingLastPathComponent().lastPathComponent)
+        }
+        let recipes = RecipeStore(directory: folder)
+        #expect(recipes.launcher(installedBy: URL(filePath: "/x/SteamSetup (1).exe"))?.id == "steam")
+        #expect(recipes.launcher(installedBy: URL(filePath: "/x/eaappinstaller.exe"))?.id == "ea-app")
+        #expect(recipes.launcher(installedBy: URL(filePath: "/x/setup.exe")) == nil)
+        #expect(try recipes.launcher("ea-app")?.arguments(toPlay: "1006,1007") == ["origin2://game/launch?offerIds=1006,1007&autoDownload=1"])
+    }
+
+    @Test(arguments: [
+        ("\"version\": 1", "\"version\": 2"), ("https://moonbase.example/get", "http://moonbase.example"), ("\"id\": \"moonbase\"", "\"id\": \"../x\""),
+        ("moon://{id}", "moon://"), ("\"arguments\": [\"-quiet\"]", "\"argumnets\": []"), ("moonweb.exe", "a\\\\moonweb.exe"),
+        ("HKEY_CURRENT_USER\\\\Software\\\\Moonbase\", \"name\": \"Path", "HKEY_USERS\\\\x]\", \"name\": \"Path"), ("\"MOON\"", "\"WINEPREFIX\""),
+        ("C:\\\\\\\\Program Files\\\\\\\\Moonbase\\\\\\\\new.exe".replacing("\\\\\\\\", with: "\\\\"), "D:\\\\new.exe"),
+    ])
+    func mistakesInARecipe(old: String, new: String) throws {
+        #expect(Self.recipe.contains(old))
+        #expect(throws: CoreError.self) { try LauncherRecipe(data: Data(Self.recipe.replacingOccurrences(of: old, with: new).utf8)) }
+    }
+
+    @Test func registryFile() throws {
+        let file = try #require(try recipe().registryFile)
+        #expect(file.prefix(2) == Data([0xFF, 0xFE]))
+        #expect(String(data: file, encoding: .utf16) == [
+            "Windows Registry Editor Version 5.00", "",
+            #"[HKEY_CURRENT_USER\Software\Moonbase]"#, #""Path"="C:\\Games""#, "",
+            #"[HKEY_CURRENT_USER\Software\Moonbase]"#, #""Count"=dword:00000102"#, "",
+            #"[HKEY_CURRENT_USER\Software\Wine\AppDefaults\moonweb.exe]"#, #""BrowserArguments"="--one --two=\"a b\"""#, "", "",
+        ].joined(separator: "\r\n"))
+    }
+
+    // MARK: Installing and starting
+
+    @Test func installsAndPlays() async throws {
+        let id = try await installed()
+        let bottle = try store.bottle(id)
+        #expect(bottle.settings.launcher?.recipe == "moonbase" && !bottle.settings.sandbox)
+        #expect(bottle.settings.environment == ["MOON": "full"] && bottle.settings.dllOverrides == ["moonui": .native])
+        #expect(lastArguments.last == "/start")
+        #expect(test.wine.state.withLock { $0.registryFiles.count } == 1)
+        #expect(!FileManager.default.fileExists(atPath: bottle.paths.temporary.path + "/BrokeMyArm launcher.reg"))
+
+        let running = try await runner.openLauncher(in: id)
+        #expect(running.plan.program.name == "moonbase.exe" && running.plan.method.id == .dxmt)
+        #expect(Array(lastArguments.suffix(1)) == ["-quiet"])
+        #expect(try store.bottle(id).settings.installation == nil)
+        _ = try await runner.play("12", withLauncherIn: id)
+        #expect(Array(lastArguments.suffix(3)) == ["-quiet", "-play", "moon://12"])
+        await #expect(throws: CoreError.self) { try await runner.play("1 -x", withLauncherIn: id) }
+        #expect(try await runner.quitLauncher(in: id))
+        #expect(lastArguments.last == "-shutdown")
+        // Nothing changed, so the registry is left alone.
+        #expect(test.wine.state.withLock { $0.registryFiles.count } == 1)
+
+        try await runner.stop(id)
+        let count = test.wine.state.withLock { $0.specs.count }
+        #expect(try await runner.quitLauncher(in: id))
+        #expect(test.wine.state.withLock { $0.specs.count } == count)
+    }
+
+    /// Someone can change a recipe and try again without installing anything again.
+    @Test func aChangedRecipeIsSetUpAgain() async throws {
+        let id = try await installed()
+        try test.directory.file("recipes/a-launcher/launcher.json", Data(Self.recipe.replacing("--one", with: "--three").utf8))
+        let changed = ProgramRunner(store: store, sandboxTool: nil, recipes: RecipeStore(directory: test.directory.path("recipes")))
+        _ = try await changed.openLauncher(in: id)
+        let files = test.wine.state.withLock { $0.registryFiles }
+        #expect(files.count == 2 && files[1].contains("--three"))
+        try await runner.stop(id)
+    }
+
+    @Test func whatALauncherNeeds() async throws {
+        let installer = try test.directory.file("downloads/MoonbaseSetup.exe", PEBuilder().build()), launcher = try recipe()
+        await #expect(throws: CoreError.self) { try await runner.install(NewInstallation(name: "A", installer: installer, launcher: launcher)) }
+        let id = try await store.create(name: "Any").id
+        await #expect(throws: CoreError.self) { try await runner.openLauncher(in: id) }
+        #expect(try await !runner.quitLauncher(in: id))
+    }
+
+    // MARK: Steam's library
+
+    private static func app(_ id: String, _ name: String, _ folder: String, flags: Int, more: String = "") -> String {
+        "\"AppState\"\n{\n\t\"appid\"\t\t\"\(id)\"\n\t\"name\"\t\t\"\(name)\"\n\t\"StateFlags\"\t\t\"\(flags)\"\n\t\"installdir\"\t\t\"\(folder)\"\n\(more)}\n"
+    }
+
+    @Test func steamLibrary() async throws {
+        let id = try await installed(), apps = "Program Files/Moonbase/steamapps/"
+        try put(apps + "libraryfolders.vdf", #"""
+            "libraryfolders"
+            {
+                "0" { "path" "C:\\Program Files\\Moonbase" "label" "" "apps" { "12" "1000" } }
+                "1" { "path" "C:\\More Games" }
+                "2" "E:\\Old"   // how older versions wrote it
+                "contentstatsid" "-1"
+            }
+            """#, in: id)
+        try put(apps + "appmanifest_12.acf", Self.app("12", "Tiny Orbit™", "Tiny Orbit", flags: 4, more: "\"SizeOnDisk\" \"1000\" \"UserConfig\" { \"name\" \"no\" }"), in: id)
+        try put(apps + "appmanifest_7.acf", Self.app("7", "Shared parts", "Shared", flags: 4), in: id)
+        try put(apps + "appmanifest_13.acf", "\"AppState\" { \"appid\" \"13\"", in: id)
+        try put(apps + "appmanifest_14.acf", Self.app("14", "Evil", "..\\\\..\\\\x", flags: 4), in: id)
+        try put("More Games/steamapps/appmanifest_15.acf", Self.app("15", "Big Orbit", "Big", flags: 1026, more: "\"BytesToDownload\" \"400\" \"BytesDownloaded\" \"100\""), in: id)
+        try put("More Games/steamapps/appmanifest_16.acf", Self.app("16", "Calm Orbit", "Calm", flags: 518, more: "\"BytesToDownload\" \"400\" \"BytesDownloaded\" \"900\""), in: id)
+
+        let library = try await store.launcherLibrary(recipe(), in: id)
+        #expect(library.folders == [#"C:\Program Files\Moonbase"#, #"C:\More Games"#, #"E:\Old"#] && library.missingFolders == [.init(path: #"E:\Old"#, problem: "drive E: isn't one of this bottle's folders")])
+        #expect(library.games == [
+            LauncherGame(id: "15", name: "Big Orbit", folder: #"C:\More Games\steamapps\common\Big"#, isInstalled: false, download: .init(done: 100, total: 400, isPaused: false), size: nil),
+            LauncherGame(id: "16", name: "Calm Orbit", folder: #"C:\More Games\steamapps\common\Calm"#, isInstalled: true, download: .init(done: 400, total: 400, isPaused: true), size: nil),
+            LauncherGame(id: "12", name: "Tiny Orbit™", folder: #"C:\Program Files\Moonbase\steamapps\common\Tiny Orbit"#, isInstalled: true, download: nil, size: 1000),
+        ])
+        try await runner.stop(id)
+    }
+
+    @Test func aLibraryOnAnotherDrive() throws {
+        let disk = test.directory.path("disk")
+        try test.directory.file("disk/Games/steamapps/appmanifest_12.acf", Data(Self.app("12", "Orbit", "Orbit", flags: 4).utf8))
+        try test.directory.file("c/S/steamapps/libraryfolders.vdf", Data(#""libraryfolders" { "0" { "path" "C:\\S" } "1" { "path" "d:\\Games" } }"#.utf8))
+        // A link in a library could lead anywhere.
+        try test.directory.file("secret/steamapps/appmanifest_13.acf", Data(Self.app("13", "Secret", "S", flags: 4).utf8))
+        let library = LauncherRecipe.Library(format: .steam, folder: #"C:\S"#, folderSetting: nil, hidden: [])
+        func read() throws -> LauncherLibrary { try LauncherLibraryReader(library: library, driveC: test.directory.path("c"), folders: [BottleFolder(letter: "D", path: disk.path)]).read() }
+        #expect(try read().games.map(\.folder) == [#"d:\Games\steamapps\common\Orbit"#])
+        try FileManager.default.removeItem(at: disk.appending(path: "Games"))
+        try FileManager.default.createSymbolicLink(at: disk.appending(path: "Games"), withDestinationURL: test.directory.path("secret"))
+        #expect(try read().games.isEmpty && read().missingFolders.map(\.path) == [#"d:\Games"#])
+    }
+
+    @Test func aNewSteamHasNoLibrary() async throws {
+        let id = try await installed()
+        #expect(try await store.launcherLibrary(recipe(), in: id).games.isEmpty)
+        try await runner.stop(id)
+    }
+
+    @Test(arguments: ["\"a\"", "\"a\" {", "}", "\"a\" \"b", "{ }", "\"a\" }", String(repeating: "\"a\" {", count: 100_000)])
+    func damagedKeyValues(text: String) { #expect(KeyValues(Data(text.utf8)) == nil) }
+
+    // MARK: The EA app's library
+
+    @Test func eaLibrary() throws {
+        let new = #"<?xml version="1.0" encoding="utf-8"?><DiPManifest version="4.0"><contentIDs><contentID>1006</contentID><contentID>71</contentID></contentIDs><gameTitles><gameTitle locale="de_DE">Kleiner</gameTitle><gameTitle locale="en_US">Tiny &amp; Orbit</gameTitle></gameTitles></DiPManifest>"#
+        let old = #"<game><contentIDs><contentID>2</contentID></contentIDs><metadata><localeInfo locale="en_US"><title>Old Orbit</title><eula>x</eula></localeInfo></metadata></game>"#
+        let bomb = #"<!DOCTYPE x [<!ENTITY a "aaaaaaaaaa">]><game><contentIDs><contentID>3</contentID></contentIDs><title>&a;</title></game>"#
+        for (path, text) in [("c/Program Files/EA Games/Tiny/__Installer/installerdata.xml", new), ("d/EA/Old/__Installer/installerdata.xml", old),
+                             ("d/EA/Bomb/__Installer/installerdata.xml", bomb), ("d/EA/Empty/__Installer/installerdata.xml", "<game/>"), ("d/EA/readme.txt", ""),
+                             ("c/users/me/AppData/Local/EA/user_12.ini", "user.other=1\nuser.downloadinplacedir=D:\\EA\\\n"), ("c/users/Public/x", "")] {
+            try test.directory.file(path, Data(text.utf8))
+        }
+        let library = LauncherRecipe.Library(format: .ea, folder: #"C:\Program Files\EA Games"#,
+                                             folderSetting: .init(file: "AppData/Local/EA/user_*.ini", key: "user.downloadinplacedir"), hidden: [])
+        let found = try LauncherLibraryReader(library: library, driveC: test.directory.path("c"), folders: [BottleFolder(letter: "D", path: test.directory.path("d").path)]).read()
+        #expect(found.games.map(\.id) == ["2", "1006,71"] && found.games.map(\.name) == ["Old Orbit", "Tiny & Orbit"])
+        #expect(found.games.map(\.folder) == [#"D:\EA\Old"#, #"C:\Program Files\EA Games\Tiny"#])
+        // The disk isn't connected.
+        let without = try LauncherLibraryReader(library: library, driveC: test.directory.path("c"), folders: [BottleFolder(letter: "D", path: "/Volumes/BrokeMyArm no such disk/Games")]).read()
+        #expect(without.games.map(\.id) == ["1006,71"] && without.missingFolders == [.init(path: #"D:\EA"#, problem: "the disk \"BrokeMyArm no such disk\" isn't connected")])
+    }
+}

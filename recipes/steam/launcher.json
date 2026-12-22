@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "steam",
+  "name": "Steam",
+  "page": "https://store.steampowered.com/about/",
+  "installer": { "fileNames": ["SteamSetup.exe"] },
+  "programs": ["C:\\Program Files (x86)\\Steam\\steam.exe"],
+  "playArguments": ["-applaunch", "{id}"],
+  "quitArguments": ["-shutdown"],
+  "library": {
+    "format": "steam",
+    "folder": "C:\\Program Files (x86)\\Steam",
+    "hidden": ["228980"]
+  },
+  "browserArguments": {
+    "steamwebhelper.exe": "--no-sandbox --in-process-gpu --disable-gpu"
+  }
+}

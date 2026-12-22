@@ -27,7 +27,7 @@ cp "$bma" "$new/Contents/MacOS/"
 cp "$root/app/bundle/Info.plist" "$new/Contents/"
 cp "$root/tools/sandbox/sandboxed-wine" "$new/Contents/Resources/"
 chmod 755 "$new/Contents/Resources/sandboxed-wine"
-for recipe in "$root"/recipes/*/game.json; do
+for recipe in "$root"/recipes/*/{game,launcher}.json; do
   name=$(basename "$(dirname "$recipe")")
   mkdir -p "$new/Contents/Resources/recipes/$name"
   cp "$recipe" "$new/Contents/Resources/recipes/$name/"

@@ -27,6 +27,8 @@ The passing tests give the same result inside `tools/sandbox/sandboxed-wine`. Th
 
 **DirectX 10 and 11 games can't show a picture through DXMT on the Wine 11.23 engine.** DXMT needs Wine's Mac driver to give it a view to draw in, and upstream Wine doesn't offer one. Engines we build from source need a Wine patch for this.
 
+The Wine 8.16 engine is only a stopgap for DirectX 10 and 11: **32-bit DirectX 8 and 9 programs crash at startup on it.** 64-bit DirectX 9 runs.
+
 To check whether an engine supports it, look for the text `macdrv_functions` in `lib/wine/x86_64-unix/winemac.so`.
 
 ## What this does not show
@@ -42,4 +44,4 @@ engine=$(tools/fetch-prebuilt-engine.sh)
 tests/run-probes.sh "$engine"
 ```
 
-This covers the passing off-screen rows. For the failing ones, use an engine without the DXMT files and set `WINE_D3D_CONFIG` to `renderer=gl` or `renderer=vulkan`. The window tests aren't in the script yet.
+This covers the passing off-screen rows and the window tests; the ones that fail on Wine 11.23 print as `KNOWN`. For the Wine 8.16 rows, pass `wine-8.16-3shain` to the fetch script. For the failing off-screen rows, use an engine without the DXMT files and set `WINE_D3D_CONFIG` to `renderer=gl` or `renderer=vulkan`.

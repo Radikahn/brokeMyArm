@@ -279,6 +279,7 @@ static WineMetalView *dxmt_view_create_metal_view(WineContentView *view, MTLDevi
 {
     struct dxmt_surface *surface;
     struct dxmt_remote *remote;
+    struct client_surface *client = NULL;
     WineMetalView *metal_view;
 
     if (!view) return NULL;
@@ -295,9 +296,19 @@ static WineMetalView *dxmt_view_create_metal_view(WineContentView *view, MTLDevi
     {
         if (surface->view != view || surface->metal_view) continue;
         surface->metal_view = metal_view;
+        client = surface->client;
+        client_surface_add_ref(client);
         break;
     }
     pthread_mutex_unlock(&dxmt_mutex);
+
+    /* Until now macdrv_dxmt_owns_view() did not know this view, so GDI drawing on another thread may
+     * have hidden it. */
+    if (client)
+    {
+        client_surface_present(client);
+        client_surface_release(client);
+    }
 
     TRACE("view %p metal view %p\n", view, metal_view);
     return metal_view;

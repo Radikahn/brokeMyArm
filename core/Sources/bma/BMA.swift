@@ -534,7 +534,7 @@ struct Stop: AsyncParsableCommand {
 struct Logs: AsyncParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Show the log of a program that ran in a bottle, by default the last one.")
     @Argument(help: "The bottle's name.") var bottle: String
-    @Flag(help: "List all of the bottle's logs, with their size, instead of showing one.") var list = false
+    @Flag(help: "List all of the bottle's logs instead of showing one.") var list = false
     @Flag(help: "Keep showing new messages until you press Control-C.") var follow = false
     @Option(help: "Which log, by its file name from --list.") var log: String?
     @Option(help: "Only lines with this text, ignoring case.") var search: String?
@@ -548,7 +548,7 @@ struct Logs: AsyncParsableCommand {
         let bottle = try workspace.bottles.bottle(named: bottle)
         let logs = workspace.runner.logs(bottle.id)
         if list {
-            for log in logs { print("\(log.url.path)  \(log.size.formatted(.byteCount(style: .file)))\(log.isBeingWritten ? "  being written" : "")") }
+            for log in logs { print(log.url.path) }
             return
         }
         guard let newest = logs.first else { throw CoreError.noLogs(bottle: bottle.name) }

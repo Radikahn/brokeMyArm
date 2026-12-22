@@ -59,7 +59,9 @@ struct LauncherPage: View {
         .confirmationDialog("Quit \(name) and open it again?", isPresented: $asksToRedraw) {
             Button("Quit and Open Again") { redraw() }
         } message: {
-            Text("Everything in its bottle has to end first. " + (status.whatElseEnds ?? "You can go back the same way."))
+            Text("Everything in its bottle has to end first. "
+                + (status.recipe.quitArguments == nil ? "\(name) can't be asked to quit, so it's force quit, without saving. " : "What doesn't end by itself is force quit, without saving. ")
+                + (status.whatElseEnds ?? ""))
         }
     }
 

@@ -23,7 +23,7 @@ cc=$cache/toolchains/llvm-mingw-20261215-ucrt-macos-universal/bin
 work=$(mktemp -d "$cache/launcher-test.XXXXXX")
 server=
 end() {
-  [ -z "$server" ] || kill "$server" 2>/dev/null || true
+  [ -z "$server" ] || { kill "$server" && wait "$server"; } 2>/dev/null || true
   WINEPREFIX=$work/prefix "$engine/bin/wineserver" -k 2>/dev/null || true
   WINEPREFIX=$work/prefix "$engine/bin/wineserver" -w 2>/dev/null || true
   pkill -KILL -f 'Moonbase[^/]moon|common[^/]Tiny Orbit' || true

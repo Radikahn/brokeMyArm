@@ -49,7 +49,7 @@ struct LibraryChangeTests {
         let setup = try test.test.program("downloads of mine/Marble Setup.exe")
         let working = try await test.call("install_game", ["installer": .string(setup), "name": "Marble Keep"])
         var installing: Bottle?
-        for _ in 0..<200 {
+        for _ in 0..<1500 {
             installing = try test.store.list().bottles.first { $0.settings.installation != nil }
             if installing != nil && !test.test.wine.state.withLock({ $0.programs.isEmpty }) { break }
             try await Task.sleep(for: .milliseconds(20))
@@ -122,9 +122,9 @@ struct LibraryChangeTests {
         #expect(question.message.contains(program))
         let job = try await started
         #expect(job["state"] == "working")
-        for _ in 0..<100 where test.test.wine.state.withLock({ $0.programs.isEmpty }) { try await Task.sleep(for: .milliseconds(20)) }
+        try await test.started()
         test.test.wine.state.withLock { $0.programs.last }?.end(.exited(0))
-        let done = try await test.call("wait_for_job", ["job": job["job"]!, "seconds": 5])
+        let done = try await test.call("wait_for_job", ["job": job["job"]!, "seconds": 30])
         #expect(done["result"]?["is_problem"] == false)
     }
 

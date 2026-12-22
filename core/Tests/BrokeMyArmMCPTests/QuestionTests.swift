@@ -140,12 +140,14 @@ struct QuestionTests {
     @Test func ownProgramsStopWithoutAsking() async throws {
         let test = try await TestServer(patience: .milliseconds(200))
         try await test.call("play_game", ["game": "Tiny Orbit"])
+        try await test.started()
         #expect(try await test.call("stop_bottle", ["bottle": "Tiny Orbit"])["was_running"] == true)
         test.test.wine.state.withLock { $0.programs[0] }.end(.exited(1))
         try await Task.sleep(for: .seconds(1))
 
         // Now the person starts something in the same bottle, while ours still runs.
         try await test.call("play_game", ["game": "Tiny Orbit"])
+        try await test.started(2)
         _ = try await test.test.runner.launch(LaunchRequest(program: #"C:\Games\Tiny Orbit\editor.exe"#), in: test.ref.bottle)
         #expect(try await test.call("stop_bottle", ["bottle": "Tiny Orbit"])["state"] == "working")
         _ = try await test.person(says: false)

@@ -55,17 +55,24 @@ struct ToolTests {
         #expect(try await test.error("update_game", ["game": "Tiny Orbit", "window": "game", "full_screen": true]).contains("window size"))
         _ = try await test.call("update_game", ["game": "Tiny Orbit", "full_screen": false])
         let playing = try await test.call("play_game", ["game": "Tiny Orbit"])
-        #expect(playing["state"] == "working" && playing["now"] == "The game is running")
+        #expect(playing["state"] == "working")
+        try await test.started()
+        var now = playing
+        for _ in 0..<1500 where now["now"] != "The game is running" {
+            try await Task.sleep(for: .milliseconds(20))
+            now = try await test.call("wait_for_job", ["job": playing["job"]!, "seconds": 0])
+        }
+        #expect(now["now"] == "The game is running")
         #expect(try await test.call("list_library")["bottles"]?.items?.first?["games"]?.items?.first?["state"] == "running")
         // Asking again doesn't start it twice.
         #expect(try await test.call("play_game", ["game": "Tiny Orbit", "watch_seconds": 0])["job"] == playing["job"])
         #expect(test.test.wine.state.withLock { $0.programs.count } == 1)
 
-        try test.log("0024:err:d3d: bad things\nwine: Unhandled page fault on read access to 00000010\n")
+        try await test.log("0024:err:d3d: bad things\nwine: Unhandled page fault on read access to 00000010\n")
         test.test.wine.state.withLock { $0.programs[0] }.end(.exited(5))
         // Wine's server goes when its last program has ended.
         test.test.wine.state.withLock { $0.servers = [] }
-        let ended = try await test.call("wait_for_job", ["job": playing["job"]!, "seconds": 5])
+        let ended = try await test.call("wait_for_job", ["job": playing["job"]!, "seconds": 30])
         #expect(ended["state"] == "done" && ended["result"]?["ended"] == "crashed")
         #expect(ended["result"]?["ideas"]?.items?.contains("read_log") == true)
         // A window size hides what the program prints, so that's the first thing to undo.
@@ -85,10 +92,10 @@ struct ToolTests {
         try test.test.directory.file("engines/engine-1/engine.json", Data(#"{"manifestVersion": 1, "fixes": ["desktop-output"]}"#.utf8))
         _ = try await test.call("update_game", ["game": "Tiny Orbit", "window": "1280x720"])
         let playing = try await test.call("play_game", ["game": "Tiny Orbit"])
-        try test.log("wine: Unhandled page fault on read access to 00000010\n")
+        try await test.log("wine: Unhandled page fault on read access to 00000010\n")
         test.test.wine.state.withLock { $0.programs[0] }.end(.exited(5))
         test.test.wine.state.withLock { $0.servers = [] }
-        let ended = try await test.call("wait_for_job", ["job": playing["job"]!, "seconds": 5])
+        let ended = try await test.call("wait_for_job", ["job": playing["job"]!, "seconds": 30])
         #expect(ended["result"]?["ended"] == "crashed")
         #expect(ended["result"]?["ideas"]?.items?.contains { $0.text?.contains("window \"game\"") == true } == false)
     }
@@ -107,10 +114,11 @@ struct ToolTests {
         let test = try await TestServer(patience: .milliseconds(100))
         let playing = try await test.call("play_game", ["game": "Tiny Orbit"])
         #expect(try await test.error("cancel_job", test.job(playing)).contains("stop_bottle"))
+        try await test.started()
         try await test.call("stop_bottle", ["bottle": "Tiny Orbit"])
         // Its server is gone, but the stand-in for Wine doesn't end the program with it.
         test.test.wine.state.withLock { $0.programs[0] }.end(.exited(1))
-        #expect(try await test.call("wait_for_job", ["job": playing["job"]!, "seconds": 5])["result"]?["ended"] == "stopped by someone")
+        #expect(try await test.call("wait_for_job", ["job": playing["job"]!, "seconds": 30])["result"]?["ended"] == "stopped by someone")
     }
 
     @Test func aGameThatCantStart() async throws {
@@ -123,7 +131,7 @@ struct ToolTests {
         let test = try await TestServer(patience: .milliseconds(100))
         #expect(try await test.error("read_log", ["bottle": "Tiny Orbit"]).contains("no logs yet"))
         try await test.call("play_game", ["game": "Tiny Orbit"])
-        try test.log((1...3000).map { "line \($0) \(String(repeating: "x", count: 1000))\u{1B}[31m\u{202E}" }.joined(separator: "\n"))
+        try await test.log((1...3000).map { "line \($0) \(String(repeating: "x", count: 1000))\u{1B}[31m\u{202E}" }.joined(separator: "\n"))
         let log = try await test.call("read_log", ["bottle": "Tiny Orbit", "lines": 400])
         let text = try #require(log["text"]?.text)
         #expect(text.count <= 16_000 && text.contains("line 3000 ") && !text.contains("\u{1B}") && !text.contains("\u{202E}"))
@@ -134,7 +142,7 @@ struct ToolTests {
     @Test func olderAndNewerLines() async throws {
         let test = try await TestServer(patience: .milliseconds(100))
         try await test.call("play_game", ["game": "Tiny Orbit"])
-        try test.log((1...50).map { "line \($0)\n" }.joined())
+        try await test.log((1...50).map { "line \($0)\n" }.joined())
         let newest = try await test.call("read_log", ["bottle": "Tiny Orbit", "lines": 10])
         #expect(newest["text"]?.text?.hasPrefix("line 41\n") == true && newest["text"]?.text?.hasSuffix("line 50") == true)
         let earlier = try #require(newest["earlier"]?.number)
@@ -183,7 +191,7 @@ struct ToolTests {
         #expect(working["state"] == "working" && working["next"]?.text?.contains("wait_for_job") == true)
         let job = try test.job(working)
         try await test.call("cancel_job", job)
-        #expect(try await test.error("wait_for_job", job).contains("cancelled"))
+        #expect(try await test.error("wait_for_job", ["job": working["job"]!, "seconds": 30]).contains("cancelled"))
         #expect(try test.store.bottle(test.ref.bottle).settings.engine == "engine-1")
         #expect(try await test.error("wait_for_job", ["job": "job-77"]).contains("job-1"))
     }

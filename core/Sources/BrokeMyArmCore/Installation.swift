@@ -112,11 +112,11 @@ extension ProgramRunner {
     public func launchInstaller(in id: Bottle.ID) async throws -> RunningProgram {
         let bottle = try store.bottle(id)
         guard let installation = bottle.settings.installation else { throw CoreError.invalidSetting(reason: "nothing is being installed in \"\(bottle.name)\"") }
-        let file = try LaunchPlan.locate(installation.installer, paths: bottle.paths)
+        let file = try LaunchPlan.locate(installation.installer, paths: bottle.paths, folders: bottle.settings.folders)
         guard NewInstallation.isPackage(file) else { return try await launch(LaunchRequest(program: installation.installer), in: id) }
         // Windows' own installer opens packages. Working in the package's folder also
         // lets the sandbox read it.
-        return try await launch(LaunchRequest(program: #"C:\windows\system32\msiexec.exe"#, arguments: ["/i", bottle.paths.windowsPath(file)],
+        return try await launch(LaunchRequest(program: #"C:\windows\system32\msiexec.exe"#, arguments: ["/i", bottle.windowsPath(file)],
                                               workingDirectory: file.deletingLastPathComponent()), in: id)
     }
 
@@ -142,26 +142,29 @@ extension BottleStore {
         let bottle = try bottle(id)
         guard let installation = bottle.settings.installation else { return [] }
         try bottle.paths.checkFolders()
-        let root = bottle.paths.driveC, prefix = root.path + "/"
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .attributeModificationDateKey, .fileSizeKey]
         var programs: [URL] = [], links: [URL] = [], count = 0
-        // This doesn't follow links, so it stays in the bottle.
-        let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: Array(keys))
-        while let file = files?.nextObject() as? URL {
-            count += 1
-            if count % 256 == 0 { try Task.checkCancellation() }
-            guard file.path.hasPrefix(prefix) else { continue }
-            if files?.level == 1, ["windows", Self.gamesFolder.lowercased(), ProgramRunner.installerFolder.lowercased()].contains(file.lastPathComponent.lowercased()) {
-                files?.skipDescendants()
-                continue
+        // Only programs that are new, because a folder can be full of other games.
+        let roots = [bottle.paths.driveC] + bottle.settings.folders.filter { $0.state.isUsable }.map(\.url)
+        // This doesn't follow links, so it stays in the bottle and its folders.
+        for root in roots {
+            let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: Array(keys))
+            while let file = files?.nextObject() as? URL {
+                count += 1
+                if count % 256 == 0 { try Task.checkCancellation() }
+                guard FolderRules.contains(root.path, file.path) else { continue }
+                if root == roots[0], files?.level == 1, ["windows", Self.gamesFolder.lowercased(), ProgramRunner.installerFolder.lowercased()].contains(file.lastPathComponent.lowercased()) {
+                    files?.skipDescendants()
+                    continue
+                }
+                let type = file.pathExtension.lowercased()
+                guard type == "exe" || type == "lnk", let values = try? file.resourceValues(forKeys: keys), values.isRegularFile == true else { continue }
+                // Not the creation date: installers give files their old dates, and macOS
+                // then moves the creation date back too. Nothing can set this one back.
+                // Settings store whole seconds.
+                guard let changed = values.attributeModificationDate, changed >= installation.started.addingTimeInterval(-1) else { continue }
+                if type == "exe" { if programs.count < 500 { programs.append(file) } } else if links.count < 500 { links.append(file) }
             }
-            let type = file.pathExtension.lowercased()
-            guard type == "exe" || type == "lnk", let values = try? file.resourceValues(forKeys: keys), values.isRegularFile == true else { continue }
-            // Not the creation date: installers give files their old dates, and macOS
-            // then moves the creation date back too. Nothing can set this one back.
-            // Settings store whole seconds.
-            guard let changed = values.attributeModificationDate, changed >= installation.started.addingTimeInterval(-1) else { continue }
-            if type == "exe" { if programs.count < 500 { programs.append(file) } } else if links.count < 500 { links.append(file) }
         }
 
         // Paths in Windows ignore case.
@@ -172,10 +175,11 @@ extension BottleStore {
             if shortcuts[key] == nil { shortcuts[key] = ((file.lastPathComponent as NSString).deletingPathExtension, link) }
         }
         var found: [(program: InstalledProgram, score: Double)] = programs.compactMap { file in
+            let root = roots.first { FolderRules.contains($0.path, file.path) } ?? roots[0]
             let folder = GameScan.gameFolder(of: file, personal: PersonalFolders(home: root))
-            let relative = folder.path.hasPrefix(prefix) ? String(file.path.dropFirst(folder.path.count + 1)) : file.lastPathComponent
+            let relative = FolderRules.contains(root.path, folder.path) ? String(file.path.dropFirst(folder.path.count + 1)) : file.lastPathComponent
             guard let candidate = try? GameScan.candidate(file, relativePath: relative, folderName: folder.lastPathComponent) else { return nil }
-            let path = bottle.paths.windowsPath(file), shortcut = shortcuts[path.lowercased()]
+            let path = bottle.windowsPath(file), shortcut = shortcuts[path.lowercased()]
             // A shortcut is how the game wants to be started, unless it's one to the uninstaller.
             let bonus = shortcut != nil && candidate.role != .support ? 60.0 : 0
             let program = InstalledProgram(name: shortcut.map { ProgramNames.tidy($0.name) } ?? GameScan.name(for: candidate, folder: folder), path: path,
@@ -191,8 +195,11 @@ extension BottleStore {
     public func finishInstallation(_ id: Bottle.ID, with program: InstalledProgram, name: String? = nil) async throws -> GameRef {
         let (handle, lock) = try await lock(id)
         defer { lock.release() }
-        let folder = GameScan.gameFolder(of: program.program.url, personal: PersonalFolders(home: paths(id).driveC))
-        let game = Game(name: name ?? program.name, program: program.path, folder: paths(id).windowsPath(folder), arguments: program.arguments)
+        let bottle = try bottle(id), file = program.program.url
+        let root = bottle.settings.folders.first { $0.contains(file) }?.url ?? bottle.paths.driveC
+        let folder = GameScan.gameFolder(of: file, personal: PersonalFolders(home: root))
+        // A program at the top of a drive has no folder of its own.
+        let game = Game(name: name ?? program.name, program: program.path, folder: folder.path == root.path ? nil : bottle.windowsPath(folder), arguments: program.arguments)
         try save(id) {
             $0.games.append(game)
             $0.installation = nil
@@ -238,7 +245,7 @@ struct Shortcut: Hashable {
         var path: String?
         if headerSize >= 0x24, let offset = number(position + 0x1C, 4), offset > 0 { path = text(position + offset, end: end, wide: true) }
         if path?.isEmpty ?? true, let offset = number(position + 0x10, 4), offset > 0 { path = text(position + offset, end: end, wide: false) }
-        guard let path, path.wholeMatch(of: /[Cc]:\\.+/) != nil else { return nil }
+        guard let path, path.wholeMatch(of: /[A-Za-z]:\\.+/) != nil else { return nil }
         target = path
         position = end
 

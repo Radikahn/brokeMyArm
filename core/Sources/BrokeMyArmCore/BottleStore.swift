@@ -157,11 +157,14 @@ public struct BottleStore: Sendable {
             _ = try await sessions.waitUntilStopped(paths(id), timeout: .seconds(6))
             try requireStopped(id, name: bottle(id).name, action: "turn off the sandbox for")
         }
+        try checkSharing(bottle(id).settings.folders.map(\.path), isSandboxed: isSandboxed, except: id)
         return try save(id) { $0.sandbox = isSandboxed }
     }
 
     /// Copies a bottle. On APFS the copy is instant and takes no space until
     /// something in it changes.
+    ///
+    /// The bottle's folders aren't copied: both bottles use the same ones.
     @concurrent
     public func duplicate(_ id: Bottle.ID, as name: String, progress: @Sendable (BottleProgress) -> Void = { _ in }) async throws -> Bottle {
         try BottleSettings.validateName(name)
@@ -201,7 +204,8 @@ public struct BottleStore: Sendable {
         }
     }
 
-    /// Deletes a bottle and everything in it. Works for damaged bottles too.
+    /// Deletes a bottle and everything in it. Works for damaged bottles too. The
+    /// folders it uses as drives stay, with everything in them.
     ///
     /// It can't reach outside the bottles directory: an ID is always a UUID, the
     /// bottle has to be a real folder, and links inside are removed, not followed.

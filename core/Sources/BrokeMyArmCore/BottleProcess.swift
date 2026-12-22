@@ -38,14 +38,26 @@ extension BottleStore {
     /// on the main thread.
     public func processes(in id: Bottle.ID) -> [BottleProcess] {
         let paths = paths(id)
-        return runtime.table.processes(in: [paths])[paths] ?? []
+        return withDrives(runtime.table.processes(in: [paths])[paths] ?? [], in: id)
     }
 
     /// The same for several bottles, for the price of one.
     public func processes(in ids: some Sequence<Bottle.ID>) -> [Bottle.ID: [BottleProcess]] {
         let bottles = Dictionary(ids.map { (paths($0), $0) }) { first, _ in first }
         guard !bottles.isEmpty else { return [:] }
-        return Dictionary(uniqueKeysWithValues: runtime.table.processes(in: Array(bottles.keys)).map { (bottles[$0]!, $1) })
+        return Dictionary(uniqueKeysWithValues: runtime.table.processes(in: Array(bottles.keys)).map { (bottles[$0]!, withDrives($1, in: bottles[$0]!)) })
+    }
+
+    /// Names programs in the bottle's folders by their drive, such as `D:`. The table
+    /// doesn't know those, so it puts them on `Z:`, which is the whole Mac.
+    private func withDrives(_ processes: [BottleProcess], in id: Bottle.ID) -> [BottleProcess] {
+        func isOnZ(_ process: BottleProcess) -> Bool { process.program.hasPrefix("Z:\\") }
+        guard processes.contains(where: isOnZ), let bottle = try? bottle(id), !bottle.settings.folders.isEmpty else { return processes }
+        return processes.map { process in
+            guard isOnZ(process) else { return process }
+            let file = URL(filePath: String(process.program.dropFirst(2)).replacing("\\", with: "/"))
+            return BottleProcess(pid: process.pid, started: process.started, program: bottle.windowsPath(file), isPartOfWindows: process.isPartOfWindows)
+        }
     }
 }
 

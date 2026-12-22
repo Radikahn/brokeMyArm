@@ -2,7 +2,7 @@ import Foundation
 
 /// What someone asked to run.
 public struct LaunchRequest: Sendable, Hashable {
-    /// A path on the Mac, or a Windows path on the bottle's C drive.
+    /// A path on the Mac, or a Windows path on the bottle's C drive or in its folders.
     public var program: String
     public var arguments: [String]
     /// Nil for the program's own folder, which is what most games expect.
@@ -52,9 +52,9 @@ public struct LaunchPlan: Sendable, Hashable {
     /// Things worth telling the person, such as settings the sandbox ignores.
     public let notes: [String]
 
-    init(request: LaunchRequest, bottle: Bottle, engine: Engine, sandboxTool: URL?, personalHome: URL) throws {
+    init(request: LaunchRequest, bottle: Bottle, engine: Engine, sandboxTool: URL?, personalHome: URL, folderRules: FolderRules) throws {
         let paths = bottle.paths
-        let file = try Self.locate(request.program, paths: paths)
+        let file = try Self.locate(request.program, paths: paths, folders: bottle.settings.folders)
         let program = try WindowsProgram(url: file)
         guard engine.bitness.contains(program.bitness) else {
             throw CoreError.engineCannotRun(engine: engine.id, program: program.name, bitness: program.bitness)
@@ -76,17 +76,20 @@ public struct LaunchPlan: Sendable, Hashable {
         }
 
         // The part of the command line that the engine gets.
-        var command = [file.path]
+        // Programs in a folder have to see themselves on its drive, not on Z:.
+        let drives = bottle.settings.folders.map { (folder: $0, state: $0.state) }
+        let isOnDrive = drives.contains { $0.folder.contains(file) }
+        var command = [isOnDrive ? bottle.windowsPath(file) : file.path]
         if let desktop = request.desktop {
             guard desktop.isValid else { throw CoreError.invalidSetting(reason: "a window of \(desktop) isn't possible") }
             // Wine's explorer makes the desktop and starts the program in it. It only
             // understands Windows paths. The name is the window's title.
             let name = [request.title ?? "", String(program.name.prefix { $0 != "." })].lazy.map(Self.desktopName).first { !$0.isEmpty } ?? "Game"
-            command = ["explorer", "/desktop=\(name),\(desktop)", paths.windowsPath(file)]
+            command = ["explorer", "/desktop=\(name),\(desktop)", bottle.windowsPath(file)]
         }
         command += request.arguments
 
-        var notes: [String] = []
+        var notes = drives.compactMap { folder, state in state.problem.map { "Drive \(folder.letter): (\(folder.path)): \($0)." } }
         let isSandboxed = request.isSandboxed || bottle.settings.sandbox
         if isSandboxed {
             guard let sandboxTool, FileManager.default.isExecutableFile(atPath: sandboxTool.path) else { throw CoreError.sandboxToolMissing }
@@ -94,8 +97,14 @@ public struct LaunchPlan: Sendable, Hashable {
                 ? "This bottle always uses the sandbox."
                 : "From now on, this bottle always uses the sandbox, because the program could change its Windows files.")
             var arguments = ["--engine", engine.directory.path, "--run-dir", paths.data.path]
+            for (drive, state) in drives where state.isUsable {
+                // The settings can be edited by hand, so check again.
+                try folderRules.check(drive.path)
+                arguments += [state == .readOnly ? "--read" : "--write", drive.path]
+            }
+            if !drives.isEmpty { notes.append("In the sandbox, the program can change everything in the bottle's folders.") }
             var readable: [URL] = []
-            for directory in [folder, working] where !Self.contains(paths.data, directory) && !readable.contains(directory) {
+            for directory in [folder, working] where !Self.contains(paths.data, directory) && !readable.contains(directory) && !drives.contains(where: { $0.folder.contains(directory) }) {
                 try Self.checkSandboxFolder(directory, personalHome: personalHome)
                 arguments += ["--read", directory.path]
                 readable.append(directory)
@@ -144,22 +153,33 @@ public struct LaunchPlan: Sendable, Hashable {
     // MARK: Paths
 
     /// Finds the program and resolves links, so later checks see where it really is.
-    static func locate(_ path: String, paths: BottlePaths) throws -> URL {
+    static func locate(_ path: String, paths: BottlePaths, folders: [BottleFolder]) throws -> URL {
         if path.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) {
             throw CoreError.fileProblem(action: "open", path: path.filter { !$0.isNewline }, reason: "its path contains characters that can't be shown")
         }
         var macPath = path
-        if let match = path.wholeMatch(of: /[Cc]:[\\\/](.*)/) {
-            macPath = paths.driveC.path + "/" + match.1.replacing("\\", with: "/")
+        if let match = path.wholeMatch(of: /([A-Za-z]):[\\\/](.*)/) {
+            var root = paths.driveC.path
+            let letter = match.1.uppercased()
+            if letter != "C" {
+                guard let folder = folders.first(where: { $0.letter == letter }) else { throw CoreError.driveNotFound(letter: letter) }
+                let state = folder.state
+                guard state.isUsable else { throw CoreError.folderUnavailable(letter: letter, path: folder.path, reason: state.problem!) }
+                root = folder.path
+            }
+            macPath = root + "/" + match.2.replacing("\\", with: "/")
         }
         let absolute = URL(filePath: macPath).standardized
         let real = try realPath(absolute.path)
-        if !contains(paths.data, real) {
+        // Programs may change what's in the bottle and its folders, so a link in there
+        // mustn't decide what we run.
+        func isOurs(_ item: URL) -> Bool { contains(paths.data, item) || folders.contains { $0.contains(item) } }
+        if !isOurs(real) {
             // Compare real paths, because the same folder can be written several ways.
             var folder = absolute.deletingLastPathComponent()
             while folder.pathComponents.count > 1 {
-                if contains(paths.data, try realPath(folder.path)) {
-                    throw CoreError.bottleUnsafe(path: absolute.path, reason: "it's a link that leads out of the bottle")
+                if isOurs(try realPath(folder.path)) {
+                    throw CoreError.bottleUnsafe(path: absolute.path, reason: "it's a link that leads out of the bottle and its folders")
                 }
                 folder.deleteLastPathComponent()
             }

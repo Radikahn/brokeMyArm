@@ -18,7 +18,7 @@ struct BMA: AsyncParsableCommand {
               bma game add ~/Games/MyGame
               bma game play "My game"
             """,
-        subcommands: [Engines.self, Methods.self, Inspect.self, GameCommand.self, BottleCommand.self, Run.self, Processes.self, Quit.self, Stop.self, Logs.self])
+        subcommands: [Engines.self, Methods.self, Inspect.self, GameCommand.self, BottleCommand.self, FolderCommand.self, Run.self, Processes.self, Quit.self, Stop.self, Logs.self])
 }
 
 let workspace = Workspace.standard()
@@ -184,6 +184,7 @@ struct BottleCommand: AsyncParsableCommand {
             let bottle = try workspace.bottles.bottle(named: bottle)
             let copy = try await workspace.bottles.duplicate(bottle.id, as: name)
             print("Copied \"\(bottle.name)\" to \"\(copy.name)\" in \(copy.paths.directory.path)")
+            for folder in copy.settings.folders { print("Both use the same folder for drive \(folder.letter): \(folder.path)") }
         }
     }
 
@@ -216,6 +217,8 @@ struct BottleCommand: AsyncParsableCommand {
         func run() async throws {
             // A damaged bottle has no readable name, so accept its ID directly.
             let id = try Bottle.ID(bottle) ?? workspace.bottles.bottle(named: bottle).id
+            let folders = (try? workspace.bottles.bottle(id))?.settings.folders ?? []
+            for folder in folders { print("Its drive \(folder.letter): stays on the Mac, with everything in it: \(folder.path)") }
             if !yes {
                 guard isatty(STDIN_FILENO) != 0 else { throw ValidationError("Add --yes to delete a bottle without being asked.") }
                 print("Delete \"\(bottle)\" with everything installed and saved in it? This can't be undone. [y/N] ", terminator: "")
@@ -467,7 +470,7 @@ struct Run: AsyncParsableCommand {
             """)
 
     @Argument(help: "The bottle's name.") var bottle: String
-    @Argument(help: ArgumentHelp("The program, as a Mac path or a path in the bottle such as 'C:\\Game\\game.exe'.", valueName: "file.exe")) var program: String
+    @Argument(help: ArgumentHelp("The program, as a Mac path or a path on one of the bottle's drives such as 'C:\\Game\\game.exe'.", valueName: "file.exe")) var program: String
     @Option(help: "The graphics method. Defaults to the bottle's setting.") var method: MethodChoice?
     @Flag(help: "Use the chosen method even if it probably won't work.") var force = false
     @Flag(help: "Block the network and personal files, now and for every later run in this bottle. Use this for programs you don't trust.") var sandbox = false

@@ -21,8 +21,8 @@ extension RecipeStore {
 extension BottleStore {
     /// The launcher's program as a Windows path. Nil until it's installed.
     public func launcherProgram(_ recipe: LauncherRecipe, in id: Bottle.ID) -> String? {
-        let paths = paths(id)
-        return recipe.programs.first { (try? LaunchPlan.locate($0, paths: paths)) != nil }
+        guard let bottle = try? bottle(id) else { return nil }
+        return recipe.programs.first { (try? LaunchPlan.locate($0, paths: bottle.paths, folders: bottle.settings.folders)) != nil }
     }
 
     /// The games in a launcher, from its own files. Reading them starts nothing.

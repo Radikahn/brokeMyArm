@@ -73,8 +73,8 @@ dd if=/dev/urandom of="$files/games/12/data/level.bin" bs=1m count=48 2>/dev/nul
   certificate wrong-name trusted other.example "-days 30"
   # One that ended years ago takes the longer way.
   certificate expired trusted localhost "-days 1"
-  touch index.txt
-  printf '[ca]\ndefault_ca=x\n[x]\ndatabase=index.txt\nnew_certs_dir=.\nserial=trusted.srl\ndefault_md=sha256\npolicy=p\n[p]\ncommonName=supplied\n' > ca.conf
+  mkdir issued; touch index.txt
+  printf '[ca]\ndefault_ca=x\n[x]\ndatabase=index.txt\nnew_certs_dir=issued\nserial=trusted.srl\ndefault_md=sha256\npolicy=p\n[p]\ncommonName=supplied\n' > ca.conf
   openssl ca -batch -config ca.conf -in expired.csr -cert trusted.crt -keyfile trusted.key -extfile expired.ext -out expired.crt \
     -startdate 200101000000Z -enddate 210101000000Z -notext 2>/dev/null
   cat expired.key expired.crt > expired.pem
@@ -83,6 +83,7 @@ dd if=/dev/urandom of="$files/games/12/data/level.bin" bs=1m count=48 2>/dev/nul
 python3 -I "$root/tests/harness/launcher_server.py" "$files" "$work/certificates" "$work/ports" &
 server=$!
 for _ in $(seq 50); do [ -f "$work/ports" ] && break; sleep 0.1; done
+[ -f "$work/ports" ] || { echo "the test server didn't start" >&2; exit 1; }
 port() { awk -v name="$1" '$1 == name { print $2 }' "$work/ports"; }
 
 # --- Windows --------------------------------------------------------------------

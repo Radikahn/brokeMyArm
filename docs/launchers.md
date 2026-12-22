@@ -28,7 +28,7 @@ Reports of a black Steam window with this combination: [Wine bug 60263](https://
 
 There are two ways out.
 
-**1. Switches that keep the browser in one process.** This is what we do. Steam doesn't pass on such switches from its own command line (measured in DXMT issue 141), so Wine has to add them when the browser starts. Recipes list them under `browserArguments`.
+**1. Switches that keep the browser in one process.** This is what we do. Steam doesn't pass on such switches from its own command line (measured in DXMT issue 141), so Wine has to add them when the browser starts. Recipes list them under `browserArguments`. Only engines whose `engine.json` names the feature `browser-arguments` add them.
 
 | Program | Switches | Reported to work by |
 |---|---|---|
@@ -111,3 +111,19 @@ We haven't ported any of these, because we can't test them without the launchers
 | Use less memory for Chromium | Every Chromium browser: Wine uses hundreds of MB more for each process | [Wine bug 58805](https://bugs.winehq.org/show_bug.cgi?id=58805) |
 
 CodeWeavers' [changelog](https://www.codeweavers.com/crossover/changelog) names these launcher fixes since version 23, without saying what changed: the EA app (23.0.0, 25.0.1), Steam's black window (23.0.1), Rockstar (24.0.5), GOG Galaxy and Epic (25.0.0, 26.3.0), and Steam's downloads and connections (25.1.0). The code is in the source archive of each release.
+
+## Our test
+
+`tests/launcher-test.sh ENGINE [32|64]` runs a pretend launcher, `tests/programs/moonbase.c`, against a small web server on this Mac. It does what real launchers do and what often goes wrong with Wine:
+
+- A small installer downloads the launcher over HTTPS and starts it.
+- The launcher runs a Windows service, talks to it through a named pipe, and starts a browser in a process of its own.
+- It downloads its own update, replaces its program and starts again with the arguments it had.
+- A second start hands its arguments to the first one and ends, as with `steam.exe -applaunch ID`.
+- It downloads a game into a library on another drive, which is a folder on the Mac, and keeps Steam's kind of files about it.
+- The game, `tests/programs/orbit.c`, only runs if the launcher started it. That is our own pretend licence check.
+- The launcher notices when the game ends, and keeps running.
+
+The test also checks HTTPS by itself, in 32 and 64 bits: a good certificate is accepted once the prefix trusts its authority, and one from another authority, for another name or from the past is refused. By hand, we also checked two public websites against the certificates that Wine takes from macOS.
+
+It can't show that a real launcher works. Its pages are one colour drawn with Direct3D 11, not Chromium, and it doesn't sign in anywhere.

@@ -113,6 +113,7 @@ report.isProblem                                    // then show .title, .messag
 | `NewInstallation`, `InstalledProgram` | Run an installer in a bottle of its own, and find what it installed |
 | `BottleProcess` | A Windows program that is running |
 | `BottleFolder`, `FolderNote` | A folder that a bottle sees as a drive, its state, and what to know before using one |
+| `LauncherRecipe`, `LauncherLibrary`, `LauncherGame` | Install and open a game launcher, list its games and start one, from `recipes/*/launcher.json` |
 | `RunReport` | Say in plain words why a program ended, and what to try |
 | `ActivityMonitor` | Observable list of running bottles and the programs in them, including ones started with `bma` |
 | `AssistantStore`, `Approval` | What assistants may do, and their questions for the person |
@@ -296,6 +297,55 @@ Wine also gives letters of its own to removable disks, such as USB sticks. Those
 - A game without a settings file gets one with the `recommended` values when it starts. After that the file is the person's: the app only shows what is recommended.
 
 Changing a setting keeps every other byte of the file. It only works while the bottle is stopped, because a game writes its settings when it ends. The file belongs to a program we don't trust, so no link on the way to it is followed.
+
+### Game launchers
+
+`recipes/*/launcher.json` describes a launcher such as Steam, so that a new one needs a new file and no code. [docs/launchers.md](../docs/launchers.md) says what is known about the real ones.
+
+```json
+{
+  "version": 1,
+  "id": "moonbase",
+  "name": "Moonbase",
+  "page": "https://moonbase.example/download",
+  "installer": { "fileNames": ["MoonbaseSetup.exe"], "arguments": [] },
+  "programs": ["C:\\Program Files (x86)\\Moonbase\\moonbase.exe"],
+  "arguments": [],
+  "playArguments": ["-applaunch", "{id}"],
+  "quitArguments": ["-shutdown"],
+  "library": { "format": "steam", "folder": "C:\\Program Files (x86)\\Moonbase", "hidden": ["228980"] },
+  "browserArguments": { "moonweb.exe": "--in-process-gpu" },
+  "dllOverrides": {},
+  "environment": {},
+  "registry": [{ "key": "HKEY_CURRENT_USER\\Software\\Moonbase", "name": "Quiet", "number": 1 }]
+}
+```
+
+- `id` is also the name of the recipe's folder. A bottle's `bottle.json` has it in `launcher`.
+- `page` is where a person downloads the installer. We never do that for them.
+- `programs` are the places where the launcher can be. The first one that exists counts.
+- `{id}` in `playArguments` is the ID that the launcher gives a game.
+- `library.format` is `steam` or `ea`. `folderSetting` names a file and a key in which the launcher writes down another folder for games.
+- `browserArguments` are switches for the launcher's built-in browser, by the name of its program. They need an engine that adds them.
+- `registry` values have a `text` or a `number`.
+- After a change to a recipe, the next start of the launcher sets up the bottle again, so you can try something else without installing the launcher again.
+
+```swift
+let steam = workspace.recipes.launcher("steam")!
+let installing = try await workspace.runner.install(
+    NewInstallation(name: steam.name, installer: downloaded, isSandboxed: false, launcher: steam))
+workspace.bottles.launcherProgram(steam, in: bottle)               // nil until it's installed
+try await workspace.runner.openLauncher(in: bottle)
+let library = try await workspace.bottles.launcherLibrary(steam, in: bottle)   // .games, .folders, .missingFolders
+try await workspace.runner.play(library.games[0].id, withLauncherIn: bottle)
+try await workspace.runner.quitLauncher(in: bottle)                // false if the launcher can't be asked
+```
+
+The list of games is the launcher's own, read each time from its files. Nothing about them is saved in the bottle's settings.
+
+Games can also be in one of the bottle's folders, such as `D:`. When a disk isn't connected, `missingFolders` says so for each folder of games on it. Its games aren't in the list then, but don't tell anyone that they are gone.
+
+A launcher needs the internet, so its bottle has no sandbox, and `NewInstallation` refuses to make one that has. It can't use a folder that a sandboxed bottle uses. Give it a folder of its own, and add it before the installer starts, because the bottle has to be stopped for that.
 
 ## Limits of the isolation
 

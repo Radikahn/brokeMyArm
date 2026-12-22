@@ -1,0 +1,731 @@
+#!/usr/bin/python3
+"""Runs a Windows program in the sandbox with nobody watching, and saves pictures
+of what it draws. See tests/README.md.
+
+    tools/game-test run [options] -- PROGRAM [ARGS...]
+    tools/game-test shot REPORT_DIR
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+HARNESS = ROOT / "tests" / "harness"
+sys.path.insert(0, str(HARNESS))
+sys.dont_write_bytecode = True
+import faults  # noqa: E402
+import png  # noqa: E402
+
+CACHE = Path(os.environ.get("BMA_CACHE") or Path.home() / "Library/Caches/brokemyarm")
+TOOLCHAIN = CACHE / "toolchains/llvm-mingw-20261215-ucrt-macos-universal/bin"
+SANDBOX = ROOT / "tools/sandbox/sandboxed-wine"
+SHOT_NAME = re.compile(r"shot-[A-Za-z0-9]{1,32}-p\d{1,10}-[a-z0-9]{1,8}\.png")
+
+# Exit codes of `game-test run`.
+CLEAN, PROGRAM_FAILED, TIME_LIMIT, NOT_RUN = 0, 1, 2, 3
+
+
+
+def fail(message):
+    print(f"game-test: {message}", file=sys.stderr)
+    sys.exit(NOT_RUN)
+
+
+# ---- building the Windows side ------------------------------------------------
+
+
+def build():
+    """Compiles the launcher and hook DLL, once per version of their source."""
+    sources = sorted(HARNESS.glob("*.[ch]"))
+    digest = hashlib.sha256()
+    for source in sources:
+        digest.update(source.name.encode() + b"\0" + source.read_bytes() + b"\0")
+    out = CACHE / "harness-build" / digest.hexdigest()[:16]
+    if out.is_dir():
+        return out
+    if not TOOLCHAIN.is_dir():
+        fail("no compiler; run tools/fetch-prebuilt-engine.sh first")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="building-", dir=out.parent))
+    try:
+        for bits, arch in ((32, "i686"), (64, "x86_64")):
+            clang = [str(TOOLCHAIN / f"{arch}-w64-mingw32-clang"), "-O2", "-Wall"]
+            subprocess.run(
+                clang + ["-o", str(work / f"bma-launch{bits}.exe"), str(HARNESS / "launch.c"), "-lshell32"],
+                check=True,
+            )
+            subprocess.run(
+                clang
+                + ["-shared", "-o", str(work / f"bma-hook{bits}.dll")]
+                + [str(HARNESS / name) for name in
+                   ("hook.c", "capture_d3d8.c", "capture_d3d9.c", "capture_dxgi.c")]
+                + ["-ldxguid", "-luuid", "-lgdi32", "-luser32", "-lpsapi"],
+                check=True,
+            )
+        try:
+            work.rename(out)
+        except OSError:
+            if not out.is_dir():  # someone else built it first
+                raise
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return out
+
+
+# ---- Wine processes -----------------------------------------------------------
+
+
+def wineserver(engine, prefix, *args, timeout=30):
+    env = dict(os.environ, WINEPREFIX=str(prefix))
+    try:
+        return subprocess.run(
+            [str(engine / "bin/wineserver"), *args],
+            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout,
+        ).returncode
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def server_running(engine, prefix):
+    return prefix.is_dir() and wineserver(engine, prefix, "-k0") == 0
+
+
+def identity(folder):
+    """What tells one folder from another, or None if it isn't a folder (a link to
+    one isn't). Takes a path or a descriptor."""
+    try:
+        info = os.fstat(folder) if isinstance(folder, int) else os.lstat(folder)
+    except OSError:
+        return None
+    return (info.st_dev, info.st_ino) if stat.S_ISDIR(info.st_mode) else None
+
+
+class Prefix:
+    """A run directory's Wine prefix, as it was before the program could touch it.
+
+    The program can replace the run directory or the prefix with a link. Wine's
+    server tools run outside the sandbox and would follow it, to someone else's
+    prefix and the programs running there."""
+
+    def __init__(self, run_dir):
+        self.run_dir = run_dir
+        self.path = run_dir / "prefix"
+        try:
+            self.path.mkdir(exist_ok=True)
+        except OSError:
+            pass  # not a folder; identity() says so
+        self.ids = (identity(run_dir), identity(self.path))
+        if None in self.ids:
+            fail(f"{run_dir} or its prefix is a link, not a folder")
+        # Named as sandboxed-wine names it, after the prefix's device and inode.
+        device, inode = self.ids[1]
+        self.server = Path(f"/private/tmp/.wine-{os.getuid()}/server-{device:x}-{inode:x}")
+
+    def intact(self):
+        """Whether wineserver can still be trusted with it. Only meaningful once
+        nothing that could change it is running."""
+        if (identity(self.run_dir), identity(self.path)) != self.ids:
+            return False
+        # The program may write in the server's folder too, and wineserver kills
+        # whoever holds the lock file there.
+        if os.path.lexists(self.server) and identity(self.server) is None:
+            return False
+        try:
+            lock = os.lstat(self.server / "lock")
+        except FileNotFoundError:
+            return True
+        return stat.S_ISREG(lock.st_mode) and lock.st_nlink == 1
+
+
+def stragglers(engine, prefix):
+    """Processes running from the engine with a file open in the run directory or
+    the server's folder. Says which of them are Wine servers."""
+    out = subprocess.run(
+        ["/usr/sbin/lsof", "-w", "-n", "-P", "-u", str(os.getuid()), "-F", "pn"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True, errors="replace",
+    ).stdout
+    folders = [str(prefix.run_dir), str(prefix.server)]
+    found, pid, in_engine, in_run, server = {}, None, False, False, False
+    for line in out.splitlines() + ["p0"]:
+        if line.startswith("p"):
+            if in_engine and in_run and pid != os.getpid():
+                found[pid] = server
+            pid, in_engine, in_run, server = int(line[1:]), False, False, False
+        elif line.startswith("n"):
+            name = line[1:]
+            in_engine = in_engine or name.startswith(f"{engine}/")
+            in_run = in_run or any(name == f or name.startswith(f"{f}/") for f in folders)
+            server = server or name == f"{engine}/bin/wineserver"
+    return found
+
+
+def kill(pids):
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def stop_wine(engine, prefix, process, gently):
+    """Stops everything a run started. Returns how many processes were left over,
+    and whether the prefix was still the one the run began with.
+
+    The program's processes go first. Once none can run, nothing can change the
+    prefix between our check of it and wineserver."""
+    if process and process.poll() is None:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass  # macOS says "not permitted" when everything in the group is already dead
+        process.kill()
+        process.wait()
+    kill(pid for pid, server in stragglers(engine, prefix).items() if not server)
+    intact = prefix.intact()
+    if intact:
+        # Left alone, the server exits a few seconds after its last program and
+        # saves the registry on the way out. Give it that chance when we can.
+        if gently:
+            wineserver(engine, prefix.path, "-w", timeout=20)
+        if server_running(engine, prefix.path):
+            wineserver(engine, prefix.path, "-k")
+            wineserver(engine, prefix.path, "-w", timeout=15)
+    left = stragglers(engine, prefix)
+    kill(left)
+    return len(left), intact
+
+
+def remove_run_dir(prefix, intact):
+    """Deletes a temporary run directory, and the folder outside it that holds the
+    socket of its Wine server."""
+    if intact:
+        shutil.rmtree(prefix.server, ignore_errors=True)
+    if prefix.run_dir.is_symlink():
+        prefix.run_dir.unlink()
+    shutil.rmtree(prefix.run_dir, ignore_errors=True)  # removes links, not what they point at
+
+
+# ---- the run directory --------------------------------------------------------
+# The program under test can write anywhere in the run directory, so nothing we
+# read from it is trusted: no following links, and sizes are capped. It can also
+# swap the session folder for a link, so that folder is opened once, before the
+# program starts, and everything in it is reached through the descriptor.
+
+
+def read_untrusted(folder, name, limit):
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(fd)
+        # A hard link could stand for a file from elsewhere.
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
+            return None
+        with os.fdopen(fd, "rb", closefd=False) as f:
+            data = f.read(limit + 1)
+    finally:
+        os.close(fd)
+    return data if data is not None and len(data) <= limit else None
+
+
+def write_new(folder, name, data):
+    """Writes a file that must not already exist, so a planted link isn't followed."""
+    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=folder)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+
+
+def windows_path(path):
+    return "Z:" + str(path).replace("/", "\\")
+
+
+def locate_program(program, run_dir, reads):
+    """Turns a path on the Mac into the path the program has inside Wine."""
+    if re.match(r"[A-Za-z]:[\\/]", program) or not os.path.exists(program):
+        return program  # a Windows path, or a name such as cmd for Wine to find
+    path = Path(program).resolve()
+    drive_c = run_dir / "prefix/drive_c"
+    if drive_c in path.parents:
+        return "C:\\" + str(path.relative_to(drive_c)).replace("/", "\\")
+    if any(path == d or d in path.parents for d in [run_dir, *reads]):
+        return windows_path(path)
+    fail(f"the sandbox can't read {path}; add --read with its directory")
+
+
+# ---- a run ----------------------------------------------------------------------
+
+
+class Run:
+    def __init__(self, options):
+        self.options = options
+        self.events = []
+        self.pictures = []
+        self.warnings = []
+        self.seen_pictures = set()
+        self.events_offset = 0
+        self.requests = 0
+
+    def open_session(self, run_dir):
+        """Makes the folder the harness and its DLL talk through."""
+        self.session = Path(tempfile.mkdtemp(prefix="bma-session-", dir=run_dir))
+        self.session_fd = os.open(self.session, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+
+    def close_session(self, intact):
+        if intact and identity(self.session) == identity(self.session_fd):
+            shutil.rmtree(self.session, ignore_errors=True)
+        else:
+            self.warnings.append("the program moved or replaced the harness's folder; it was left alone")
+        os.close(self.session_fd)
+
+    def poll_events(self):
+        data = read_untrusted(self.session_fd, "events.log", 16 * 1024 * 1024)
+        if data is None:
+            return
+        complete = data.rfind(b"\n") + 1
+        for line in data[self.events_offset : complete].splitlines():
+            try:
+                event = json.loads(line.decode("utf-8", "replace"))
+                if isinstance(event, dict) and isinstance(event.get("event"), str):
+                    self.events.append(event)
+                    self.handle(event)
+            except ValueError:
+                pass
+        self.events_offset = max(self.events_offset, complete)
+
+    def handle(self, event):
+        if event["event"] == "picture":
+            self.collect_picture(event)
+        elif event["event"] == "capture_failed":
+            self.warnings.append(
+                f"picture {event.get('label')}: {event.get('api')} {event.get('step')} "
+                f"failed ({event.get('hr')})"
+            )
+        elif event["event"] == "start":
+            self.started_at = time.monotonic()
+            if not event.get("injected"):
+                self.warnings.append("could not load the hook DLL, so there will be no pictures")
+
+    def collect_picture(self, event):
+        name = str(event.get("file"))
+        if not event.get("saved") or not SHOT_NAME.fullmatch(name) or name in self.seen_pictures:
+            return
+        self.seen_pictures.add(name)
+        data = read_untrusted(self.session_fd, name, 256 * 1024 * 1024)
+        try:
+            picture = png.decode(data or b"")
+        except (ValueError, OverflowError) as error:
+            self.warnings.append(f"picture {name} is unreadable: {error}")
+            return
+        target = self.out / name
+        partial = self.out / (name + ".part")
+        partial.write_bytes(png.encode(picture))
+        os.replace(partial, target)  # `shot` never sees half a picture
+        info = {"path": str(target), "width": picture.width, "height": picture.height}
+        for key in ("label", "source", "api", "at_ms", "pid"):
+            info[key] = event.get(key)
+        info.update(picture.summary())
+        self.pictures.append(info)
+        print(f"picture: {target}", flush=True)
+
+    def forward_requests(self):
+        """`game-test shot` leaves a file in the report directory."""
+        request = self.out / "request"
+        if not request.exists():
+            return
+        request.unlink()
+        self.requests += 1
+        partial = f"request.{secrets.token_hex(8)}"
+        try:
+            write_new(self.session_fd, partial, str(self.requests).encode())
+            os.replace(partial, "request", src_dir_fd=self.session_fd, dst_dir_fd=self.session_fd)
+        except OSError as error:
+            self.warnings.append(f"could not pass on a picture request: {error}")
+
+    def timed_shots_done(self):
+        labels = {p["label"] for p in self.pictures}
+        return all(f"t{ms}ms" in labels for ms in self.options.shots_ms)
+
+    def execute(self):
+        options = self.options
+        engine = options.engine
+        reads = [Path(d).resolve() for d in options.read]
+        temporary = options.run_dir is None
+        if temporary:
+            (CACHE / "harness-runs").mkdir(parents=True, exist_ok=True)
+            run_dir = Path(tempfile.mkdtemp(prefix="run-", dir=CACHE / "harness-runs")).resolve()
+        else:
+            # A program from an earlier run can have left a link here, and the
+            # sandbox would let the next one write wherever it points.
+            if os.path.islink(options.run_dir):
+                fail(f"{options.run_dir} is a link; name the folder itself")
+            Path(options.run_dir).mkdir(parents=True, exist_ok=True)
+            run_dir = Path(options.run_dir).resolve()
+        prefix = Prefix(run_dir)
+        if server_running(engine, prefix.path):
+            fail(f"a Wine server is already running for {run_dir}/prefix; close that program first")
+
+        program = locate_program(options.command[0], run_dir, reads)
+        args = [program, *options.command[1:]]
+        cwd = options.cwd
+        if cwd is None and "\\" in program:
+            cwd = program.rsplit("\\", 1)[0]
+            cwd += "\\" if cwd.endswith(":") else ""
+        for value in args + [cwd or ""]:
+            if "\n" in value or "\r" in value:
+                fail("arguments can't contain line breaks")
+
+        name = re.sub(r"[^A-Za-z0-9_-]+", "-", program.replace("\\", "/").rsplit("/", 1)[-1])[:40]
+        if options.out:
+            self.out = Path(options.out).resolve()
+        else:
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            self.out = CACHE / "reports" / f"{stamp}-{name}-{secrets.token_hex(2)}"
+        if self.out == run_dir or run_dir in self.out.parents:
+            fail("--out can't be inside the run directory, where the program could change the report")
+        self.out.mkdir(parents=True, exist_ok=True)
+        # Left by an earlier run into the same directory, these would mislead `shot`.
+        for stale in ("report.json", "request"):
+            (self.out / stale).unlink(missing_ok=True)
+        print(f"report: {self.out}", flush=True)
+
+        built = build()
+        self.open_session(run_dir)
+        process = None
+        self.started_at = None
+        stopped_by = None
+        began = time.time()
+        killed, intact = 0, False
+        watch = reader = None
+        try:
+            for file in built.iterdir():
+                write_new(self.session_fd, file.name, file.read_bytes())
+            config = [f"arg={a}" for a in args]
+            config += [f"cwd={cwd}"] if cwd else []
+            config += [f"limit_ms={int(options.time_limit * 1000)}"]
+            config += [f"shot_ms={ms}" for ms in options.shots_ms]
+            write_new(self.session_fd, "config.txt", ("\n".join(config) + "\n").encode())
+
+            command = [str(SANDBOX), "--engine", str(engine), "--run-dir", str(run_dir)]
+            for d in reads:
+                command += ["--read", str(d)]
+            command += ["--", windows_path(self.session / "bma-launch64.exe")]
+            env = self.environment()
+            # Read what Wine prints, to say where a program crashed.
+            watch = faults.Watch(engine, run_dir, self.out / "output.log", "seh" in self.wanted_debug)
+            process = subprocess.Popen(
+                command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, start_new_session=True,
+            )
+            reader = threading.Thread(target=watch.follow, args=(process.stdout,), daemon=True)
+            reader.start()
+            boot_deadline = time.monotonic() + options.boot_limit
+            while process.poll() is None:
+                time.sleep(0.2)
+                self.poll_events()
+                self.forward_requests()
+                now = time.monotonic()
+                if self.started_at is None:
+                    if now > boot_deadline:
+                        stopped_by = "boot_limit"
+                        break
+                elif now > self.started_at + options.time_limit + 15:
+                    stopped_by = "harness_limit"  # the launcher should have done this
+                    break
+                elif options.stop_after_shots and options.shots_ms and self.timed_shots_done():
+                    stopped_by = "after_shots"
+                    break
+            self.poll_events()
+        except KeyboardInterrupt:
+            stopped_by = "interrupted"
+        finally:
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            killed, intact = stop_wine(engine, prefix, process, gently=not temporary and stopped_by is None)
+            if reader:
+                reader.join(timeout=10)  # everything holding the pipe is gone
+            self.poll_events()
+            self.collect_logs()
+            self.close_session(intact)
+            if temporary:
+                remove_run_dir(prefix, intact)
+        if not intact:
+            self.warnings.append("the program replaced the run directory, its Wine prefix or the server's "
+                                 "folder; wineserver was not run, and no server folder was touched")
+        if killed:
+            self.warnings.append(f"had to kill {killed} Wine process(es) left behind")
+        return self.report(program, args, engine, run_dir, began, stopped_by, watch)
+
+    def environment(self):
+        env = dict(os.environ)
+        for item in self.options.env:  # first, so the additions below aren't lost
+            key, _, value = item.partition("=")
+            env[key] = value
+        self.wanted_debug = env.get("WINEDEBUG", "fixme-all")
+        env["WINEDEBUG"] = self.wanted_debug + "," + faults.DEBUG_CHANNELS
+        env.setdefault("MVK_CONFIG_LOG_LEVEL", "1")
+        env.setdefault("DXMT_LOG_PATH", windows_path(self.session))
+        # No Mono, Gecko, desktop menu entries or crash dialogs, unless asked for, and
+        # never a window offering to install them, which would wait for a click.
+        overrides = env.get("WINEDLLOVERRIDES", "")
+        for dll, value in (("mscoree", ""), ("mshtml", ""), ("appwiz.cpl", ""), ("winemenubuilder.exe", "d"), ("winedbg.exe", "d")):
+            if dll not in overrides:
+                overrides += f";{dll}={value}"
+        env["WINEDLLOVERRIDES"] = overrides.lstrip(";")
+        if self.options.renderer:
+            env["WINE_D3D_CONFIG"] = f"renderer={self.options.renderer}"
+        return env
+
+    def collect_logs(self):
+        try:
+            names = sorted(os.listdir(self.session_fd))
+        except OSError:
+            return
+        # output.log is ours: the program mustn't be able to write over it.
+        for name in [n for n in names if n.endswith(".log") and n != "output.log"][:16]:
+            data = read_untrusted(self.session_fd, name, 16 * 1024 * 1024)
+            if data is not None:
+                (self.out / name).write_bytes(data)
+
+    def report(self, program, args, engine, run_dir, began, stopped_by, watch):
+        def of(kind):
+            return [e for e in self.events if e["event"] == kind]
+
+        def number(value):
+            return value if isinstance(value, int) else 0
+
+        processes = {}
+        for e in of("start") + of("process") + of("exit"):
+            info = processes.setdefault(number(e.get("pid")), {"pid": number(e.get("pid"))})
+            for key in ("bits", "exe"):
+                if key in e:
+                    info[key] = e[key]
+            if e["event"] == "exit":
+                info["exit_code"] = number(e.get("code"))
+                info["main"] = bool(e.get("main"))
+        main = next((p for p in processes.values() if p.get("main")), None)
+        # A crash can also leave a process hanging, or end it with a plain code.
+        # Our injector can crash too. That isn't the program's crash.
+        harness_faults = []
+        for e in of("helper"):
+            processes.pop(number(e.get("pid")), None)
+            fault = watch.fault_of(number(e.get("pid")))
+            if fault and number(e.get("pid")) not in {number(x.get("pid")) for x in of("process")}:
+                entry = faults.public(fault)
+                if watch.known_issue(fault):
+                    entry["known_issue"] = watch.known_issue(fault)
+                harness_faults.append(entry)
+                self.warnings.append(
+                    f"the harness's 32-bit injector crashed: {watch.known_issue(fault) or faults.describe(fault)}"
+                )
+        for info in processes.values():
+            code = info.get("exit_code")
+            if code != 0 and (code is None or code >= 0x80000000 or info["pid"] in watch.unhandled):
+                fault = watch.fault_of(info["pid"], code)
+                if fault and (info["pid"] in watch.unhandled or code is not None or watch.known_issue(fault)):
+                    info["fault"] = fault
+        # Only what the program itself started decides the outcome, not what
+        # Wine starts on its own, such as the debugger.
+        ours = {number(e.get("pid")) for e in of("start") + of("process") + of("child")}
+        errors = sorted(
+            (p for p in processes.values() if p["pid"] in ours and p.get("exit_code", 0) >= 0x80000000),
+            key=lambda p: not p.get("main"),
+        )
+
+        if not of("start"):
+            state, code = "did_not_start", NOT_RUN
+        elif errors:
+            state, code = "crashed", PROGRAM_FAILED
+        elif of("time_limit") or stopped_by == "harness_limit":
+            state, code = "time_limit", TIME_LIMIT
+        elif stopped_by == "after_shots":
+            state, code = "stopped_after_pictures", CLEAN
+        elif stopped_by == "interrupted":
+            state, code = "interrupted", NOT_RUN
+        elif of("done") and main:
+            state = "exited"
+            code = CLEAN if main["exit_code"] == 0 else PROGRAM_FAILED
+        else:
+            state, code = "harness_lost_track", NOT_RUN
+
+        frames = {}
+        for e in of("frames"):
+            key = (number(e.get("pid")), str(e.get("api")))
+            frames[key] = max(frames.get(key, 0), number(e.get("count")))
+        first = of("first_present")
+        outcome = {"state": state}
+        if main:
+            outcome["exit_code"] = main["exit_code"]
+        crash = errors[0]["exit_code"] if errors else None
+        if crash is not None:
+            outcome["error"] = f"0x{crash:08X} {faults.name_of(crash)}".strip()
+        # Report the fault of the first process that died of one.
+        dead = errors + [p for p in processes.values() if p not in errors]
+        fault = next((p["fault"] for p in dead if "fault" in p), None)
+        if fault and code != CLEAN:
+            outcome["fault"] = faults.public(fault)
+            if watch.known_issue(fault):
+                outcome["known_issue"] = watch.known_issue(fault)
+        for info in processes.values():
+            if "fault" in info:
+                info["fault"] = faults.public(info["fault"])
+        if of("start_failed"):
+            outcome["error"] = f"could not start: Windows error {of('start_failed')[0].get('error')}"
+
+        missing = [ms for ms in self.options.shots_ms
+                   if f"t{ms}ms" not in {p["label"] for p in self.pictures}]
+        for ms in missing:
+            self.warnings.append(f"no picture at {ms / 1000:g} s")
+
+        report = {
+            "program": program,
+            "arguments": args[1:],
+            "engine": str(engine),
+            "run_dir": str(run_dir),
+            "started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(began)),
+            "seconds": round(time.time() - began, 1),
+            "outcome": outcome,
+            "processes": list(processes.values()),
+            "graphics": {
+                "apis": sorted({str(e.get("api")) for e in first}),
+                "dxmt": any(e.get("dxmt") for e in first),
+                "wined3d": any(e.get("wined3d") for e in first),
+                "frames": [{"pid": pid, "api": api, "count": n} for (pid, api), n in sorted(frames.items())],
+                # One swap chain can be seen twice, from the factory and from its creator.
+                "swapchains": list({
+                    tuple(str(e.get(k)) for k in ("pid", "width", "height", "format", "windowed")):
+                    {k: v for k, v in e.items() if k != "event"}
+                    for e in of("swapchain")
+                }.values()),
+            },
+            "windows": [{k: v for k, v in e.items() if k != "event"} for e in of("window")],
+            "pictures": self.pictures,
+            "harness_faults": harness_faults,
+            "warnings": self.warnings,
+        }
+        (self.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+
+        print(f"outcome: {state}" + (f" ({outcome['error']})" if "error" in outcome else "")
+              + (f", exit code {outcome['exit_code']}" if state == "exited" else ""))
+        graphics = report["graphics"]
+        if graphics["frames"]:
+            layer = "DXMT" if graphics["dxmt"] else "wined3d" if graphics["wined3d"] else "unknown"
+            total = sum(f["count"] for f in graphics["frames"])
+            print(f"presented: {total} frames, {', '.join(graphics['apis'])} on {layer}")
+        else:
+            print("presented: nothing")
+        for window in report["windows"]:
+            text = " | ".join(str(t) for t in window.get("text", []))
+            print(f"window: {window.get('title')!r}" + (f": {text}" if text else ""))
+        if "fault" in outcome:
+            print(f"fault: {faults.describe(fault)}")
+        if "known_issue" in outcome:
+            print(f"known issue: {outcome['known_issue']}")
+        for warning in self.warnings:
+            print(f"warning: {warning}")
+        return code
+
+
+def request_picture(report_dir, wait):
+    report_dir = Path(report_dir)
+    if not report_dir.is_dir():
+        fail(f"no such report directory: {report_dir}")
+    if (report_dir / "report.json").exists():
+        fail("that run has finished")
+    # By time as well as name: an earlier run into this directory may have left
+    # pictures with the same names, as Wine reuses process IDs.
+    def pictures():
+        return {(p, p.stat().st_mtime_ns) for p in report_dir.glob("shot-request*.png")}
+
+    before = pictures()
+    (report_dir / "request").touch()
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        if pictures() - before:
+            time.sleep(0.5)  # other processes of the program may still be answering
+            for path, _ in sorted(pictures() - before):
+                print(path)
+            return CLEAN
+        if (report_dir / "report.json").exists():
+            break
+        time.sleep(0.2)
+    print("game-test: no picture arrived; is the program still running?", file=sys.stderr)
+    return PROGRAM_FAILED
+
+
+def seconds_list(text):
+    return [int(round(float(part) * 1000)) for part in text.split(",") if part]
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="game-test", description=__doc__.split("\n")[0])
+    commands = parser.add_subparsers(dest="action")
+    commands.required = True
+
+    run = commands.add_parser("run", help="run a Windows program")
+    run.add_argument("--engine", help="Wine install (default: the ready-made engine)")
+    run.add_argument("--run-dir", help="keep the Wine prefix here (default: a fresh one, deleted afterwards)")
+    run.add_argument("--read", action="append", default=[], help="another directory the program may read")
+    run.add_argument("--cwd", help="working directory inside Wine (default: the program's)")
+    run.add_argument("--shot-at", action="append", default=[], type=seconds_list, metavar="S[,S...]",
+                     help="save a picture this many seconds after the program starts")
+    run.add_argument("--stop-after-shots", action="store_true", help="end the run once those are saved")
+    run.add_argument("--time-limit", type=float, default=60, help="seconds the program may run (default 60)")
+    run.add_argument("--boot-limit", type=float, default=180, help="seconds Wine may take to start it")
+    run.add_argument("--renderer", choices=("gl", "vulkan"), help="renderer for Wine's built-in Direct3D")
+    run.add_argument("--env", action="append", default=[], metavar="NAME=VALUE",
+                     help="set a variable; only WINE*, DXMT_*, DXVK_*, MTL_* and MVK_* reach the program")
+    run.add_argument("--out", help="report directory (default: a new one in $BMA_CACHE/reports)")
+    run.add_argument("command", nargs=argparse.REMAINDER, help="-- PROGRAM [ARGS...]")
+
+    shot = commands.add_parser("shot", help="ask a running program for a picture now")
+    shot.add_argument("report_dir")
+    shot.add_argument("--wait", type=float, default=60,
+                      help="seconds to wait, which may include Wine starting up (default 60)")
+
+    commands.add_parser("build", help="compile the Windows side and print where it went")
+
+    options = parser.parse_args()
+    if options.action == "shot":
+        return request_picture(options.report_dir, options.wait)
+    if options.action == "build":
+        print(build())
+        return CLEAN
+
+    if options.command[:1] == ["--"]:
+        options.command = options.command[1:]
+    if not options.command:
+        parser.error("name a program after --")
+    options.shots_ms = sorted({ms for group in options.shot_at for ms in group})
+    if options.engine is None:
+        fetched = subprocess.run([str(ROOT / "tools/fetch-prebuilt-engine.sh")],
+                                 stdout=subprocess.PIPE, universal_newlines=True)
+        if fetched.returncode:
+            fail("could not get the ready-made engine")
+        options.engine = fetched.stdout.strip()
+    options.engine = Path(options.engine).resolve()
+    if not (options.engine / "bin/wine").exists():
+        fail(f"no bin/wine in {options.engine}")
+
+    def interrupt(*_):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, interrupt)
+    signal.signal(signal.SIGHUP, interrupt)
+    return Run(options).execute()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

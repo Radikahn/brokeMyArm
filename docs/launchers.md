@@ -26,6 +26,18 @@ People install a launcher such as Steam in a bottle, sign in there and download 
 
 A launcher needs the internet. Without the sandbox, which is the default, everything in its bottle can also reach the person's files. In the **sandbox with internet** it can't. Our pretend launcher works there, but nobody has tried a real one: see [Trying it in the sandbox](#trying-it-in-the-sandbox).
 
+## The tools that installers are made with
+
+Installers of free software, made with the same tools as the launchers' ones, run in the sandbox (22 December 2026, `core/installers-test.sh`). No launcher's own installer has been run.
+
+| Launcher's installer | Made with, as far as is known | Tried instead | Result |
+|---|---|---|---|
+| Steam's | NSIS, 32-bit | NSIS 3.13's setup program | Installs, clicked through |
+| GOG's offline installers | Inno Setup, 32-bit | Inno Setup 6.7.4's setup program | Installs, clicked through |
+| EA's | WiX Burn bundle with a .NET window | WiX 3.14.1's `wix314.exe` | Its .NET code runs with Mono and opens a window; silent mode (`/quiet`) installs. Nobody has seen or clicked the window: it draws its own buttons. Wine logs OpenGL errors while it draws, and Mono printed a managed stack trace during the silent run, which still succeeded |
+
+An installer that starts its program when it's done keeps the installation going until that program is closed.
+
 ## The biggest obstacle: the window stays black
 
 Steam and the EA app draw their pages with an embedded Chromium browser. Chromium draws from a second process, its GPU process, into a window that belongs to the first. Upstream Wine's Mac driver and DXMT refuse that: "Cross-process child window Metal swapchains are not implemented" and "cross-process swapchain not supported yet".

@@ -115,7 +115,7 @@ static void *patch_export(HMODULE module, const char *name, void *target)
     return NULL;
 }
 
-static bma_export process_exports[5];
+static bma_export process_exports[6];
 static bma_export *tables[] = {bma_d3d8_exports, bma_d3d9_exports, bma_dxgi_exports, process_exports};
 #define NTABLES (sizeof tables / sizeof *tables)
 
@@ -237,7 +237,45 @@ CREATE_HOOK(hook_create_w_base, create_w, create_w_base, LPCWSTR, LPWSTR, LPSTAR
 CREATE_HOOK(hook_create_a_32, create_a, create_a_32, LPCSTR, LPSTR, LPSTARTUPINFOA)
 CREATE_HOOK(hook_create_a_base, create_a, create_a_base, LPCSTR, LPSTR, LPSTARTUPINFOA)
 
-static bma_export process_exports[5] = {
+/* A layered window's picture, such as a WPF installer's, isn't in the window: the
+ * program hands it over. Keep the last one. */
+static CRITICAL_SECTION layered_lock;
+static HWND layered_window;
+static HBITMAP layered_bitmap;
+static unsigned char *layered_bits;
+static int layered_width, layered_height;
+static BOOL(WINAPI *real_layered)(HWND, const UPDATELAYEREDWINDOWINFO *);
+
+static BOOL WINAPI hook_layered(HWND window, const UPDATELAYEREDWINDOWINFO *info)
+{
+    BOOL done = real_layered(window, info);
+    if (!done || !info || !info->hdcSrc) return done;
+    RECT r;
+    GetWindowRect(window, &r);
+    int width = info->psize ? info->psize->cx : r.right - r.left;
+    int height = info->psize ? info->psize->cy : r.bottom - r.top;
+    if (width <= 0 || height <= 0 || width > 8192 || height > 8192) return done;
+    EnterCriticalSection(&layered_lock);
+    if (width != layered_width || height != layered_height) {
+        BITMAPINFO bitmap = {{sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB}};
+        if (layered_bitmap) DeleteObject(layered_bitmap);
+        layered_bitmap = CreateDIBSection(NULL, &bitmap, DIB_RGB_COLORS, (void **)&layered_bits, NULL, 0);
+        layered_width = width;
+        layered_height = height;
+    }
+    HDC to = CreateCompatibleDC(NULL);
+    HGDIOBJ old = SelectObject(to, layered_bitmap);
+    if (layered_bitmap && BitBlt(to, 0, 0, width, height, info->hdcSrc, info->pptSrc ? info->pptSrc->x : 0,
+                                 info->pptSrc ? info->pptSrc->y : 0, SRCCOPY))
+        layered_window = window;
+    SelectObject(to, old);
+    DeleteDC(to);
+    LeaveCriticalSection(&layered_lock);
+    return done;
+}
+
+static bma_export process_exports[6] = {
+    {L"user32.dll", "UpdateLayeredWindowIndirect", (void *)hook_layered, (void **)&real_layered},
     {L"kernel32.dll", "CreateProcessW", (void *)hook_create_w_32, (void **)&create_w_32},
     {L"kernel32.dll", "CreateProcessA", (void *)hook_create_a_32, (void **)&create_a_32},
     {L"kernelbase.dll", "CreateProcessW", (void *)hook_create_w_base, (void **)&create_w_base},
@@ -565,6 +603,23 @@ static void capture_window(const char *label)
     HWND w = NULL;
     EnumWindows(largest_window, (LPARAM)&w);
     if (!w) return;
+    EnterCriticalSection(&layered_lock);
+    if (w == layered_window && layered_bits) {
+        GdiFlush();
+        unsigned char *rgb = malloc((size_t)layered_width * layered_height * 3);
+        if (rgb) {
+            for (size_t i = 0; i < (size_t)layered_width * layered_height; i++) {
+                rgb[i * 3] = layered_bits[i * 4 + 2];
+                rgb[i * 3 + 1] = layered_bits[i * 4 + 1];
+                rgb[i * 3 + 2] = layered_bits[i * 4];
+            }
+            save_rgb(label, "layered", "gdi", rgb, layered_width, layered_height);
+            free(rgb);
+        }
+        LeaveCriticalSection(&layered_lock);
+        return;
+    }
+    LeaveCriticalSection(&layered_lock);
     RECT r;
     GetWindowRect(w, &r);
     int width = r.right - r.left, height = r.bottom - r.top;
@@ -717,6 +772,7 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, void *reserved)
     bma_module_dir(self, session);
     InitializeCriticalSection(&patch_lock);
     InitializeCriticalSection(&module_lock);
+        InitializeCriticalSection(&layered_lock);
     InitializeCriticalSection(&capture_lock);
     depth_slot = TlsAlloc();
     child_slot = TlsAlloc();

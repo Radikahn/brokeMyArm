@@ -34,7 +34,7 @@ Installers of free software, made with the same tools as the launchers' ones, ru
 |---|---|---|---|
 | Steam's | NSIS, 32-bit | NSIS 3.13's setup program | Installs, clicked through |
 | GOG's offline installers | Inno Setup, 32-bit | Inno Setup 6.7.4's setup program | Installs, clicked through |
-| EA's | WiX Burn bundle with a .NET window | WiX 3.14.1's `wix314.exe` | Its .NET code runs with Mono and opens a window; silent mode (`/quiet`) installs. Nobody has seen or clicked the window: it draws its own buttons. Wine logs OpenGL errors while it draws, and Mono printed a managed stack trace during the silent run, which still succeeded |
+| EA's | WiX Burn bundle with a .NET window | WiX 3.14.1's `wix314.exe` | Its .NET code runs with Mono and opens a window; silent mode (`/quiet`) installs. Its window draws correctly: under `tools/game-test`, the picture it hands to Windows shows every tile and label, with WPF's hardware drawing on or off, in spite of OpenGL errors in Wine's log. Nobody has seen it on a screen or clicked it |
 
 An installer that starts its program when it's done keeps the installation going until that program is closed.
 

@@ -80,9 +80,9 @@ check() { # NAME COMMAND...
   shift
   if "$@"; then echo "PASS  $name"; else echo "FAIL  $name"; failed=1; fi
 }
-bottle_dir() { "$bma" bottle list | awk -v n="$1" 'index($0, n) == 1 { sub(/^.*  \//, "/"); print }'; }
+bottle_dir() { "$bma" bottle list | awk -v n="$1  " 'index($0, n) == 1 { sub(/^.*  \//, "/"); print }'; }
 no_outside_links() { # every link in the Windows user folders has to stay in the bottle
-  [ -z "$(find "$1/data/prefix/drive_c" -type l ! -lname "$1/*")" ]
+  [ -d "$1/data/prefix/drive_c/users" ] && [ -z "$(find "$1/data/prefix/drive_c" -type l ! -lname "$1/*")" ]
 }
 wait_for_state() { # BOTTLE STATE
   for _ in $(seq 100); do "$bma" bottle list | grep -q "^$1 .* $2  " && return 0; sleep 0.1; done

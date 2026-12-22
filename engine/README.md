@@ -45,6 +45,37 @@ PATH=$build/tools:$PATH:$mingw/bin make -C $build/wine dlls/d3d9/i386-windows/d3
 
 Keep each change to upstream code in its own commit and say which game or problem it's for. To update Wine or DXMT, import the new version as one unmodified commit, then reapply our changes.
 
+## Game windows of any size
+
+A game in a Wine desktop makes one window that fills the desktop. Our Mac driver *presents* such a window: it gets a title bar, and the person may drag it to any size or send it to full screen. Windows isn't told. It keeps the size and position it asked for, the driver scales the picture into the Mac window with black bars where the shapes differ, and it converts pointer positions both ways. The code is in `third_party/wine/dlls/winemac.drv`: `-[WineWindow setPresented:fullScreen:]` and `-[WineContentView applyPresentation]` in `cocoa_window.m`, and `should_present_window` in `window.c`.
+
+A window is presented when it covers the whole screen of a Wine desktop, and stays presented while it has no caption. Windows outside a Wine desktop are never presented. Two values under `HKCU\Software\Wine\Mac Driver` change this: `PresentDesktopWindows` = `n` turns it off, and `PresentedFullScreen` = `y` sends the window to full screen when it first comes to the front.
+
+```sh
+tools/test-turn engine/window-test/scale-test.sh "$engine"   # no FAIL lines, exit status 0
+```
+
+The test starts a pretend game (`game.c`) with GDI, Direct3D 9 (OpenGL) and Direct3D 11 (DXMT), and loads `scalespy.m` into Wine, which resizes the window and clicks in it without touching the real pointer. It checks where macOS has put the views, what size the game still draws at, where clicks, drags and the wheel arrive in Windows, and where the pointer is held when the game holds it. It runs with the display off. With the display on it also compares colours on the screen.
+
+### What a person has to check
+
+Nobody has seen any of this on a screen yet.
+
+- **Full screen**: the green button, Control-Command-F and back. macOS refuses to enter full screen while the display is off, so the test can't do it. The picture is placed by the same code as for any other size.
+- The picture itself: smooth, not blurred more than the size explains, black bars, no flicker while an edge is dragged.
+- Moving the pointer without a button down. The test can only click and drag, because for plain moves the driver asks macOS which window is under the pointer.
+- A game that holds the pointer for mouse look, at every edge of the picture, and in full screen.
+- A display with double density, and moving the window to the second display. Both displays of this Mac have single density.
+- Minimizing, hiding with Command-H, and a game that ends, crashes or hangs while in full screen.
+
+### Not done
+
+- The pointer's picture keeps its size when the game's picture is scaled.
+- Other windows of the game, such as a dialog, are neither scaled nor moved along. A click on the picture where Windows thinks the dialog is goes to the dialog.
+- The window for typing Chinese, Japanese or Korean appears where the text would be without scaling.
+- When a presented window stops being one while it is in full screen, it comes back with the frame it had as a Mac window.
+- Size and position are not remembered for the next start.
+
 ## `engine.json`
 
 Every engine has this file at its root, next to `bin/`:

@@ -247,7 +247,7 @@ struct GameCommand: AsyncParsableCommand {
         @Option(help: ArgumentHelp("The program to play, relative to the folder. Defaults to the most likely one.", valueName: "file.exe")) var program: String?
         @Option(help: "Add it to this bottle instead of a new one.") var bottle: String?
         @Option(help: "The engine for a new bottle. Defaults to the best one for the program. See `bma engines`.") var engine: String?
-        @Flag(inversion: .prefixedNo, help: newBottleSandboxHelp) var sandbox = true
+        @Flag(inversion: .prefixedNo, help: newBottleSandboxHelp) var sandbox: Bool?
         @Option(help: "The graphics method.") var method: MethodChoice = .automatic
         @Option(help: "The window's size, such as 1280x720, or \"game\" to let the game decide.") var window = DesktopSize.standard.description
         @Argument(parsing: .postTerminator, help: "Arguments for the game, after --.") var arguments: [String] = []
@@ -255,7 +255,7 @@ struct GameCommand: AsyncParsableCommand {
         func validate() throws {
             if window != "game" && DesktopSize(window)?.isValid != true { throw ValidationError("\"\(window)\" isn't a size such as 1280x720, or \"game\".") }
             if bottle != nil && engine != nil { throw ValidationError("An existing bottle keeps its engine, so --engine and --bottle can't be used together.") }
-            if bottle != nil && !sandbox { throw ValidationError("An existing bottle keeps its sandbox setting, so --no-sandbox and --bottle can't be used together. See: bma help bottle sandbox") }
+            if bottle != nil && sandbox != nil { throw ValidationError("An existing bottle keeps its sandbox setting, so --bottle can't be used with --sandbox or --no-sandbox. See: bma help bottle sandbox") }
         }
 
         func run() async throws {
@@ -272,7 +272,7 @@ struct GameCommand: AsyncParsableCommand {
             new.desktop = DesktopSize(window)
             new.arguments = arguments
             new.bottle = try bottle.map { try workspace.bottles.bottle(named: $0).id }
-            new.isSandboxed = sandbox
+            new.isSandboxed = sandbox ?? true
             new.engine = engine ?? workspace.engines.recommended(for: chosen.program)?.id
             if bottle == nil, let id = new.engine { printError("Engine: \(id)") }
 

@@ -264,6 +264,7 @@ expect "a game is contained" 0 "$contained" "$bma" run "TEST do not play 64" "$w
 expect "an installed game is contained" 0 "$contained" "$bma" run "TEST installed 64" "$work/bin/sandbox-64.exe" "${reach[@]}"
 expect "a game is added without the sandbox" 0 'Added "TEST open game"' "$bma" game add "$work/installed/TEST do not play 64" --name "TEST open game" --program "play me.exe" --no-sandbox --engine "$(basename "$engine")"
 expect "a game without the sandbox reaches files and network" 1 "$reaches" "$bma" run "TEST open game" "$work/bin/sandbox-64.exe" "${reach[@]}"
+expect "asking for the sandbox in a bottle that has it off is refused" 64 "keeps its sandbox setting" "$bma" game add "$work/installed/TEST do not play 64" --bottle "TEST open game" --program "play me.exe" --sandbox
 expect "an installer runs without the sandbox" 0 'bin\play.exe' "$bma" game install "$work/disc-64/setup.exe" --name "TEST open" --no-sandbox --engine "$(basename "$engine")"
 expect "what it installed reaches files and network" 1 "$reaches" "$bma" run "TEST open" "$work/bin/sandbox-64.exe" "${reach[@]}"
 open=$(bottle_dir "TEST open")

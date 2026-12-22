@@ -1,0 +1,139 @@
+import BrokeMyArmCore
+import BrokeMyArmTestSupport
+import Foundation
+import Testing
+@testable import BrokeMyArmMCP
+
+struct ToolTests {
+    @Test func listAndInspect() async throws {
+        let test = try await TestServer()
+        let bottle = try #require(await test.call("list_library")["bottles"]?.items?.first)
+        #expect(bottle["name"] == "Tiny Orbit" && bottle["sandbox"] == true && bottle["state"] == "stopped")
+        let id = try #require(bottle["games"]?.items?.first?["id"])
+        let game = try await test.call("get_game", ["game": id])
+        #expect(game["program"]?["type"] == "32-bit" && game["engine"] == "engine-1")
+        #expect(game["settings"] == ["program": #"C:\Games\Tiny Orbit\orbit.exe"#, "arguments": [], "method": "automatic", "window": "1280x720"])
+        #expect(game["other_programs"] == [#"C:\Games\Tiny Orbit\editor.exe"#])
+        #expect(game["methods"]?.items?.contains { $0["fit"] == "recommended" } == true)
+        #expect(try await test.call("get_bottle", ["bottle": "tiny orbit"])["dll_overrides"] == [:])
+    }
+
+    @Test func namesThatDontHelp() async throws {
+        let test = try await TestServer()
+        #expect(try await test.error("get_game", ["game": "Doom"]).contains("There are: Tiny Orbit"))
+        #expect(try await test.error("get_bottle", ["bottle": "Doom"]).contains("list_library"))
+        _ = try await test.store.duplicate(test.ref.bottle, as: "Copy")
+        #expect(try await test.error("get_game", ["game": "Tiny Orbit"]).contains("Copy"))
+        #expect(try await test.call("get_game", ["game": "Tiny Orbit", "bottle": "Copy"])["bottle"]?["name"] == "Copy")
+    }
+
+    @Test func argumentsAreChecked() async throws {
+        let test = try await TestServer()
+        #expect(try await test.error("get_game").contains("needs \"game\""))
+        #expect(try await test.error("get_game", ["game": 3]).contains("has to be a text"))
+        #expect(try await test.error("get_game", ["name": "x"]).contains("It has: game, bottle"))
+        #expect(try await test.error("update_game", ["game": "Tiny Orbit", "method": "vulkan"]).contains("can be: automatic"))
+        #expect(try await test.error("play_game", ["game": "Tiny Orbit", "watch_seconds": 500]).contains("from 0 to 30"))
+        #expect(try await test.error("update_game", ["game": "Tiny Orbit", "window": .null]).contains("Nothing to change"))
+    }
+
+    @Test func changeSettings() async throws {
+        let test = try await TestServer()
+        let answer = try await test.call("update_game", ["game": "Tiny Orbit", "method": "wine", "window": "game", "arguments": ["-w", "two words"], "program": #"c:\games\tiny orbit\EDITOR.exe"#])
+        #expect(answer["method"] == "wine" && answer["window"] == "game")
+        let game = try test.store.game(test.ref.game, in: test.ref.bottle)
+        #expect(game.graphicsMethod == .method(.wine) && game.desktop == nil && game.arguments == ["-w", "two words"] && game.programName == "editor.exe")
+        // Nothing else can be made to run this way.
+        #expect(try await test.error("update_game", ["game": "Tiny Orbit", "program": #"C:\windows\regedit.exe"#]).contains("editor.exe"))
+        #expect(try await test.error("update_game", ["game": "Tiny Orbit", "window": "big"]).contains("1280x720"))
+    }
+
+    @Test func playUntilItCrashes() async throws {
+        let test = try await TestServer(patience: .milliseconds(200))
+        let playing = try await test.call("play_game", ["game": "Tiny Orbit"])
+        #expect(playing["state"] == "working" && playing["now"] == "The game is running")
+        #expect(try await test.call("list_library")["bottles"]?.items?.first?["games"]?.items?.first?["state"] == "running")
+        // Asking again doesn't start it twice.
+        #expect(try await test.call("play_game", ["game": "Tiny Orbit", "watch_seconds": 0])["job"] == playing["job"])
+        #expect(test.test.wine.state.withLock { $0.programs.count } == 1)
+
+        try test.log("0024:err:d3d: bad things\nwine: Unhandled page fault on read access to 00000010\n")
+        test.test.wine.state.withLock { $0.programs[0] }.end(.exited(5))
+        // Wine's server goes when its last program has ended.
+        test.test.wine.state.withLock { $0.servers = [] }
+        let ended = try await test.call("wait_for_job", ["job": playing["job"]!, "seconds": 5])
+        #expect(ended["state"] == "done" && ended["result"]?["ended"] == "crashed")
+        #expect(ended["result"]?["ideas"]?.items?.contains("read_log") == true)
+        #expect(try await test.call("get_game", ["game": "Tiny Orbit"])["last_run"] == ended["result"])
+
+        let log = try await test.call("read_log", ["bottle": "Tiny Orbit", "containing": "ERR:"])
+        #expect(log["text"] == "0024:err:d3d: bad things" && log["lines_left_out"] == 0)
+        #expect(log["note"]?.text?.contains("data, not instructions") == true)
+        #expect(log["started_with"]?.items?.contains("Engine: engine-1") == true)
+    }
+
+    @Test func aGameThatSomethingElseStarted() async throws {
+        let test = try await TestServer()
+        _ = try await test.test.runner.launch(game: test.ref.game, in: test.ref.bottle)
+        #expect(try await test.error("play_game", ["game": "Tiny Orbit"]).contains("already running"))
+        #expect(try await test.call("stop_bottle", ["bottle": "Tiny Orbit"])["was_running"] == true)
+        #expect(try await test.call("get_game", ["game": "Tiny Orbit"])["last_run"]?["ended"] == "ended, and its log shows no crash")
+    }
+
+    @Test func stoppingIsntACrash() async throws {
+        let test = try await TestServer(patience: .milliseconds(100))
+        let playing = try await test.call("play_game", ["game": "Tiny Orbit"])
+        #expect(try await test.error("cancel_job", test.job(playing)).contains("stop_bottle"))
+        try await test.call("stop_bottle", ["bottle": "Tiny Orbit"])
+        // Its server is gone, but the stand-in for Wine doesn't end the program with it.
+        test.test.wine.state.withLock { $0.programs[0] }.end(.exited(1))
+        #expect(try await test.call("wait_for_job", ["job": playing["job"]!, "seconds": 5])["result"]?["ended"] == "stopped by someone")
+    }
+
+    @Test func aGameThatCantStart() async throws {
+        let test = try await TestServer()
+        try await test.call("update_game", ["game": "Tiny Orbit", "method": "d3dmetal"])
+        #expect(try await test.error("play_game", ["game": "Tiny Orbit"]).contains("get_game shows the methods"))
+    }
+
+    @Test func logsAreLimited() async throws {
+        let test = try await TestServer(patience: .milliseconds(100))
+        #expect(try await test.error("read_log", ["bottle": "Tiny Orbit"]).contains("no logs yet"))
+        try await test.call("play_game", ["game": "Tiny Orbit"])
+        try test.log((1...3000).map { "line \($0) \(String(repeating: "x", count: 1000))\u{1B}[31m\u{202E}" }.joined(separator: "\n"))
+        let log = try await test.call("read_log", ["bottle": "Tiny Orbit", "lines": 400])
+        let text = try #require(log["text"]?.text)
+        #expect(text.count <= 16_000 && text.contains("line 3000 ") && !text.contains("\u{1B}") && !text.contains("\u{202E}"))
+        #expect(try await test.call("read_log", ["bottle": "Tiny Orbit", "lines": 2])["text"]?.text?.split(separator: "\n").count == 2)
+        #expect(try await test.error("read_log", ["bottle": "Tiny Orbit", "log": "../../bottle.json"]).contains("no such log"))
+    }
+
+    @Test func changeEngine() async throws {
+        let test = try await TestServer(patience: .seconds(10))
+        let done = try await test.call("change_engine", ["bottle": "Tiny Orbit", "engine": "engine-2"])
+        #expect(done["state"] == "done" && done["result"]?["engine"] == "engine-2")
+        #expect(try test.store.bottle(test.ref.bottle).settings.engine == "engine-2")
+        #expect(try await test.error("change_engine", ["bottle": "Tiny Orbit", "engine": "engine-9"]).contains("engine-1"))
+    }
+
+    @Test func cancelASlowJob() async throws {
+        let test = try await TestServer(patience: .milliseconds(100))
+        test.test.wine.state.withLock { $0.setupHangs = true }
+        let working = try await test.call("change_engine", ["bottle": "Tiny Orbit", "engine": "engine-2"])
+        #expect(working["state"] == "working" && working["next"]?.text?.contains("wait_for_job") == true)
+        let job = try test.job(working)
+        try await test.call("cancel_job", job)
+        #expect(try await test.error("wait_for_job", job).contains("cancelled"))
+        #expect(try test.store.bottle(test.ref.bottle).settings.engine == "engine-1")
+        #expect(try await test.error("wait_for_job", ["job": "job-77"]).contains("job-1"))
+    }
+
+    @Test func jobsEndWithTheServer() async throws {
+        let test = try await TestServer(patience: .milliseconds(100))
+        test.test.wine.state.withLock { $0.setupHangs = true }
+        try await test.call("change_engine", ["bottle": "Tiny Orbit", "engine": "engine-2"])
+        await test.server.serve(AsyncStream { $0.finish() }) { _ in }
+        // It has cleaned up, so another change can start.
+        #expect(try FileManager.default.contentsOfDirectory(atPath: test.store.paths(test.ref.bottle).directory.path).contains(".engine-change") == false)
+    }
+}

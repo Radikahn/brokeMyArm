@@ -7,6 +7,7 @@ let package = Package(
     products: [
         .library(name: "BrokeMyArmCore", targets: ["BrokeMyArmCore"]),
         .executable(name: "bma", targets: ["bma"]),
+        .library(name: "BrokeMyArmMCP", targets: ["BrokeMyArmMCP"]),
         // Stand-ins for Wine and Windows programs, for this package's tests and the app's.
         .library(name: "BrokeMyArmTestSupport", targets: ["BrokeMyArmTestSupport"]),
     ],
@@ -16,15 +17,18 @@ let package = Package(
     ],
     targets: [
         .target(name: "BrokeMyArmCore"),
+        // The MCP server for assistants, which `bma mcp` runs.
+        .target(name: "BrokeMyArmMCP", dependencies: ["BrokeMyArmCore"]),
         .executableTarget(
             name: "bma",
             dependencies: [
-                "BrokeMyArmCore",
+                "BrokeMyArmCore", "BrokeMyArmMCP",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ]
         ),
         .target(name: "BrokeMyArmTestSupport", dependencies: ["BrokeMyArmCore"]),
         .testTarget(name: "BrokeMyArmCoreTests", dependencies: ["BrokeMyArmCore", "BrokeMyArmTestSupport"]),
+        .testTarget(name: "BrokeMyArmMCPTests", dependencies: ["BrokeMyArmMCP", "BrokeMyArmTestSupport"]),
     ],
     swiftLanguageModes: [.v6]
 )

@@ -3,7 +3,7 @@ import Synchronization
 import BrokeMyArmCore
 
 /// A temporary directory that is deleted with the value.
-public final class TemporaryDirectory {
+public final class TemporaryDirectory: Sendable {
     public let url: URL
     public init() {
         let path = FileManager.default.temporaryDirectory.path + "/bma-tests-" + UUID().uuidString
@@ -265,7 +265,7 @@ public final class FakeWine: ProcessLauncher, WineServerLocator, BottleProcessTa
 }
 
 /// A workspace in a temporary directory, with fake engines.
-public struct TestWorkspace {
+public struct TestWorkspace: Sendable {
     public let directory = TemporaryDirectory()
     public let wine = FakeWine()
     public let workspace: Workspace

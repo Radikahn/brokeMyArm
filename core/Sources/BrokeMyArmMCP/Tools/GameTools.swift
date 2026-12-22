@@ -1,0 +1,217 @@
+import BrokeMyArmCore
+import Foundation
+
+extension Tool {
+    static let games = [getGame, playGame, updateGame]
+
+    private static let getGame = Tool(
+        "get_game", title: "Show a game", .reads,
+        """
+        Everything about one game: its settings, what kind of program it is, which graphics methods and engines suit it and why, other programs in its folder, \
+        and how its last run ended. Use it before you change something.
+        """,
+        parameters: Parameter.game
+    ) { call in
+        let found = try call.game(), game = found.game, bottle = found.bottle
+        let engine = try? call.workspace.engines.engine(bottle.settings.engine)
+        var answer: [String: JSON] = [
+            "id": .string(game.id.uuidString), "name": .name(game.name), "state": call.isRunning(found) ? "running" : "stopped",
+            "bottle": ["id": .string(bottle.id.description), "name": .name(bottle.name), "sandbox": .bool(bottle.settings.sandbox)],
+            "settings": [
+                "program": .name(game.program), "arguments": .array(game.arguments.map(JSON.name)),
+                "method": .string(game.graphicsMethod.text), "window": .string(game.desktop?.description ?? "game"),
+            ],
+            "engine": .string(engine?.id ?? bottle.settings.engine ?? "none installed"),
+            "last_run": await call.lastRun(of: found) ?? "It hasn't been played yet.",
+        ]
+        do {
+            guard let url = bottle.paths.macURL(windowsPath: game.program) else { throw CoreError.fileNotFound(path: game.program) }
+            let program = try WindowsProgram(url: url), advice = MethodAdvice(program: program, engine: engine)
+            answer["program"] = .fields([
+                "type": .string(program.bitness.description), "directx": .array(program.directXVersions.map(JSON.int)),
+                "uses_opengl": program.graphics?.contains(.openGL) == true ? true : nil, "uses_vulkan": program.graphics?.contains(.vulkan) == true ? true : nil,
+            ])
+            answer["method_advice"] = .string(advice.explanation)
+            answer["methods"] = .array(advice.assessments.map { one in
+                .fields([
+                    "id": .string(one.id.rawValue), "name": .string(one.method.name),
+                    "fit": one.isRecommended ? "recommended" : one.isSuitable ? "suitable" : one.isInstalled ? "unsuitable" : "not installed",
+                    "problems": one.problems.isEmpty ? nil : .strings(one.problems.map(\.message)),
+                ])
+            })
+            let best = call.workspace.engines.recommended(for: program)
+            answer["engines"] = .array(call.workspace.engines.all().map { one in
+                .fields([
+                    "id": .string(one.id), "in_use": one.id == engine?.id ? true : nil, "recommended": one.id == best?.id ? true : nil,
+                    "can_run_it": .bool(one.bitness.contains(program.bitness)), "caution": one.caution(for: program.bitness).map(JSON.string),
+                ])
+            })
+        } catch {
+            answer["problem"] = .string(ToolError(error).message)
+        }
+        let others = await call.otherPrograms(of: found)
+        if !others.isEmpty { answer["other_programs"] = .array(others.map(JSON.name)) }
+        return .object(answer)
+    }
+
+    private static let playGame = Tool(
+        "play_game", title: "Play a game", .changes,
+        """
+        Starts a game with its settings, as the Play button does, and watches it for a few seconds. If it's still running then, "state" is "working": it probably started well. \
+        If it ended, the result says why and what to try. wait_for_job tells how it ends later, read_log shows its messages meanwhile. \
+        It opens a window on the person's screen.
+        """,
+        parameters: Parameter.game + [.number("watch_seconds", "How long to watch for a crash before answering. Defaults to 10.", in: 0...30)]
+    ) { call in
+        let found = try call.game()
+        let isOurs = await call.server.runs.isFollowing(found.ref)
+        if !isOurs && call.isRunning(found) {
+            throw ToolError("\(found.game.name) is already running. read_log shows its messages, and stop_bottle ends it.")
+        }
+        let patience = call.number("watch_seconds").map { Duration.seconds($0) } ?? min(.seconds(10), call.server.patience)
+        // Whatever else it was called with, the same game is the same job.
+        return try await call.job("Play \(found.game.name)", key: "play \(found.ref)", patience: patience, canCancel: false) { job in
+            try await call.server.runs.play(found, call.workspace, job)
+        }
+    }
+
+    private static let updateGame = Tool(
+        "update_game", title: "Change a game's settings", .changes,
+        """
+        Changes how a game is started. Only what you pass changes, and it counts from the next time the game starts. Returns the new settings. \
+        A game's engine belongs to its bottle: change_engine changes it.
+        """,
+        parameters: Parameter.game + [
+            .text("method", "The graphics method, which turns DirectX into Metal. get_game says which ones suit the game.", choices: MethodChoice.allTexts),
+            .text("window", "The size of the window the game runs in, such as 1280x720, or \"game\" to let the game open its own windows and use full screen."),
+            .texts("arguments", "All arguments for the program, one text each, such as [\"-windowed\"]. An empty list removes them."),
+            .text("program", "Which program Play starts: a path from other_programs in get_game."),
+            .text("new_name", "What to call the game."),
+        ]
+    ) { call in
+        let found = try call.game()
+        let method = call.text("method").flatMap(MethodChoice.init), window = call.text("window"), size = window.flatMap(DesktopSize.init)
+        if let window, window != "game", size?.isValid != true { throw ToolError("\"window\" has to be a size such as 1280x720, or \"game\".") }
+        let name = call.text("new_name"), arguments = call.texts("arguments")
+        if let name { try Game.validateName(name) }
+        var program: String?
+        if let wanted = call.text("program") {
+            // Only what is in the game's folder, as in the app. Anything else is a new program, which a person has to allow.
+            let choices = await call.otherPrograms(of: found) + [found.game.program]
+            program = choices.first { $0.caseInsensitiveCompare(wanted) == .orderedSame }
+            if program == nil { throw ToolError("\"program\" can be: \(choices.map { PlainText.clean($0, limit: 400) }.joined(separator: ", ")).") }
+        }
+        guard method != nil || window != nil || name != nil || arguments != nil || program != nil else {
+            throw ToolError("Nothing to change. Pass at least one of: method, window, arguments, program, new_name.")
+        }
+        let game = try await call.workspace.bottles.updateGame(found.game.id, in: found.bottle.id) { [program] game in
+            if let method { game.graphicsMethod = method }
+            if window != nil { game.desktop = size }
+            if let arguments { game.arguments = arguments }
+            if let program { game.program = program }
+            if let name { game.name = name }
+        }
+        return .fields([
+            "name": .name(game.name), "program": .name(game.program), "arguments": .array(game.arguments.map(JSON.name)),
+            "method": .string(game.graphicsMethod.text), "window": .string(game.desktop?.description ?? "game"),
+            "note": call.isRunning(found) ? "The game is running. The change counts from its next start." : nil,
+        ])
+    }
+}
+
+extension ToolCall {
+    /// Programs in the game's folder that Play could start instead, as Windows paths.
+    func otherPrograms(of found: FoundGame) async -> [String] {
+        let folder = found.game.folder ?? found.game.program.split(separator: "\\").dropLast().joined(separator: "\\")
+        guard let url = found.bottle.paths.macURL(windowsPath: folder), let scan = try? await GameScan.scan(url) else { return [] }
+        return scan.candidates.filter { $0.role != .support && $0.role != .installer }
+            .map { folder + "\\" + $0.relativePath.replacing("/", with: "\\") }
+            .filter { $0.caseInsensitiveCompare(found.game.program) != .orderedSame }.prefix(20).map { $0 }
+    }
+
+    /// How a game's last run ended. We only know the details if this server started it.
+    func lastRun(of found: FoundGame) async -> JSON? {
+        guard let log = workspace.runner.logs(found.bottle.id).first(where: { $0.belongs(to: found.game.programName) }) else { return nil }
+        if isRunning(found) { return ["state": "running", "started": .date(log.created), "log": .string(log.url.lastPathComponent)] }
+        if let known = await server.runs.report(for: log) { return known }
+        let report = RunReport(name: found.game.name, status: nil, duration: .infinity, log: log.text(), wasStopped: false, context: context(of: found))
+        return RunReport.json(report, log: log, started: log.created, isGuess: true)
+    }
+
+    /// What a game runs with, so that a report can suggest something else.
+    func context(of found: FoundGame) -> RunReport.Context {
+        let program = found.bottle.paths.macURL(windowsPath: found.game.program).flatMap { try? WindowsProgram(url: $0) }
+        let engine = try? workspace.engines.engine(found.bottle.settings.engine)
+        let method: GraphicsMethod.ID? = if case .method(let id) = found.game.graphicsMethod { id } else { MethodAdvice(program: program, engine: engine).recommended?.id }
+        return RunReport.Context(program: program, engine: engine, method: method, engines: workspace.engines.all())
+    }
+}
+
+extension RunReport {
+    /// - Parameter isGuess: Something else started the program, so only the log can tell how it ended.
+    static func json(_ report: RunReport, log: LogFile?, started: Date, isGuess: Bool = false) -> JSON {
+        let outcome = switch report.outcome {
+        case .ended: isGuess ? "ended, and its log shows no crash" : "ended normally"
+        case .stopped: "stopped by someone"
+        case .crashed: "crashed"
+        case .missingFile: "a file is missing"
+        case .noPicture: "no picture"
+        case .endedEarly: "ended right after starting"
+        case .notStarted: "not started"
+        }
+        let ideas = report.suggestions.map { suggestion in
+            switch suggestion {
+            case .playAgain: "play_game again"
+            case .useMethod(let id): "update_game with method \"\(id.rawValue)\", then play_game"
+            case .useEngine(let id): "change_engine to \"\(id)\", then play_game"
+            case .readLog: "read_log"
+            }
+        }
+        return .fields([
+            "ended": .string(outcome), "is_problem": .bool(report.isProblem), "message": .name([report.title + ".", report.message].joined(separator: " ")),
+            "log_line": report.evidence.map(JSON.name), "ideas": ideas.isEmpty ? nil : .strings(ideas),
+            "started": .date(started), "log": (log?.url.lastPathComponent).map(JSON.string),
+        ])
+    }
+}
+
+/// The games that this server started, and how they ended.
+actor Runs {
+    private var reports: [URL: JSON] = [:]
+    private var following: Set<GameRef> = []
+    private var stopped: Set<Bottle.ID> = []
+
+    func isFollowing(_ ref: GameRef) -> Bool { following.contains(ref) }
+    func report(for log: LogFile) -> JSON? { reports[log.url] }
+    /// So that the end of a game that is about to be stopped isn't taken for a crash.
+    func willStop(_ id: Bottle.ID) { stopped.insert(id) }
+
+    /// Plays a game until it ends, and says how that went.
+    func play(_ found: FoundGame, _ workspace: Workspace, _ job: Job) async throws -> JSON {
+        following.insert(found.ref)
+        defer { following.remove(found.ref) }
+        stopped.remove(found.bottle.id)
+        let started = Date.now, id = found.bottle.id
+        let running = try await workspace.runner.launch(game: found.game.id, in: id)
+        job.report("The game is running", advice: "read_log shows its messages, wait_for_job tells when and how it ends, and stop_bottle ends it.")
+        var status: ExitStatus? = await running.waitUntilEnded()
+        let duration = Date.now.timeIntervalSince(started)
+        if status == .exited(0) && duration < 15 {
+            // A launcher may have started the real game. Wine's server stays for a few seconds either way.
+            for _ in 0..<10 where workspace.bottles.activity(id).isRunning { try await Task.sleep(for: .seconds(1)) }
+            if workspace.bottles.activity(id).isRunning {
+                job.report("The program ended, but something it started is still running, probably the game", advice: "read_log shows its messages, wait_for_job tells when it ends, and stop_bottle ends it.")
+                status = nil
+                while workspace.bottles.activity(id).isRunning { try await Task.sleep(for: .seconds(1)) }
+            }
+        }
+        // The last lines may still be on their way through a pipe.
+        try await Task.sleep(for: .milliseconds(200))
+        let plan = running.plan
+        let report = RunReport(name: found.game.name, status: status, duration: duration, log: running.log.text(), wasStopped: stopped.contains(id),
+                               context: .init(program: plan.program, engine: plan.engine, method: plan.method.id, engines: workspace.engines.all()))
+        let result = RunReport.json(report, log: running.log, started: started, isGuess: status == nil)
+        reports[running.log.url] = result
+        return result
+    }
+}

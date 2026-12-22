@@ -9,4 +9,4 @@ People use BrokeMyArm by asking an assistant, as well as in the app. So **every 
 - Ask the person with `job.ask` before anything risky: turning a sandbox off, giving a bottle access to more files, deleting something, or running a program that isn't in the library yet.
 - Test the tool in `core/Tests/BrokeMyArmMCPTests`.
 
-[Tools for assistants](core/README.md#tools-for-assistants) shows how. A feature without a tool isn't finished.
+[Tools for assistants](core/README.md#tools-for-assistants) shows how. `app/Tests/BrokeMyArmUITests/ToolParityTests.swift` fails for an action of the app that has no tool. A feature without a tool isn't finished.

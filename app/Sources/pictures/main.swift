@@ -157,7 +157,7 @@ func drawAll() async throws {
     await samples.model.addFolder(gone, to: games[1].bottle)
     try FileManager.default.removeItem(at: gone)
     samples.model.selection = .game(games[1])
-    try await draw("10-game-drives", size: tall, MainView(model: samples.model))
+    try await draw("10-game-drives", size: NSSize(width: 980, height: 1800), MainView(model: samples.model))
     samples.model.startAdding(library.deletingLastPathComponent().deletingLastPathComponent().appending(path: "installed/Tiny Orbit"))
     if let sheet = samples.model.newGame {
         await sheet.finishScanning()

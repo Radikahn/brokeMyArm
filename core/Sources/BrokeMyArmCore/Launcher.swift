@@ -87,7 +87,14 @@ extension ProgramRunner {
     /// it only passes the game on to the launcher that runs.
     @concurrent
     public func play(_ game: LauncherGame.ID, withLauncherIn id: Bottle.ID) async throws -> RunningProgram {
-        try await startLauncher(in: id) { try $0.arguments(toPlay: game) }
+        var folder = ""
+        if let recipe = try launcher(in: id), recipe.playsWithFolder {
+            guard let found = try await store.launcherLibrary(recipe, in: id).games.first(where: { $0.id == game }) else {
+                throw CoreError.invalidSetting(reason: "\(recipe.name) has no game \"\(game.prefix(100))\"")
+            }
+            folder = found.folder
+        }
+        return try await startLauncher(in: id) { try $0.arguments(toPlay: game, in: folder) }
     }
 
     /// Asks a launcher to end, the way its own menu does. It may take a while.

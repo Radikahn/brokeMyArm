@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "id": "ubisoft-connect",
+  "name": "Ubisoft Connect",
+  "page": "https://www.ubisoft.com/en-us/ubisoft-connect/download",
+  "installer": { "fileNames": ["UbisoftConnectInstaller.exe"] },
+  "programs": [
+    "C:\\Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\UbisoftConnect.exe",
+    "C:\\Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\upc.exe"
+  ],
+  "playArguments": ["uplay://launch/{id}/0"],
+  "library": {
+    "format": "registry",
+    "registry": {
+      "key": "HKEY_LOCAL_MACHINE\\Software\\Ubisoft\\Launcher\\Installs",
+      "folder": "InstallDir",
+      "state": { "file": "uplay_install.state", "installed": 10 }
+    }
+  },
+  "browserArguments": {
+    "upc.exe": "--no-sandbox --in-process-gpu --disable-gpu"
+  }
+}

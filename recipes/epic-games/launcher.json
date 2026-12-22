@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "epic-games",
+  "name": "Epic Games Launcher",
+  "page": "https://store.epicgames.com/download",
+  "installer": { "fileNames": ["EpicInstaller-*.msi", "EpicGamesLauncherInstaller.msi"] },
+  "programs": [
+    "C:\\Program Files\\Epic Games\\Launcher\\Portal\\Binaries\\Win64\\EpicGamesLauncher.exe",
+    "C:\\Program Files (x86)\\Epic Games\\Launcher\\Portal\\Binaries\\Win64\\EpicGamesLauncher.exe",
+    "C:\\Program Files (x86)\\Epic Games\\Launcher\\Portal\\Binaries\\Win32\\EpicGamesLauncher.exe"
+  ],
+  "arguments": ["-SkipBuildPatchPrereq"],
+  "playArguments": ["com.epicgames.launcher://apps/{urlID}?action=launch&silent=true"],
+  "library": {
+    "format": "epic",
+    "folder": "C:\\ProgramData\\Epic\\EpicGamesLauncher\\Data\\Manifests"
+  }
+}

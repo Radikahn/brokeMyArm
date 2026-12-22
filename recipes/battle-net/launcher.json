@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "id": "battle-net",
+  "name": "Battle.net",
+  "page": "https://download.battle.net/en-us/desktop",
+  "installer": { "fileNames": ["Battle.net-Setup.exe"] },
+  "programs": [
+    "C:\\Program Files (x86)\\Battle.net\\Battle.net.exe",
+    "C:\\Program Files (x86)\\Battle.net\\Battle.net Launcher.exe"
+  ],
+  "playArguments": ["--exec=launch {id}"],
+  "quitArguments": ["--exec=shutdown"],
+  "library": {
+    "format": "registry",
+    "registry": {
+      "key": "HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+      "folder": "InstallLocation",
+      "name": "DisplayName",
+      "id": { "value": "UninstallString", "after": "--uid=" }
+    },
+    "hidden": ["battle.net"],
+    "ids": {
+      "anbs": "ANBS", "aqua": "AQUA", "aris": "ARIS", "arkansas": "ARK", "auks": "AUKS", "diablo3": "D3",
+      "fenris": "Fen", "fore": "FORE", "gryphon": "GRY", "heroes": "Hero", "hs_beta": "WTCG", "lazarus": "LAZR",
+      "libra": "LBRA", "odin": "ODIN", "osi": "OSI", "pinta": "PNTA", "prometheus": "Pro", "rtro": "RTRO",
+      "s1": "S1", "s2": "S2", "scorpio": "SCOR", "viper": "VIPR", "w1": "W1", "w1r": "W1R", "w2": "W2",
+      "w2r": "W2R", "w3": "W3", "wlby": "WLBY", "wow": "WoW", "wow_classic": "WoW_wow_classic", "zeus": "ZEUS"
+    }
+  },
+  "browserArguments": {
+    "Battle.net.exe": "--no-sandbox --in-process-gpu --disable-gpu"
+  },
+  "dllOverrides": { "locationapi": "disabled" }
+}

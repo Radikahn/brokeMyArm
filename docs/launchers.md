@@ -1,8 +1,8 @@
 # Game launchers
 
-People install Steam or the EA app in a bottle, sign in there and download the games they own. The launcher starts them, so their copy protection works the way the publisher intends.
+People install a launcher such as Steam in a bottle, sign in there and download the games they own. The launcher starts them, so their copy protection works the way the publisher intends.
 
-**No real launcher has been tried yet.** Everything here about Steam and the EA app comes from public sources, read on 22 December 2026. What we have tested is a pretend launcher of our own that does the same difficult things (see [Our test](#our-test)).
+**No real launcher has been tried yet.** Everything here about real launchers comes from public sources, read on 22 December 2026. What we have tested is a pretend launcher of our own that does the same difficult things (see [Our test](#our-test)).
 
 ## What we expect
 
@@ -15,11 +15,20 @@ People install Steam or the EA app in a bottle, sign in there and download the g
 | Plays games without anti-cheat | Depends on the game | Depends on the game |
 | Plays games with kernel anti-cheat | No | No: this rules out recent Battlefield and EA Sports FC games |
 
+| | GOG Galaxy | Epic Games Launcher | Ubisoft Connect | Battle.net |
+|---|---|---|---|---|
+| Installs | Likely | Likely | Likely | Likely, but may stop at 45% |
+| Shows its window | Only on an engine that shows other processes' windows | Likely | Only on an engine that adds switches to its browser | Same as Ubisoft Connect |
+| Signs in | Likely | **Unlikely** until our Wine can keep named keys | Likely | Unclear |
+| Lists its games here | Yes | Yes | Yes, by the names of their folders | Yes |
+
+[Soju](https://github.com/BCD1210/soju/blob/main/README.md) reports GOG Galaxy, Epic and Battle.net signing in and playing on Apple silicon, and Ubisoft Connect up to its sign-in window. It uses CodeWeavers' Wine 11 with changes of its own, so this shows what is possible, not what our engine does.
+
 A launcher needs the internet. Without the sandbox, which is the default, everything in its bottle can also reach the person's files. In the **sandbox with internet** it can't. Our pretend launcher works there, but nobody has tried a real one: see [Trying it in the sandbox](#trying-it-in-the-sandbox).
 
 ## The biggest obstacle: the window stays black
 
-Both launchers draw their pages with an embedded Chromium browser. Chromium draws from a second process, its GPU process, into a window that belongs to the first. Upstream Wine's Mac driver and DXMT refuse that: "Cross-process child window Metal swapchains are not implemented" and "cross-process swapchain not supported yet".
+Steam and the EA app draw their pages with an embedded Chromium browser. Chromium draws from a second process, its GPU process, into a window that belongs to the first. Upstream Wine's Mac driver and DXMT refuse that: "Cross-process child window Metal swapchains are not implemented" and "cross-process swapchain not supported yet".
 
 Reports of a black Steam window with this combination: [Wine bug 60263](https://bugs.winehq.org/show_bug.cgi?id=60263), [DXMT issue 141](https://github.com/3Shain/dxmt/issues/141), [Gcenx issues 170](https://github.com/Gcenx/macOS_Wine_builds/issues/170) and [174](https://github.com/Gcenx/macOS_Wine_builds/issues/174). The Windows programs start and sign-in works behind the black picture, so a black window doesn't mean the launcher is broken.
 
@@ -37,9 +46,12 @@ An assistant does the same with `launcher_browser` of `update_bottle`.
 |---|---|---|
 | `steamwebhelper.exe` | `--no-sandbox --in-process-gpu --disable-gpu` | [Alloy](https://github.com/FlakeIdea/alloy/blob/main/patches/wine/0001-kernelbase-steamwebhelper-in-process-gpu.patch), on CrossOver's Wine 11 |
 | `steamwebhelper.exe` | `--disable-gpu --single-process` | [Soju](https://github.com/BCD1210/soju/blob/main/docs/STEAM-GAMES.md), on upstream Wine 11.0. It also starts Steam with `-no-cef-sandbox -cef-single-process -noverifyfiles` |
+| `upc.exe` (Ubisoft Connect), `Battle.net.exe` | `--no-sandbox --in-process-gpu --disable-gpu` | [Alloy](https://github.com/FlakeIdea/alloy/blob/main/patches/wine/0028-kernelbase-ubisoft-connect-browser-in-process-gpu.patch) added them after reports of empty windows. It doesn't say whether that helped |
 | `EADesktop.exe` | `--in-process-gpu` | [Alloy](https://github.com/FlakeIdea/alloy/blob/main/patches/wine/0037-kernelbase-ea-app-in-process-gpu.patch). With `--disable-gpu` as well, its window stayed empty |
 
 None of these reports used Wine 12, and they don't agree on the best set for Steam. Others replace `steamwebhelper.exe` with a program of their own. We don't: Steam puts the original back when it updates.
+
+GOG Galaxy ignores such switches, and the Epic Games Launcher is reported not to need any. Their recipes have none, so the setting changes nothing for them.
 
 **2. Let one process show what another one draws.** The browser then runs as it was made to, without switches. It needs an engine whose `engine.json` names the feature `cross-process-windows`. The process that draws puts its Metal layer in a `CAContext`, and the process with the window shows that with a `CALayerHost`. Chromium does the same on macOS. The code is in `dxmt.c` of Wine's Mac driver, and learned from [neutron](https://github.com/codeWonderland/neutron/blob/main/tools/wine-dxmt/winemac-remote-metal.patch), which does it for Wine 11.18. Our tests cover windows that move, change size, hide and close, and processes that crash. Two things may look wrong in a real launcher:
 
@@ -103,6 +115,123 @@ Known failures:
 | A game doesn't start | With more than about 32,000 characters of environment variables ([Wine bug 56941](https://bugs.winehq.org/show_bug.cgi?id=56941)). We pass on very few |
 | Broken after an update of the EA app | CrossOver 25.0.1 and 26.1 and Proton 11.0 had to fix this. Look for their changes ([CrossOver](https://www.codeweavers.com/crossover/changelog), [Proton](https://github.com/ValveSoftware/Proton/releases)) |
 
+## GOG Galaxy
+
+| | | Source |
+|---|---|---|
+| Official page | <https://www.gog.com/galaxy> | |
+| Installer | `GOG_Galaxy_2.0.exe`, which downloads the rest. The complete one is called `setup_galaxy_VERSION.exe` | [Soju](https://github.com/BCD1210/soju/blob/main/scripts/create-gog-bottle.sh), [Bottles](https://github.com/bottlesdevs/programs/blob/main/Games/gog.yml) |
+| Folder | `C:\Program Files\GOG Galaxy`, before version 2.1 `C:\Program Files (x86)\GOG Galaxy` | [Bottles](https://github.com/bottlesdevs/programs/blob/main/Games/gog.yml) |
+| Browser | Qt WebEngine, which is Chromium in `QtWebEngineProcess.exe`. Galaxy ignores switches on its own command line and overwrites the variable `QTWEBENGINE_CHROMIUM_FLAGS` | [Soju](https://github.com/BCD1210/soju/blob/main/scripts/create-gog-bottle.sh) |
+| Start a game | `GalaxyClient.exe /command=runGame /gameId=ID "/path=FOLDER"` | [Playnite](https://github.com/JosefNemec/PlayniteExtensions/blob/master/source/Libraries/GogLibrary/GogLibrary.cs) |
+| Quit | `GalaxyClient.exe /command=shutdown` | [Playnite](https://github.com/JosefNemec/PlayniteExtensions/blob/master/source/Libraries/GogLibrary/GogClient.cs) |
+| List of games | The registry, `HKLM\Software\GOG.com\Games\ID` in the 32-bit part, with `gameName` and `path`. An extra has `dependsOn` with the ID of its game | [GameFinder](https://github.com/erri120/GameFinder/blob/master/src/GameFinder.StoreHandlers.GOG/GOGHandler.cs) |
+| A game that is downloading | Not known. We assume that it isn't in the registry yet | |
+| A game that was removed | Its key or its folder is gone. We hide it in both cases | [Playnite](https://github.com/JosefNemec/PlayniteExtensions/blob/master/source/Libraries/GogLibrary/GogLibrary.cs) |
+
+Known failures:
+
+| What happens | Cause and fix |
+|---|---|
+| Black window | Switches can't reach its browser, so it needs an engine whose `engine.json` lists `cross-process-windows`. Nobody has tried that with Galaxy. Soju changed Wine to add `--disable-gpu` to `QTWEBENGINE_CHROMIUM_FLAGS` whenever a program sets it. If the window stays black with our engine, do the same |
+| It ends right after it was installed, with a configuration error | The installer starts it wrongly, and it leaves lock files behind. Delete what's in `C:\ProgramData\GOG.com\Galaxy\lock-files` and open it again ([Soju](https://github.com/BCD1210/soju/blob/main/scripts/create-gog-bottle.sh)) |
+| Its own update fails | Reported for Wine 11.0-rc4 and still open ([Wine bug 59240](https://bugs.winehq.org/show_bug.cgi?id=59240)). Lutris and Bottles start it with `/runWithoutUpdating /deelevated`. We don't, because GOG's servers may refuse an old version. Try them in `arguments` |
+| Wrong picture when its window fills the screen | [Wine bug 59295](https://bugs.winehq.org/show_bug.cgi?id=59295), open |
+| It doesn't load after an update | CrossOver 26.3.0 had to fix this ([changelog](https://www.codeweavers.com/crossover/changelog)) |
+
+GOG's games also come as installers without Galaxy. They need no launcher and run in the sandbox, so they are the better choice for anyone who doesn't need Galaxy itself.
+
+## Epic Games Launcher
+
+| | | Source |
+|---|---|---|
+| Official page | <https://store.epicgames.com/download> | |
+| Installer | `EpicInstaller-VERSION.msi`, or `EpicGamesLauncherInstaller.msi` from Epic's other address | [winget](https://github.com/microsoft/winget-pkgs/tree/master/manifests/e/EpicGames/EpicGamesLauncher), [Lutris](https://lutris.net/games/epic-games-store/) |
+| Folder | `C:\Program Files\Epic Games\Launcher\Portal\Binaries\Win64`. Older ones are in `Program Files (x86)`, also in `Win32` | [Soju](https://github.com/BCD1210/soju/blob/main/scripts/create-epic-bottle.sh), [Playnite](https://github.com/JosefNemec/PlayniteExtensions/blob/master/source/Libraries/EpicLibrary/EpicLauncher.cs) |
+| Browser | `EpicWebHelper.exe`. On CodeWeavers' Wine 11 its pages show without any switches | [Soju](https://github.com/BCD1210/soju/blob/main/scripts/create-epic-bottle.sh) |
+| Every start | `-SkipBuildPatchPrereq`, so that it doesn't install what games need in a way that fails in Wine. Lutris and Bottles add `-opengl`, which is no use on a Mac | [Lutris](https://lutris.net/games/epic-games-store/), [Alloy](https://github.com/FlakeIdea/alloy/blob/main/docs/COMPATIBILITY.md) |
+| Start a game | `EpicGamesLauncher.exe "com.epicgames.launcher://apps/NAMESPACE%3AITEM%3AAPP?action=launch&silent=true"` | [Playnite](https://github.com/JosefNemec/PlayniteExtensions/blob/master/source/Libraries/EpicLibrary/EpicLauncher.cs) |
+| Quit | No option is known: Playnite force quits it. Its own menu works | [Playnite](https://github.com/JosefNemec/PlayniteExtensions/blob/master/source/Libraries/EpicLibrary/EpicClient.cs) |
+| List of games | One JSON file per game, `C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests\*.item` | [legendary](https://github.com/derrod/legendary/blob/master/legendary/lfs/egl.py) |
+| A game that is downloading | `bIsIncompleteInstall` in its file. When the file appears isn't known. Epic doesn't write down how far it is | [legendary](https://github.com/derrod/legendary/blob/master/legendary/models/egl.py) |
+| A game that was removed | Its file or its folder is gone. Files can also be empty or out of date | [Playnite](https://github.com/JosefNemec/PlayniteExtensions/blob/master/source/Libraries/EpicLibrary/EpicLibrary.cs) |
+
+Known failures:
+
+| What happens | Cause and fix |
+|---|---|
+| Sign-in fails, or no window at all. Its log has "Failed to create persistent DPoP key (Status: 0x80090029)" | It signs in with a named key, and Wine doesn't keep those. **Our Wine 12.0-rc3 doesn't either:** in `dlls/ncrypt/main.c`, `NCryptCreatePersistedKey` ignores the name and `NCryptOpenKey` always answers 0x80090029. Expect this to be the first thing that fails. [Alloy](https://github.com/FlakeIdea/alloy/blob/main/patches/wine/0022-ncrypt-persisted-ecdsa-keys.patch) and Soju have changes for it |
+| It offers a new launcher, and afterwards nothing opens | Since October 2026 Epic has a new launcher, which draws with Microsoft Edge WebView2 and stays white on a Mac. It also takes over Epic's links. **Say no when it's offered.** It's in `AppData\Local\Epic Games\Launcher`, and `EpicGamesLauncherSetup.exe --silent --uninstall` there removes it and keeps the games ([Alloy](https://github.com/FlakeIdea/alloy/blob/main/Sources/AlloyCore/Library/EpicLauncherPreview.swift)). An engine with `cross-process-windows` may show it, which nobody has tried |
+| Its own update fails: "Certificate CN does not match" | Reported for Wine 11.13 and still open ([Wine bug 60077](https://bugs.winehq.org/show_bug.cgi?id=60077)). Installing the newest version again may help |
+| Downloads don't work after an update | CrossOver 26.3.0 had to fix this ([changelog](https://www.codeweavers.com/crossover/changelog)) |
+| Installing what a game needs fails | [Wine bug 48406](https://bugs.winehq.org/show_bug.cgi?id=48406), open |
+
+## Ubisoft Connect
+
+| | | Source |
+|---|---|---|
+| Official page | <https://www.ubisoft.com/en-us/ubisoft-connect/download> | |
+| Installer | `UbisoftConnectInstaller.exe` | [Bottles](https://github.com/bottlesdevs/programs/blob/main/Games/ubisoftconnect.yml) |
+| Folder | `C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher` | [Bottles](https://github.com/bottlesdevs/programs/blob/main/Games/ubisoftconnect.yml) |
+| Programs | `UbisoftConnect.exe` starts `upc.exe`, which holds the browser. Its helpers are called `UplayWebCore.exe` | [Alloy](https://github.com/FlakeIdea/alloy/blob/main/patches/wine/0028-kernelbase-ubisoft-connect-browser-in-process-gpu.patch) |
+| Start a game | `UbisoftConnect.exe uplay://launch/ID/0` | [Heroic](https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/blob/main/src/backend/storeManagers/sideload/scan.ts), [Lutris](https://github.com/lutris/lutris/blob/master/lutris/services/ubisoft.py) |
+| Quit | No option is known. Its own menu works, or force quit | [Playnite](https://github.com/JosefNemec/PlayniteExtensions/blob/master/source/Libraries/UplayLibrary/UplayClient.cs) |
+| List of games | The registry, `HKLM\Software\Ubisoft\Launcher\Installs\ID` in the 32-bit part, with `InstallDir` and no name. We show the name of the folder, as Playnite and Heroic do | [Playnite](https://github.com/JosefNemec/PlayniteExtensions/blob/master/source/Libraries/UplayLibrary/UplayLibrary.cs) |
+| A game that is downloading | `uplay_install.state` in its folder starts with the byte 0x0A once the game is installed | [Lutris](https://github.com/lutris/lutris/blob/master/lutris/util/ubisoft/helpers.py) |
+| A game that was removed | Its key or its folder is gone | [Playnite](https://github.com/JosefNemec/PlayniteExtensions/blob/master/source/Libraries/UplayLibrary/UplayLibrary.cs) |
+
+Known failures:
+
+| What happens | Cause and fix |
+|---|---|
+| Empty window | See above. Heroic says that only CrossOver shows it on a Mac ([presets](https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/blob/main/src/common/sideload_presets.ts)) |
+| It freezes after signing in | Wine 11.0-rc2, fixed in 11.0 ([Wine bug 59153](https://bugs.winehq.org/show_bug.cgi?id=59153)) |
+| White window until it's moved | Fixed in Wine 12.0-rc3 for Linux ([Wine bug 60557](https://bugs.winehq.org/show_bug.cgi?id=60557)). Not known for Macs |
+| Trouble with its overlay in games | Lutris and Bottles turn the overlay off, in Ubisoft Connect's own settings |
+
+## Battle.net
+
+| | | Source |
+|---|---|---|
+| Official page | <https://download.battle.net/en-us/desktop> | |
+| Installer | `Battle.net-Setup.exe` | [Lutris](https://lutris.net/games/battlenet/) |
+| Folder | `C:\Program Files (x86)\Battle.net` | [Bottles](https://github.com/bottlesdevs/programs/blob/main/Games/battlenet.yml) |
+| Programs | `Battle.net.exe` holds the browser, and its helpers have the same name. `Agent.exe` in `C:\ProgramData\Battle.net\Agent` downloads the games | [Unifideck](https://github.com/mubaraknumann/unifideck/blob/staging/docs/feasibility/battlenet.md) |
+| Start a game | `Battle.net.exe "--exec=launch CODE"`. It needs a code such as `WTCG`, while the list has `hs_beta`. The recipe's `ids` has the codes. With a wrong one, Battle.net does nothing and says nothing | [Playnite](https://github.com/JosefNemec/PlayniteExtensions/blob/master/source/Libraries/BattleNetLibrary/BattleNetGames.cs), [Unifideck](https://github.com/mubaraknumann/unifideck/blob/staging/docs/feasibility/battlenet.md) |
+| Quit | `Battle.net.exe --exec=shutdown` | [Playnite](https://github.com/JosefNemec/PlayniteExtensions/blob/master/source/Libraries/BattleNetLibrary/BattleNetClient.cs) |
+| List of games | Windows' list of installed programs in the registry. A game's `UninstallString` has `--uid=ID` | [Playnite](https://github.com/JosefNemec/PlayniteExtensions/blob/master/source/Libraries/BattleNetLibrary/BattleNetLibrary.cs), [Heroic](https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/blob/main/src/backend/storeManagers/sideload/scan.ts) |
+| A game that is downloading | `C:\ProgramData\Battle.net\Agent\product.db`, a protobuf file, says whether a game is complete, but not how far it is. We don't read it, so a game that is downloading may look ready | [Unifideck](https://github.com/mubaraknumann/unifideck/blob/staging/docs/feasibility/battlenet.md) |
+| A game that was removed | Its key or its folder is gone | [Playnite](https://github.com/JosefNemec/PlayniteExtensions/blob/master/source/Libraries/BattleNetLibrary/BattleNetLibrary.cs) |
+
+Known failures:
+
+| What happens | Cause and fix |
+|---|---|
+| Empty window | See above. For a Mac, [Heroic](https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/blob/main/src/common/sideload_presets.ts) uses `--disable-gpu-compositing --in-process-gpu --use-gl=swiftshader`. Try that next |
+| Empty sign-in window | Bottles says that it's drawn by Microsoft Edge WebView2, which has to be installed too, and Lutris and Bottles turn off `locationapi.dll`. Our recipe does the latter |
+| The first Play only opens Battle.net | Playnite waits until Battle.net is ready before it asks for the game. We pass the game on at once. If nothing starts, press Play again |
+| Setup stops at 45% | Its agent looks for a proxy on the network and gives up after a minute ([Soju issue 256](https://github.com/BCD1210/soju/issues/256)) |
+| It ends at once with an error in `libcef` | Reported for Wine 11.8 and 11.10, open ([Wine bug 59839](https://bugs.winehq.org/show_bug.cgi?id=59839)) |
+| Broken after an update of Battle.net | CrossOver 23.7.1, 24.0.4, 24.0.6, 24.0.7 and 26.1.0 had to fix this or its installer ([changelog](https://www.codeweavers.com/crossover/changelog)) |
+| "You need to restart the application" | It updates itself in the first minutes. Say yes, and open it again if it doesn't come back |
+
+## A launcher that we don't know
+
+Rockstar's launcher, itch, Amazon Games and others have no recipe. They can be installed like a game whose installer needs the internet:
+
+1. In the app, add a game with the launcher's installer, turn **Run in the sandbox** off, and choose a folder for games if they should go on another disk. It becomes drive D:. `bma` and an assistant can do the same: `install_game` with `sandbox` off and `folder`.
+2. Click through the installer. If the launcher opens, quit it from its own menu. Then choose the launcher's program as the "game".
+3. Press **Play**, sign in, and install and start games in the launcher's own window.
+
+Nothing had to be added for this, and we haven't tried it with a real launcher. It differs from a launcher with a recipe in four ways:
+
+- **Its games aren't listed.** Only the launcher is in the library. Start games in its window.
+- **Its browser gets no switches.** Use an engine that lists `cross-process-windows`, which needs none. If the window stays black, put `--in-process-gpu` in the launcher's **Arguments**. Some launchers pass that on to their browser, and others don't.
+- **Its games use the launcher's graphics method.** Automatic is DXMT for most launchers, which suits their games. If the launcher's page shows another one, choose DXMT.
+- **Quitting it is a force quit.** Use the launcher's own menu, so that it can finish what it's writing.
+
+If one is worth more than that, write a recipe: see [Game launchers](../core/README.md#game-launchers). The formats `registry` and `epic` may already fit.
+
 ## What others changed in Wine for launchers
 
 We haven't ported any of these, because we can't test them without the launchers. If something fails, look here first.
@@ -112,10 +241,11 @@ We haven't ported any of these, because we can't test them without the launchers
 | Wait for more than 64 pipes | Steam after many games | [Wine bug 55705](https://bugs.winehq.org/show_bug.cgi?id=55705) |
 | Read a connection's port once it's connected | Steam with a network filter | [Wine bug 60704](https://bugs.winehq.org/show_bug.cgi?id=60704) |
 | Keep named keys | Epic Games Launcher's sign-in | [Alloy 0022](https://github.com/FlakeIdea/alloy/tree/main/patches/wine) |
+| Add switches to `QTWEBENGINE_CHROMIUM_FLAGS` | GOG Galaxy's black window | [Soju](https://github.com/BCD1210/soju/blob/main/patches/chromium-flags-append.patch) |
 | Pass on a packet's TOS and TTL | Valve's network code in games | [Alloy 0020](https://github.com/FlakeIdea/alloy/tree/main/patches/wine) |
 | Use less memory for Chromium | Every Chromium browser: Wine uses hundreds of MB more for each process | [Wine bug 58805](https://bugs.winehq.org/show_bug.cgi?id=58805) |
 
-CodeWeavers' [changelog](https://www.codeweavers.com/crossover/changelog) names these launcher fixes since version 23, without saying what changed: the EA app (23.0.0, 25.0.1), Steam's black window (23.0.1), Rockstar (24.0.5), GOG Galaxy and Epic (25.0.0, 26.3.0), and Steam's downloads and connections (25.1.0). The code is in the source archive of each release.
+CodeWeavers' [changelog](https://www.codeweavers.com/crossover/changelog) names these launcher fixes since version 23, without saying what changed: the EA app (23.0.0, 25.0.1), Steam's black window (23.0.1), Rockstar (24.0.5), GOG Galaxy and Epic (25.0.0, 26.3.0), Ubisoft Connect (24.0.4, 25.1.0), Battle.net (23.7.1, 24.0.4, 24.0.6, 24.0.7, 26.1.0), and Steam's downloads and connections (25.1.0). The code is in the source archive of each release.
 
 ## Our test
 
@@ -135,7 +265,7 @@ It can't show that a real launcher works. Its pages are one colour drawn with Di
 
 ## The first real try
 
-Do Steam first, then the EA app. You need an engine whose `engine.json` lists `browser-arguments` (`local-wine-12.0-rc3-dxmt-0.81-c4534ec9` is installed on this Mac and does; `engine/build.sh` makes others) and the app built with `app/build.sh`. Both go the same way up to the launcher's window. In the commands, `bma` is `app/build/BrokeMyArm.app/Contents/MacOS/bma`.
+Do Steam first, then the EA app. The others come after that, best in this order: Ubisoft Connect, Battle.net, GOG Galaxy, Epic. You need an engine whose `engine.json` lists `browser-arguments` (`local-wine-12.0-rc3-dxmt-0.81-c4534ec9` is installed on this Mac and does; `engine/build.sh` makes others) and the app built with `app/build.sh`. Both go the same way up to the launcher's window. In the commands, `bma` is `app/build/BrokeMyArm.app/Contents/MacOS/bma`.
 
 ### Steam
 

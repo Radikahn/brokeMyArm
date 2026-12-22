@@ -51,10 +51,13 @@ struct LauncherLibraryReader {
     private var drives: [String: URL]
     /// Why a drive can't be used, by its capital letter.
     private var problems: [String: String] = [:]
+    /// Has the registry's files.
+    private let prefix: URL
 
     /// Looks at each folder's disk, so don't call it on the main thread.
     init(library: LauncherRecipe.Library, driveC: URL, folders: [BottleFolder] = []) {
         self.library = library
+        prefix = driveC.deletingLastPathComponent()
         drives = ["C": driveC]
         for folder in folders {
             let state = folder.state
@@ -66,6 +69,8 @@ struct LauncherLibraryReader {
         var result = switch library.format {
         case .steam: try steam()
         case .ea: try ea()
+        case .epic: try epic()
+        case .registry: try registry()
         }
         var seen: Set<String> = []
         result.games = result.games.filter { !library.hidden.contains($0.id) && seen.insert($0.id).inserted }
@@ -77,8 +82,9 @@ struct LauncherLibraryReader {
 
     private func steam() throws -> LauncherLibrary {
         var result = LauncherLibrary()
-        var folders = [library.folder]
-        if let own = try open(library.folder + #"\steamapps"#), let data = try own.read("libraryfolders.vdf", limit: Self.fileLimit),
+        guard let main = library.folder else { return result }
+        var folders = [main]
+        if let own = try open(main + #"\steamapps"#), let data = try own.read("libraryfolders.vdf", limit: Self.fileLimit),
            let list = KeyValues(data)?["libraryfolders"] {
             for (key, value) in list.entries where Int(key) != nil {
                 // Older versions had the path itself in place of the group.
@@ -121,12 +127,13 @@ struct LauncherLibraryReader {
 
     private func ea() throws -> LauncherLibrary {
         var result = LauncherLibrary()
-        var folders = [library.folder]
-        if let chosen = try chosenFolder(), !Self.isSame(chosen, library.folder) { folders.append(chosen) }
+        guard let main = library.folder else { return result }
+        var folders = [main]
+        if let chosen = try chosenFolder(), !Self.isSame(chosen, main) { folders.append(chosen) }
         for path in folders {
             guard let folder = try? open(path) else {
                 // The launcher makes its default folder with the first game.
-                if path != library.folder { result.missingFolders.append(missing(path)); result.folders.append(path) }
+                if path != main { result.missingFolders.append(missing(path)); result.folders.append(path) }
                 continue
             }
             result.folders.append(path)
@@ -167,7 +174,72 @@ struct LauncherLibraryReader {
         return nil
     }
 
+    // MARK: Epic's launcher
+
+    private func epic() throws -> LauncherLibrary {
+        var result = LauncherLibrary()
+        guard let main = library.folder, let folder = try open(main) else { return result }
+        for name in try folder.names().filter({ $0.lowercased().hasSuffix(".item") }).sorted().prefix(Self.folderLimit) {
+            // Epic's launcher sometimes leaves an empty file.
+            guard let data = try? folder.read(name, limit: Self.fileLimit), let item = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  let app = item["AppName"] as? String, let path = item["InstallLocation"] as? String else { continue }
+            // Extras and Unreal Engine's plug-ins have files of their own.
+            if let whole = item["MainGameAppName"] as? String, !whole.isEmpty, whole != app { continue }
+            let kinds = item["AppCategories"] as? [String] ?? []
+            if kinds.contains("addons") && !kinds.contains("addons/launchable") || kinds.contains("plugins") || kinds.contains("plugins/engine") { continue }
+            let catalog = ["CatalogNamespace", "CatalogItemId"].compactMap { item[$0] as? String }.filter { !$0.isEmpty }
+            add((catalog.count == 2 ? catalog + [app] : [app]).joined(separator: ":"), item["DisplayName"] as? String, in: path,
+                size: (item["InstallSize"] as? NSNumber)?.int64Value, to: &result) { _ in item["bIsIncompleteInstall"] as? Bool != true }
+        }
+        return result
+    }
+
+    // MARK: The registry
+
+    private func registry() throws -> LauncherLibrary {
+        var result = LauncherLibrary()
+        guard let games = library.registry, let match = games.key.wholeMatch(of: /HKEY_(CURRENT_USER|LOCAL_MACHINE)\\(.+)/) else { return result }
+        let isShared = match.1 == "LOCAL_MACHINE"
+        guard let data = try DirectoryHandle.open(prefix.path).read(isShared ? "system.reg" : "user.reg", limit: WineRegistry.fileLimit) else { return result }
+        var paths = [String(match.2)]
+        // Where Wine puts what 32-bit programs write there, and most launchers are.
+        if isShared, let rest = paths[0].wholeMatch(of: /(?i)software\\(.+)/)?.1 { paths.append(#"Software\Wow6432Node\"# + rest) }
+        for key in paths.flatMap(WineRegistry(data: data).keys) {
+            guard let path = key.texts[games.folder.lowercased()] else { continue }
+            if let part = games.partOf, key.texts[part.lowercased()]?.isEmpty == false { continue }
+            var id = key.name
+            if let place = games.id {
+                guard let text = key.texts[place.value.lowercased()], let start = text.range(of: place.after)?.upperBound else { continue }
+                id = String(text[start...].prefix { !$0.isWhitespace && $0 != "\"" })
+            }
+            add(id, games.name.flatMap { key.texts[$0.lowercased()] }, in: path, size: nil, to: &result) { folder in
+                guard let state = games.state, let data = try? folder.read(state.file, limit: Self.fileLimit) else { return true }
+                return data.first == state.installed
+            }
+        }
+        return result
+    }
+
     // MARK: Helpers
+
+    /// Adds a game that may be anywhere. One whose folder is gone was removed, unless
+    /// it's on a disk that isn't connected.
+    private func add(_ id: String, _ name: String?, in path: String, size: Int64?, to result: inout LauncherLibrary, isInstalled: (DirectoryHandle) -> Bool) {
+        let path = path.replacing("/", with: "\\").replacing(/\\+$/, with: "")
+        guard LauncherRecipe.isID(id), result.games.count < Self.folderLimit, path.wholeMatch(of: /[A-Za-z]:\\[^"]+/) != nil, path.utf8.count < 1000,
+              let last = path.split(separator: "\\").last.map(String.init), Self.isPlainName(last) else { return }
+        var parent = String(path.dropLast(last.count + 1))
+        if parent.count == 2 { parent += "\\" }
+        let isKnown = result.folders.contains { Self.isSame($0, parent) }
+        if let folder = try? open(path) {
+            if !isKnown { result.folders.append(parent) }
+            result.games.append(LauncherGame(id: id, name: Self.cleanName(name) ?? last, folder: path, isInstalled: isInstalled(folder), download: nil,
+                                             size: size.flatMap { $0 > 0 ? $0 : nil }))
+        } else if drives[path.prefix(1).uppercased()] == nil, !isKnown {
+            result.folders.append(parent)
+            result.missingFolders.append(missing(parent))
+        }
+    }
 
     private static let fileLimit = 4 << 20, folderLimit = 1000
 

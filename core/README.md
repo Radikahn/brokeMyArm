@@ -42,7 +42,7 @@ $bma run "My launcher" 'D:\MyGame\game.exe'
 $bma folder move "My launcher" D /Volumes/New/Library  # after you moved the folder yourself
 $bma folder remove "My launcher" D                     # the folder and its files stay
 
-$bma launcher list                                    # Steam, the EA app and their official pages
+$bma launcher list                                    # the launchers we know and their official pages
 $bma launcher install steam ~/Downloads/SteamSetup.exe --games-folder ~/Games/Steam
 $bma launcher games "Steam"                           # its games, downloads and what runs
 $bma launcher play "Steam" "Tiny Orbit"
@@ -404,8 +404,23 @@ Changing a setting keeps every other byte of the file. It only works while the b
 - `id` is also the name of the recipe's folder. A bottle's `bottle.json` has it in `launcher`.
 - `page` is where a person downloads the installer. We never do that for them.
 - `programs` are the places where the launcher can be. The first one that exists counts.
-- `{id}` in `playArguments` is the ID that the launcher gives a game.
-- `library.format` is `steam` or `ea`. `folderSetting` names a file and a key in which the launcher writes down another folder for games.
+- A file name in `installer` can have one `*` for a part that changes, such as a version.
+- `{id}` in `playArguments` is the ID that the launcher gives a game. `{urlID}` is the same for use in a link, and `{folder}` is the game's folder. If the launcher wants another ID than the one in its list, `library.ids` says which.
+- `library.format` is `steam`, `ea`, `epic` or `registry`. `folderSetting` names a file and a key in which the launcher writes down another folder for games.
+- `epic` reads Epic's `*.item` files in `folder`. `registry` reads one key per game from the bottle's registry and has no `folder`, but this:
+
+  ```json
+  "registry": {
+    "key": "HKEY_LOCAL_MACHINE\\Software\\Moonbase\\Games",
+    "folder": "InstallDir",
+    "name": "Title",
+    "id": { "value": "Uninstall", "after": "--game=" },
+    "partOf": "BaseGame",
+    "state": { "file": "install.state", "installed": 10 }
+  }
+  ```
+
+  Only `key` and `folder` are needed. `folder` and `name` are values of a game's key. Without `id`, the ID is the name of the key. A key with the value `partOf` is an extra and isn't listed. If the game's folder has the file in `state`, the game is installed once that file starts with the byte `installed`. Wine writes the registry to disk about half a minute after a change, so a new game shows up that much later.
 - `browserArguments` are switches for the launcher's built-in browser, by the name of its program. They need an engine that adds them.
 - `registry` values have a `text` or a `number`.
 - After a change to a recipe, the next start of the launcher sets up the bottle again, so you can try something else without installing the launcher again.

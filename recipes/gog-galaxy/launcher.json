@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "id": "gog-galaxy",
+  "name": "GOG Galaxy",
+  "page": "https://www.gog.com/galaxy",
+  "installer": { "fileNames": ["GOG_Galaxy_2.0.exe", "setup_galaxy_*.exe"] },
+  "programs": [
+    "C:\\Program Files\\GOG Galaxy\\GalaxyClient.exe",
+    "C:\\Program Files (x86)\\GOG Galaxy\\GalaxyClient.exe"
+  ],
+  "playArguments": ["/command=runGame", "/gameId={id}", "/path={folder}"],
+  "quitArguments": ["/command=shutdown"],
+  "library": {
+    "format": "registry",
+    "registry": {
+      "key": "HKEY_LOCAL_MACHINE\\Software\\GOG.com\\Games",
+      "folder": "path",
+      "name": "gameName",
+      "partOf": "dependsOn"
+    }
+  }
+}

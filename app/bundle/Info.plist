@@ -46,6 +46,7 @@
 	<key>NSDownloadsFolderUsageDescription</key><string>You chose something in Downloads. BrokeMyArm and the games it starts read it there, and copy or change files in folders you choose for games.</string>
 	<key>NSDocumentsFolderUsageDescription</key><string>You chose something in Documents. BrokeMyArm and the games it starts read it there, and copy or change files in folders you choose for games.</string>
 	<key>NSDesktopFolderUsageDescription</key><string>You chose something on the desktop. BrokeMyArm and the games it starts read it there, and copy or change files in folders you choose for games.</string>
+	<key>NSLocalNetworkUsageDescription</key><string>A game or launcher looks for other devices on your home network, for example to play together or to copy a game from another PC. Most work without it.</string>
 	<key>NSMicrophoneUsageDescription</key><string>A game wants to use the microphone, for example for voice chat. Most games work without it.</string>
 </dict>
 </plist>

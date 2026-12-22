@@ -112,7 +112,7 @@ private let newBottleSandboxHelp: ArgumentHelp = """
 struct BottleCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "bottle", abstract: "Create and manage bottles, the separate Windows environments that programs run in.",
-        subcommands: [Create.self, List.self, Rename.self, Duplicate.self, Sandbox.self, Delete.self])
+        subcommands: [Create.self, List.self, Rename.self, Duplicate.self, ChangeEngine.self, Sandbox.self, Delete.self])
 
     struct Create: AsyncParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Create a bottle.")
@@ -179,6 +179,29 @@ struct BottleCommand: AsyncParsableCommand {
             let copy = try await workspace.bottles.duplicate(bottle.id, as: name)
             print("Copied \"\(bottle.name)\" to \"\(copy.name)\" in \(copy.paths.directory.path)")
             for folder in copy.settings.folders { print("Both use the same folder for drive \(folder.letter): \(folder.path)") }
+        }
+    }
+
+    struct ChangeEngine: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "engine", abstract: "Change the engine that runs a bottle's programs.",
+            discussion: "Games, saved games and settings stay, and you can change back. It works on a copy, so a failure changes nothing.")
+        @Argument(help: "The bottle's name.") var bottle: String
+        @Argument(help: "The engine to use. See `bma engine list`.") var engine: String
+
+        func run() async throws {
+            let bottle = try workspace.bottles.bottle(named: bottle), engine = try workspace.engines.engine(engine)
+            if bottle.settings.engine == engine.id { return print("\"\(bottle.name)\" already uses \(engine.id)") }
+            let work = Task { try await workspace.runner.changeEngine(bottle.id, to: engine.id) { printError("\($0.message)...") } }
+            let signals = onInterrupt { work.cancel() }
+            defer { signals.forEach { $0.cancel() } }
+            do {
+                _ = try await work.value
+                print("\"\(bottle.name)\" uses \(engine.id) now")
+            } catch is CancellationError {
+                printError("Cancelled. Nothing was changed.")
+                throw ExitCode(130)
+            }
         }
     }
 

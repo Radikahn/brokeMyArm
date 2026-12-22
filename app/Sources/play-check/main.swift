@@ -88,9 +88,26 @@ func finish(changingTo engine: String?) async throws {
     check("the log can be read, \(logs.text.utf8.count) bytes", !logs.text.isEmpty, model)
     print(logs.text.split(separator: "\n").suffix(12).map { "      | \($0.prefix(200))" }.joined(separator: "\n"))
     logs.stop()
+    if let recipe = model.recipe(for: entry) { try await changeSettings(model, entry, recipe) }
     if let engine { try await change(model, entry, to: engine) }
     await model.remove(entry.id)
     check("it's removed with its bottle", model.games.isEmpty && !FileManager.default.fileExists(atPath: entry.bottle.paths.directory.path), model)
+}
+
+/// The game's own settings, in the file that it has written by now.
+@MainActor
+func changeSettings(_ model: AppModel, _ entry: GameEntry, _ recipe: GameRecipe) async throws {
+    func read() throws -> GameSettingValues { try model.workspace.bottles.gameSettings(recipe, in: entry.bottle.id) }
+    for setting in recipe.settings {
+        guard let recommended = setting.recommended, let other = setting.values.first(where: { $0.value != recommended }) else { continue }
+        check("\(setting.label) is \(setting.label(of: recommended)), as recommended", try read().values[setting.id] == recommended, model)
+        model.setGameSetting(setting, to: other.value, for: entry.id)
+        await model.finishSaving()
+        check("it can be changed to \(other.label)", try read().values[setting.id] == other.value, model)
+        model.setGameSetting(setting, to: recommended, for: entry.id)
+        await model.finishSaving()
+        check("and back", try read().values[setting.id] == recommended, model)
+    }
 }
 
 @MainActor

@@ -12,8 +12,8 @@ struct TestApp {
     let test: TestWorkspace
     let model: AppModel
 
-    init(engines: [String] = ["engine-1"]) async throws {
-        test = try TestWorkspace(engines: engines)
+    init(engines: [String] = ["engine-1"], recipe: String? = nil) async throws {
+        test = try TestWorkspace(engines: engines, recipe: recipe)
         model = Self.model(test)
         await model.reloadEngines()
         await model.refresh()

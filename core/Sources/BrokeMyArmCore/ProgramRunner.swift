@@ -6,14 +6,17 @@ public struct ProgramRunner: Sendable {
     public let store: BottleStore
     /// tools/sandbox/sandboxed-wine, or nil when it wasn't found.
     public let sandboxTool: URL?
+    public let recipes: RecipeStore
     let personalHome: URL
 
     private var runtime: WineRuntime { store.runtime }
     private var sessions: SessionTracker { SessionTracker(servers: store.runtime.servers) }
 
-    public init(store: BottleStore, sandboxTool: URL?, personalHome: URL = FileManager.default.homeDirectoryForCurrentUser) {
+    public init(store: BottleStore, sandboxTool: URL?, recipes: RecipeStore = RecipeStore(directory: nil),
+                personalHome: URL = FileManager.default.homeDirectoryForCurrentUser) {
         self.store = store
         self.sandboxTool = sandboxTool
+        self.recipes = recipes
         self.personalHome = personalHome
     }
 
@@ -67,10 +70,18 @@ public struct ProgramRunner: Sendable {
         return await RunningProgram(bottle: id, plan: plan, log: log, headerLength: header.utf8.count, process: launched)
     }
 
-    /// Starts a game with its own settings.
+    /// Starts a game with its own settings. If it has a recipe and no settings file
+    /// yet, it gets one with the recommended settings.
     @concurrent
     public func launch(game gameID: Game.ID, in id: Bottle.ID) async throws -> RunningProgram {
-        let running = try await launch(LaunchRequest(store.game(gameID, in: id)), in: id)
+        let game = try store.game(gameID, in: id)
+        if let recipe = recipes.recipe(for: game), !store.activity(id).isRunning {
+            let (_, lock) = try await store.lock(id)
+            defer { lock.release() }
+            // The game works without them, so a problem here shouldn't keep it from starting.
+            try? store.writeRecommendedSettings(recipe, in: id)
+        }
+        let running = try await launch(LaunchRequest(game), in: id)
         _ = try? await store.updateGame(gameID, in: id) { $0.lastPlayed = .now }
         return running
     }

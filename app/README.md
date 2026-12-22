@@ -15,6 +15,7 @@ open app/build/BrokeMyArm.app
 - **Add a game** that is already installed: press + or ⌘O, or drop its folder or `.exe` on the window or the Dock icon. The app finds the program to play, copies the folder into a new bottle and leaves the original alone. On the same disk the copy is a clone, which takes no space.
 - **Play and stop.** Stop force quits everything in the bottle. Quitting the app doesn't end a game, and the next start of the app shows what still runs.
 - **Settings per game**: graphics method, window size, program, arguments, engine, sandbox, DLL overrides and environment variables. They apply from the next start.
+- **In-game settings** that matter on a Mac, such as reverberation in Most Wanted, for games with a [recipe](../core/README.md#recipes).
 - **Say what went wrong** and what to try. `RunReport` in `core/` works that out from the log.
 
 It can't run installers yet, or manage bottles on their own. `bma` can do the latter.

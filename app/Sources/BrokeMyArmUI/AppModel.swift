@@ -139,13 +139,36 @@ public final class AppModel {
     /// Reads the game's program and looks for others next to it.
     public func loadDetails(_ ref: GameRef) async {
         guard let entry = entry(ref) else { return }
-        let loaded = await GameDetails.load(entry)
+        var loaded = await GameDetails.load(entry)
+        if let recipe = recipe(for: entry) {
+            let store = workspace.bottles
+            do {
+                loaded.settings = try await Task.detached { try store.gameSettings(recipe, in: ref.bottle) }.value
+            } catch {
+                loaded.settingsProblem = (error as? CoreError)?.description ?? error.localizedDescription
+            }
+        }
         if details[ref] != loaded { details[ref] = loaded }
     }
 
     public func advice(for entry: GameEntry) -> MethodAdvice? {
         guard let program = details[entry.id]?.program else { return nil }
         return MethodAdvice(program: program, engine: engine(for: entry.bottle))
+    }
+
+    /// What we know about this game's own settings, if anything.
+    public func recipe(for entry: GameEntry) -> GameRecipe? { workspace.recipes.recipe(for: entry.game) }
+
+    /// Changes a setting in the game's own settings file, while the game is stopped.
+    public func setGameSetting(_ setting: GameRecipe.Setting, to value: String, for ref: GameRef) {
+        guard let entry = entry(ref), let recipe = recipe(for: entry) else { return }
+        details[ref]?.settings?.values[setting.id] = value
+        save { try await $0.setGameSetting(setting, of: recipe, to: value, in: ref.bottle) }
+        let mine = lastSave
+        Task {
+            await mine?.value
+            if lastSave == mine { await loadDetails(ref) }
+        }
     }
 
     public func update(_ ref: GameRef, _ change: @escaping @Sendable (inout Game) -> Void) {
@@ -447,6 +470,10 @@ public struct GameDetails: Hashable, Sendable {
     public let others: [URL]
     /// The rest of the programs in the folder that could be the game, for changing which one Play starts.
     public let choices: [String]
+    /// What the game's own settings file says, if we have a recipe for the game.
+    public internal(set) var settings: GameSettingValues?
+    /// Why that file can't be read.
+    public internal(set) var settingsProblem: String?
 
     @concurrent
     static func load(_ entry: GameEntry) async -> GameDetails {

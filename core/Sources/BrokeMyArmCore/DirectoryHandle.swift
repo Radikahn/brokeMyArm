@@ -79,6 +79,43 @@ final class DirectoryHandle: @unchecked Sendable { // `fd` never changes after i
         guard renameatx_np(fd, from, fd, to, UInt32(RENAME_EXCL)) == 0 else { throw problem("rename", from) }
     }
 
+    /// Reads a real file in this directory. Nil if there is none. Throws for a link,
+    /// anything else that isn't a file, and files over the limit.
+    func read(_ name: String, limit: Int) throws -> Data? {
+        // Without O_NONBLOCK, a pipe that nobody writes to would block forever.
+        let file = openat(fd, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard file >= 0 else {
+            if errno == ENOENT { return nil }
+            if errno == ELOOP { throw CoreError.bottleUnsafe(path: child(name), reason: "it's a link where a file should be") }
+            throw problem("read", name)
+        }
+        let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(file, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw CoreError.fileProblem(action: "read", path: child(name), reason: "it isn't a file") }
+        // It can grow after we looked at its size, so go by what was read.
+        guard let data = try? handle.read(upToCount: limit + 1) ?? Data() else { throw problem("read", name) }
+        guard data.count <= limit else { throw CoreError.fileProblem(action: "read", path: child(name), reason: "it's too big") }
+        return data
+    }
+
+    /// Writes a file in one step, so that a crash leaves the old one. If a link has
+    /// the name, the link is replaced, not what it points to.
+    func replaceFile(_ name: String, with data: Data) throws {
+        let mode = info(name).flatMap { $0.st_mode & S_IFMT == S_IFREG ? $0.st_mode & 0o777 : nil } ?? 0o600
+        let temporary = ".bma-" + UUID().uuidString
+        let file = openat(fd, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard file >= 0 else { throw problem("write", name) }
+        let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
+        do {
+            try handle.write(contentsOf: data)
+            fchmod(file, mode)
+            guard renameat(fd, temporary, fd, name) == 0 else { throw problem("write", name) }
+        } catch {
+            unlinkat(fd, temporary, 0)
+            throw error as? CoreError ?? CoreError.fileProblem(action: "write", path: child(name), reason: error.localizedDescription)
+        }
+    }
+
     func linkTarget(_ name: String) -> String? {
         var buffer = [UInt8](repeating: 0, count: Int(PATH_MAX))
         let length = buffer.withUnsafeMutableBytes { readlinkat(fd, name, $0.baseAddress!.assumingMemoryBound(to: CChar.self), $0.count) }

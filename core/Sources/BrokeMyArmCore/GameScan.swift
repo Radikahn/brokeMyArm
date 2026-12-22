@@ -105,7 +105,7 @@ public struct GameScan: Sendable {
         return GameScan(folder: folder, onlyFile: nil, candidates: candidates, size: size, fileCount: count, suggestedName: name(for: best, folder: folder))
     }
 
-    private static func candidate(_ file: URL, relativePath: String, folderName: String) throws -> Candidate {
+    static func candidate(_ file: URL, relativePath: String, folderName: String) throws -> Candidate {
         let program = try WindowsProgram(url: file)
         let resources = ProgramResources(of: program)
         let role = ProgramNames.role(relativePath: relativePath)
@@ -130,7 +130,7 @@ public struct GameScan: Sendable {
     }
 
     /// Games often keep their program in a folder such as `Binaries/Win64`.
-    private static func gameFolder(of program: URL, personal: PersonalFolders) -> URL {
+    static func gameFolder(of program: URL, personal: PersonalFolders) -> URL {
         var folder = program.deletingLastPathComponent()
         while ProgramNames.binaryFolders.contains(folder.lastPathComponent.lowercased()) {
             let parent = folder.deletingLastPathComponent()
@@ -140,7 +140,7 @@ public struct GameScan: Sendable {
         return folder
     }
 
-    private static func name(for candidate: Candidate, folder: URL?) -> String {
+    static func name(for candidate: Candidate, folder: URL?) -> String {
         let base = (candidate.program.name as NSString).deletingPathExtension
         let options = [candidate.resources.productName, folder?.lastPathComponent, base]
         return options.compactMap { $0.map(ProgramNames.tidy) }.first { !ProgramNames.isGeneric($0) } ?? ProgramNames.tidy(base)

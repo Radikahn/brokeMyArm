@@ -12,8 +12,19 @@ struct Samples {
     static let oldEngine = "prebuilt-wine-8.16-3shain-dxmt-0.81"
     static let newEngine = "local-wine-12.0-rc3-dxmt-0.81"
 
+    /// One setting as it should be, one that isn't, and one with several values.
+    static let recipe = #"""
+        {"version": 1, "programs": ["HarbourRacer.exe", "NightSignal.exe"], "settingsFile": "Documents/Sample/settings.ini", "settings": [
+          {"section": "Sound", "key": "Reverb", "label": "Reverberation", "explanation": "Sounds repeat when it's on.", "recommended": "0",
+           "values": [{"value": "0", "label": "Off"}, {"value": "1", "label": "On"}]},
+          {"section": "Video", "key": "Shadows", "label": "Soft shadows", "explanation": "Looks better, but can flicker.", "recommended": "0",
+           "values": [{"value": "0", "label": "Off"}, {"value": "1", "label": "On"}]},
+          {"section": "Video", "key": "Detail", "label": "Level of detail", "explanation": "How far away things are drawn.",
+           "values": [{"value": "0", "label": "Low"}, {"value": "1", "label": "Medium"}, {"value": "2", "label": "High"}]}]}
+        """#
+
     init(hasEngines: Bool = true) throws {
-        test = try TestWorkspace(engines: hasEngines ? [Self.oldEngine, Self.newEngine] : [])
+        test = try TestWorkspace(engines: hasEngines ? [Self.oldEngine, Self.newEngine] : [], recipe: Self.recipe)
         model = AppModel(workspace: test.workspace)
     }
 
@@ -35,6 +46,23 @@ struct Samples {
     func addFixedEngine() async throws {
         try TestWorkspace.addEngine("local-wine-12.1-fixed", manifest: #"{"manifestVersion": 1, "name": "Wine 12.1 with fixes", "windowsArchitectures": ["i386", "x86_64"], "graphicsMethods": ["dxmt", "wine"], "fixes": ["wow64-mode-switch"]}"#, in: test.directory)
         await model.reloadEngines()
+    }
+
+    func installer() throws -> URL { try test.directory.file("Disc/setup_marble_keep_1.4.exe", PEBuilder().build()) }
+
+    /// Ends the installer, with a game left behind as a real one would.
+    func endInstaller(leavesGame: Bool = true) async throws {
+        if leavesGame { try leaveGame() }
+        test.wine.state.withLock { $0.servers.removeAll() }
+        test.wine.state.withLock { $0.programs.last }?.end(.exited(0))
+        await model.refresh()
+    }
+
+    private func leaveGame() throws {
+        let game = try folder("Marble Keep", program: "keep.exe", symbol: "building.columns.fill", colors: [.systemTeal, .systemBlue], is64: false, imports: ["d3d9.dll"])
+        let programs = model.installations[0].paths.driveC.appending(path: "Program Files (x86)")
+        try FileManager.default.createDirectory(at: programs, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: game, to: programs.appending(path: "Marble Keep"))
     }
 
     func addAll() async throws -> [GameRef] {

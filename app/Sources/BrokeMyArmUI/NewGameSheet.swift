@@ -25,7 +25,7 @@ public struct NewGameSheet: View {
                 NoteBox(symbol: "exclamationmark.triangle.fill", tint: .orange, title: "This can't be added", message: message) {}.padding(20)
             case .ready:
                 header
-                form
+                if sheet.installer == nil { form } else { installerForm }
             }
             Divider()
             buttons
@@ -44,17 +44,43 @@ public struct NewGameSheet: View {
         .padding([.horizontal, .top], 20)
     }
 
+    /// Every program that was found, the likely ones first.
+    private func programPicker(_ title: String) -> some View {
+        Picker(title, selection: $sheet.programID) {
+            ForEach(sheet.likely) { Text($0.relativePath).tag($0.id) }
+            if !sheet.unlikely.isEmpty {
+                Divider()
+                ForEach(sheet.unlikely) { Text($0.relativePath).tag($0.id) }
+            }
+        }
+    }
+
+    private var installerForm: some View {
+        Form {
+            Section {
+                if (sheet.found?.candidates.count ?? 0) > 1 {
+                    programPicker("Installer")
+                } else {
+                    LabeledContent("Installer", value: sheet.installer?.lastPathComponent ?? "")
+                }
+                if let engine = sheet.engine { LabeledContent("Engine", value: engine.displayName) }
+            } footer: {
+                SheetFooter("This is an installer. It runs in a new bottle, a separate Windows, and opens its own windows. When it's done, you pick the game it installed.")
+            }
+            Section { SandboxChoice(isOn: $sheet.isSandboxed, offNote: "The installer, and everything it installs, can") }
+            if let obstacle = sheet.obstacle { Section { FootNote(text: obstacle, isWarning: true) } }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .scrollDisabled(true)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
     private var form: some View {
         Form {
             Section {
                 if (sheet.found?.candidates.count ?? 0) > 1 {
-                    Picker("Program to play", selection: $sheet.programID) {
-                        ForEach(sheet.likely) { Text($0.relativePath).tag($0.id) }
-                        if !sheet.unlikely.isEmpty {
-                            Divider()
-                            ForEach(sheet.unlikely) { Text($0.relativePath).tag($0.id) }
-                        }
-                    }
+                    programPicker("Program to play")
                 } else if let program = sheet.program {
                     LabeledContent("Program to play", value: program.relativePath)
                 }
@@ -81,10 +107,9 @@ public struct NewGameSheet: View {
                     }
                 }
             } footer: {
-                Text(sheet.bottle == nil ? "The game gets its own bottle, a separate Windows, and runs in a sandbox: no internet, and no access to your files."
-                    : "The game shares this bottle's Windows, engine and sandbox setting.")
-                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                SheetFooter(sheet.bottle == nil ? "The game gets its own bottle, a separate Windows." : "The game shares this bottle's Windows, engine and sandbox setting.")
             }
+            if sheet.bottle == nil { Section { SandboxChoice(isOn: $sheet.isSandboxed, offNote: "Everything in this bottle can") } }
             if let obstacle = sheet.obstacle { Section { FootNote(text: obstacle, isWarning: true) } }
         }
         .formStyle(.grouped)
@@ -102,15 +127,44 @@ public struct NewGameSheet: View {
             }
             .keyboardShortcut(.cancelAction)
             if !sheet.phase.isFailed {
-                Button("Add Game") {
-                    guard let new = sheet.result else { return }
-                    dismiss()
-                    model.add(new, icon: sheet.icon)
+                Button(sheet.installer == nil ? "Add Game" : "Install") {
+                    if let new = sheet.installation {
+                        dismiss()
+                        model.install(new, icon: sheet.icon)
+                    } else if let new = sheet.result {
+                        dismiss()
+                        model.add(new, icon: sheet.icon)
+                    }
                 }
                 .keyboardShortcut(.defaultAction).disabled(!sheet.canAdd)
             }
         }
         .padding(16)
+    }
+}
+
+private struct SheetFooter: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The switch for a new bottle. Nothing has run in it yet, so a warning is enough here.
+private struct SandboxChoice: View {
+    @Binding var isOn: Bool
+    /// The start of the sentence that says what happens without it.
+    let offNote: String
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            Text("Run in the sandbox")
+            Text("No internet, and no access to your files. Turn it off for launchers such as Steam, and for anything else that needs the internet.")
+        }
+        if !isOn { FootNote(text: "\(offNote) use the internet, and read, change and delete every file you can, not only the game's. Only do this if you trust it.", isWarning: true) }
     }
 }
 

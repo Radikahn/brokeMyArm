@@ -28,6 +28,7 @@ public enum SidebarItem: Hashable, Sendable {
     case library
     case game(GameRef)
     case addition(UUID)
+    case installation(Bottle.ID)
 }
 
 /// A message for an alert, when there is no better place to show what went wrong.
@@ -43,6 +44,11 @@ public final class AppModel {
     public let workspace: Workspace
     public let icons = IconStore()
     public private(set) var games: [GameEntry] = []
+    /// Bottles where an installer runs, or ran without anyone picking the game yet.
+    public private(set) var installations: [Bottle] = []
+    /// What the installers left there, once they have ended.
+    public private(set) var installed: [Bottle.ID: [InstalledProgram]] = [:]
+    public private(set) var installerReports: [Bottle.ID: RunReport] = [:]
     public private(set) var damaged: [DamagedBottle] = []
     public private(set) var engines: [Engine] = []
     public private(set) var additions: [Addition] = []
@@ -112,8 +118,11 @@ public final class AppModel {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         // Assigning an equal value would still redraw every view.
         if found != games { games = found }
+        let installing = listing.bottles.filter { $0.settings.installation != nil }
+        if installing != installations { installations = installing }
         if listing.damaged.map(\.id) != damaged.map(\.id) { damaged = listing.damaged }
         if case .game(let ref) = selection, entry(ref) == nil { selection = .library }
+        if case .installation(let id) = selection, installation(id) == nil { selection = .library }
     }
 
     // MARK: Games
@@ -139,13 +148,36 @@ public final class AppModel {
     /// Reads the game's program and looks for others next to it.
     public func loadDetails(_ ref: GameRef) async {
         guard let entry = entry(ref) else { return }
-        let loaded = await GameDetails.load(entry)
+        var loaded = await GameDetails.load(entry)
+        if let recipe = recipe(for: entry) {
+            let store = workspace.bottles
+            do {
+                loaded.settings = try await Task.detached { try store.gameSettings(recipe, in: ref.bottle) }.value
+            } catch {
+                loaded.settingsProblem = (error as? CoreError)?.description ?? error.localizedDescription
+            }
+        }
         if details[ref] != loaded { details[ref] = loaded }
     }
 
     public func advice(for entry: GameEntry) -> MethodAdvice? {
         guard let program = details[entry.id]?.program else { return nil }
         return MethodAdvice(program: program, engine: engine(for: entry.bottle))
+    }
+
+    /// What we know about this game's own settings, if anything.
+    public func recipe(for entry: GameEntry) -> GameRecipe? { workspace.recipes.recipe(for: entry.game) }
+
+    /// Changes a setting in the game's own settings file, while the game is stopped.
+    public func setGameSetting(_ setting: GameRecipe.Setting, to value: String, for ref: GameRef) {
+        guard let entry = entry(ref), let recipe = recipe(for: entry) else { return }
+        details[ref]?.settings?.values[setting.id] = value
+        save { try await $0.setGameSetting(setting, of: recipe, to: value, in: ref.bottle) }
+        let mine = lastSave
+        Task {
+            await mine?.value
+            if lastSave == mine { await loadDetails(ref) }
+        }
     }
 
     public func update(_ ref: GameRef, _ change: @escaping @Sendable (inout Game) -> Void) {
@@ -352,8 +384,10 @@ public final class AppModel {
         return games.map(\.bottle).filter { seen.insert($0.id).inserted }
     }
 
-    public func add(_ new: NewGame, icon: NSImage?) {
-        let addition = Addition(new: new, icon: icon)
+    public func add(_ new: NewGame, icon: NSImage?) { add(Addition(work: .copy(new), icon: icon)) }
+    public func install(_ new: NewInstallation, icon: NSImage?) { add(Addition(work: .install(new), icon: icon)) }
+
+    private func add(_ addition: Addition) {
         additions.append(addition)
         selection = .addition(addition.id)
         run(addition)
@@ -374,20 +408,97 @@ public final class AppModel {
     private func run(_ addition: Addition) {
         addition.error = nil
         addition.progress = .preparing
-        let store = workspace.bottles
+        let store = workspace.bottles, runner = workspace.runner
         addition.task = Task {
             do {
-                let ref = try await store.addGame(addition.new) { step in Task { @MainActor in addition.progress = step } }
+                let result: SidebarItem
+                switch addition.work {
+                case .copy(let new):
+                    result = .game(try await store.addGame(new) { step in Task { @MainActor in addition.progress = step } })
+                case .install(let new):
+                    let running = try await runner.install(new) { step in Task { @MainActor in addition.progress = step } }
+                    followInstaller(running)
+                    result = .installation(running.bottle)
+                }
                 await refresh()
                 let wasSelected = selection == .addition(addition.id)
                 forget(addition)
-                if wasSelected { selection = .game(ref) }
+                if wasSelected { selection = result }
             } catch is CancellationError {
                 forget(addition)
             } catch {
                 addition.error = (error as? CoreError)?.description ?? error.localizedDescription
             }
         }
+    }
+
+    // MARK: Installing
+
+    public func installation(_ id: Bottle.ID) -> Bottle? { installations.first { $0.id == id } }
+    public func isInstalling(_ id: Bottle.ID) -> Bool { monitor.activity(id).isRunning }
+
+    private func followInstaller(_ running: RunningProgram) {
+        let started = Date.now, id = running.bottle
+        installerReports[id] = nil
+        installed[id] = nil
+        wasStopped.remove(id)
+        Task {
+            let status = await running.waitUntilEnded()
+            let context = RunReport.Context(program: running.plan.program, engine: running.plan.engine, method: running.plan.method.id, engines: engines)
+            let report = await Self.report(name: "The installer", status: status, started: started, log: running.log, wasStopped: wasStopped.contains(id), context: context)
+            // One that ends quickly may have handed over to another program.
+            if report.isProblem && report.outcome != .endedEarly { installerReports[id] = report }
+        }
+    }
+
+    /// Looks for what the installer left, after it has ended.
+    public func findInstalled(_ id: Bottle.ID) async {
+        guard installation(id) != nil, !isInstalling(id) else { return }
+        do {
+            installed[id] = try await workspace.bottles.installedPrograms(in: id)
+        } catch is CancellationError {
+        } catch {
+            installed[id] = []
+            show(error, title: "The bottle can't be searched")
+        }
+    }
+
+    /// Runs a bottle's installer once more. Turning the sandbox off lasts, for
+    /// everything in the bottle, so ask the person first.
+    public func repeatInstaller(_ id: Bottle.ID, withoutSandbox: Bool = false) async {
+        do {
+            if withoutSandbox { _ = try await workspace.bottles.setSandboxed(id, false) }
+            followInstaller(try await workspace.runner.launchInstaller(in: id))
+        } catch {
+            show(error, title: "The installer couldn't be started")
+        }
+        await refresh()
+    }
+
+    /// Puts an installed program in the library.
+    public func finishInstallation(_ id: Bottle.ID, with program: InstalledProgram, name: String) async {
+        do {
+            let ref = try await workspace.bottles.finishInstallation(id, with: program, name: name.trimmingCharacters(in: .whitespacesAndNewlines))
+            await refresh()
+            installed[id] = nil
+            installerReports[id] = nil
+            selection = .game(ref)
+        } catch {
+            show(error, title: "The game couldn't be added")
+        }
+    }
+
+    /// Stops the installer and deletes its bottle. Ask the person first.
+    public func cancelInstallation(_ id: Bottle.ID) async {
+        do {
+            if isInstalling(id) { await stop(id) }
+            try await workspace.bottles.delete(id)
+            installed[id] = nil
+            installerReports[id] = nil
+        } catch {
+            show(error, title: "The bottle couldn't be deleted")
+        }
+        await refresh()
     }
 
     /// Cancels additions and waits until what they left is cleaned up, before the app quits.
@@ -422,18 +533,30 @@ public final class AppModel {
     }
 }
 
-/// A game that is being copied into a bottle.
+/// A game that is being copied into a bottle, or a bottle that is being made for an installer.
 @MainActor @Observable
 public final class Addition: Identifiable {
+    public enum Work: Sendable {
+        case copy(NewGame)
+        case install(NewInstallation)
+    }
+
     public nonisolated let id = UUID()
-    public nonisolated let new: NewGame
+    public nonisolated let work: Work
     public let icon: NSImage?
     public internal(set) var progress = BottleProgress.preparing
     public internal(set) var error: String?
     @ObservationIgnored var task: Task<Void, Never>?
 
-    init(new: NewGame, icon: NSImage?) {
-        self.new = new
+    public nonisolated var name: String {
+        switch work {
+        case .copy(let new): new.name
+        case .install(let new): new.name
+        }
+    }
+
+    init(work: Work, icon: NSImage?) {
+        self.work = work
         self.icon = icon
     }
 }
@@ -447,6 +570,10 @@ public struct GameDetails: Hashable, Sendable {
     public let others: [URL]
     /// The rest of the programs in the folder that could be the game, for changing which one Play starts.
     public let choices: [String]
+    /// What the game's own settings file says, if we have a recipe for the game.
+    public internal(set) var settings: GameSettingValues?
+    /// Why that file can't be read.
+    public internal(set) var settingsProblem: String?
 
     @concurrent
     static func load(_ entry: GameEntry) async -> GameDetails {

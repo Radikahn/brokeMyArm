@@ -249,12 +249,15 @@ public struct TestWorkspace {
     public var bottles: BottleStore { workspace.bottles }
     public var runner: ProgramRunner { workspace.runner }
 
-    public init(engines: [String] = ["engine-1"]) throws {
+    /// - Parameter recipe: The `game.json` of one game.
+    public init(engines: [String] = ["engine-1"], recipe: String? = nil) throws {
+        if let recipe { try directory.file("recipes/a-game/game.json", Data(recipe.utf8)) }
         for engine in engines { try Self.addEngine(engine, in: directory) }
         try directory.file("sandboxed-wine", executable: true)
         workspace = Workspace(
             enginesDirectory: directory.path("engines"), bottlesDirectory: directory.path("bottles"),
-            sandboxTool: directory.path("sandboxed-wine"), runtime: WineRuntime(processes: wine, servers: wine))
+            sandboxTool: directory.path("sandboxed-wine"), recipesDirectory: directory.path("recipes"),
+            runtime: WineRuntime(processes: wine, servers: wine))
     }
 
     public static func addEngine(_ name: String, dxmt: Bool = true, windows: Bool = true, manifest: String? = nil, in directory: TemporaryDirectory) throws {

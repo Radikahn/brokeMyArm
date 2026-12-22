@@ -1,0 +1,138 @@
+# Testing
+
+| Command | What it checks |
+|---|---|
+| `tests/run-probes.sh ENGINE_DIR` | An engine: Direct3D, windows and both sandbox tests |
+| `tests/capture-test.py ENGINE_DIR [NAME...]` | `tools/game-test` itself |
+| `tools/game-test run -- PROGRAM` | A program: did it start, what does it look like, did it exit cleanly |
+
+Run `tools/fetch-prebuilt-engine.sh` first. It installs the compiler these use.
+
+All of these open windows, so on a shared Mac take a turn for them:
+`tools/test-turn tests/capture-test.py "$engine"`. Wrap `game-test run` the same
+way, but not `game-test shot`, which would wait for the run's own turn to end.
+
+## game-test
+
+Runs a Windows program in the sandbox with nobody watching, saves pictures of
+what it draws and writes a report.
+
+```sh
+# Pictures at 5 and 20 seconds, then stop. Program from a folder it may only read.
+tools/game-test run --read ~/games/foo --shot-at 5,20 --stop-after-shots -- ~/games/foo/foo.exe
+
+# A game installed in its own run directory, on the engine that can draw DXMT in a window.
+engine=$(tools/fetch-prebuilt-engine.sh wine-8.16-3shain)
+tools/game-test run --engine "$engine" --run-dir ~/Library/Caches/brokemyarm/games/foo \
+    --time-limit 600 --shot-at 30 -- 'C:\Games\Foo\foo.exe' -windowed
+
+# While it runs, from another terminal: a picture now.
+tools/game-test shot REPORT_DIR
+```
+
+`run` prints the report directory first. `PROGRAM` is a Mac path (inside the run
+directory or a `--read` one), a Windows path, or a name Wine can find, such as
+`explorer`.
+
+| Option | Meaning |
+|---|---|
+| `--engine DIR` | Wine install. Default: the one `tools/fetch-prebuilt-engine.sh` gives |
+| `--run-dir DIR` | Keep the Wine prefix here. Default: a new one, deleted afterwards |
+| `--read DIR` | Another directory the program may read. Repeatable |
+| `--cwd PATH` | Working directory inside Wine. Default: the program's |
+| `--shot-at S[,S...]` | Save a picture this many seconds after the program starts |
+| `--stop-after-shots` | End the run once those are saved |
+| `--time-limit S` | How long the program may run (default 60) |
+| `--boot-limit S` | How long Wine may take to start it (default 180) |
+| `--renderer gl\|vulkan` | Renderer for Wine's built-in Direct3D |
+| `--env NAME=VALUE` | Set a variable. The sandbox passes on only `WINE*`, `DXMT_*`, `DXVK_*`, `MTL_*` and `MVK_*` |
+| `--out DIR` | Report directory. Default: a new one in `$BMA_CACHE/reports` |
+
+| `run` exits | Meaning |
+|---|---|
+| 0 | The program exited with status 0, or was stopped after its pictures |
+| 1 | It exited with another status, or crashed |
+| 2 | It hit the time limit |
+| 3 | It didn't start, the run was interrupted, or the harness lost track of it |
+
+When the program is a real game, give its window a name nobody will mistake for
+their own game: `-- explorer /desktop=TEST-do-not-play,1280x720 'C:\Games\Foo\foo.exe'`.
+
+`shot` prints the paths of the new pictures. It waits up to 60 seconds
+(`--wait`), which may include Wine starting up. Before the program has drawn its
+first frame, the answer is a picture of its window, so ask again if you wanted a
+frame.
+
+By default the run has no Mono (.NET), no Gecko and no crash dialog. A program
+that needs Mono wants `--env WINEDLLOVERRIDES=mscoree=b`.
+
+### The report
+
+| File | Contents |
+|---|---|
+| `report.json` | Outcome, processes, graphics API and layer, frame counts, windows and their text, pictures, warnings |
+| `shot-<when>-p<pid>-<api>.png` | `<when>` is `t5000ms` or `request1`; `<api>` is `d3d8` to `d3d11`, or `gdi` |
+| `output.log` | What Wine and the program printed |
+| `events.log` | What the harness saw, one JSON object per line |
+
+A picture with `"source": "frame"` is the back buffer the program was about to
+present. `"source": "window"` is what GDI holds for the window, taken when the
+program hasn't presented for two seconds: that's how you see a message box or a
+launcher.
+
+If the program crashes, `outcome.fault` names the module, the offset in it and
+the address it failed to read or write. This comes from Wine's `+seh` channel,
+which the harness turns on, so it also works for faults on Wine's own side of a
+32-bit program.
+
+### How it works
+
+`bma-launch64.exe` starts the program suspended and loads `bma-hook32.dll` or
+`bma-hook64.dll` into it. The DLL hooks the DirectX factory functions, then
+`Present`, and follows child processes. The Windows side is in `tests/harness/`
+and is compiled on first use into `$BMA_CACHE/harness-build/`.
+
+The program can write anywhere in its run directory, including to the harness's
+files there, so `game-test` reads them as untrusted input. The pictures and the
+report are only as honest as the program.
+
+It can also put a link in place of a folder there. `game-test` opens its own
+folder before the program starts and reaches everything through that. When the
+run ends it stops the program first, and only runs `wineserver` if the run
+directory and prefix are still the folders it started with; otherwise it kills
+the processes and says so in the report. A `--run-dir` that is a link is refused,
+and `--out` can't be inside the run directory.
+
+### What it can't tell you
+
+- **A picture shows the frame the program presented, not what is on screen.** If
+  Wine hides or misplaces that frame in the window, the picture still looks
+  right. Upstream Wine does hide it when the window's GDI surface is flushed.
+- **Only Direct3D 8 to 11 frames are captured.** Direct3D 12, OpenGL, Vulkan and
+  DirectDraw programs get a window picture at most.
+- **It changes the program it watches.** A DLL is loaded into it, so timing and
+  memory layout differ from a plain run, and a bug that depends on either can
+  appear or disappear.
+- Frame rate, input and sound aren't measured yet.
+
+## Engine limits you will meet
+
+- **Wine 11.23 (the default): 32-bit programs crash at random** in
+  `wow64cpu.dll` (see [docs/feasibility.md](../docs/feasibility.md)). Reports and
+  probe failures that match it say so. It is still a failure, and nothing is
+  retried.
+- **Wine 11.23 can't show DXMT in a window.** Direct3D 10 and 11 programs abort
+  when they try. Use the 8.16 engine for them.
+- **Wine 8.16 can't run 32-bit Direct3D 9 and older.**
+
+## Testing the harness
+
+`tests/capture-test.py ENGINE_DIR` compiles the programs in `tests/programs/`,
+runs them under `game-test` and checks pixels in the saved pictures. Give names
+to run only some cases, such as `tests/capture-test.py "$engine" request`. It
+opens small windows and takes several minutes, except for the `matcher`,
+`folders` and `stopping` cases, which need no Wine.
+
+It prints `PASS`, `FAIL`, `KNOWN` (a limit of that engine) or `KNOWN-CRASH` (the
+random crash above), and exits 0, 1 if anything failed, or 2 if the only failures
+were known crashes.

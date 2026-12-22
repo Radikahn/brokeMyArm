@@ -44,6 +44,8 @@ for arch in 32:i686 64:x86_64; do
   bits=${arch%%:*} clang=$cc/${arch#*:}-w64-mingw32-clang
   "$clang" -O2 -o "$work/bin/d3d11-$bits.exe" "$src/probe_d3d11.c" -ld3d11 -ldxgi -ld3dcompiler -luuid
   "$clang" -O2 -o "$work/bin/d3d11-window-$bits.exe" "$src/probe_d3d11_window.c" -ld3d11 -luuid -luser32
+  mkdir -p "$work/disc-$bits"
+  "$clang" -O2 -o "$work/disc-$bits/setup.exe" "$src/probe_installer.c" -lole32 -lshell32 -luuid
   "$clang" -O2 -o "$work/bin/sandbox-$bits.exe" "$src/probe_sandbox.c" -lws2_32
   printf '#include <windows.h>\nint main(void) { Sleep(INFINITE); }\n' | "$clang" -x c -o "$work/bin/sleep-$bits.exe" -
   printf 'int main(void) { *(volatile int *)16 = 1; }\n' | "$clang" -x c -o "$work/bin/crash-$bits.exe" -
@@ -78,9 +80,9 @@ check() { # NAME COMMAND...
   shift
   if "$@"; then echo "PASS  $name"; else echo "FAIL  $name"; failed=1; fi
 }
-bottle_dir() { "$bma" bottle list | awk -v n="$1" 'index($0, n) == 1 { sub(/^.*  \//, "/"); print }'; }
+bottle_dir() { "$bma" bottle list | awk -v n="$1  " 'index($0, n) == 1 { sub(/^.*  \//, "/"); print }'; }
 no_outside_links() { # every link in the Windows user folders has to stay in the bottle
-  [ -z "$(find "$1/data/prefix/drive_c" -type l ! -lname "$1/*")" ]
+  [ -d "$1/data/prefix/drive_c/users" ] && [ -z "$(find "$1/data/prefix/drive_c" -type l ! -lname "$1/*")" ]
 }
 wait_for_state() { # BOTTLE STATE
   for _ in $(seq 100); do "$bma" bottle list | grep -q "^$1 .* $2  " && return 0; sleep 0.1; done
@@ -125,7 +127,7 @@ expect "engine is found" 0 "$(basename "$engine")" "$bma" engines
 check "closing the terminal interrupts create" interrupt_create HUP
 check "nothing is left of it" nothing_left
 check "create is killed" interrupt_create KILL
-expect "create a bottle" 0 'Created "First one"' "$bma" bottle create "First one"
+expect "create a bottle" 0 'Created "First one"' "$bma" bottle create "First one" --no-sandbox
 expect "second bottle with the same name" 1 "already a bottle" "$bma" bottle create "first ONE"
 check "the next create cleans up after a killed one" nothing_left
 first=$(bottle_dir "First one")
@@ -236,6 +238,44 @@ for bits in 32 64; do
   expect "a crash of a $bits-bit game is explained" 1 "TEST crash $bits crashed" "$bma" game play "TEST crash $bits"
   expect "$bits-bit bottle stops" 0 "topped" "$bma" stop "$game"
 done
+
+# Installers: the installer's folder can be read, and its shortcut says what the game is.
+for bits in 32 64; do
+  game="TEST installed $bits"
+  cp "$work/bin/sleep-$bits.exe" "$work/disc-$bits/payload.bin"
+  expect "$bits-bit installer installs a game" 0 'bin\play.exe' "$bma" game install "$work/disc-$bits/setup.exe" --name "$game" --engine "$(basename "$engine")"
+  expect "$bits-bit installed game is listed" 0 "$game" "$bma" game list
+  check "$bits-bit game got its shortcut's arguments" grep -q 'the shortcut' "$(bottle_dir "$game")/bottle.json"
+  "$bma" game play "$game" > "$work/play" 2>&1 &
+  player=$!
+  check "$bits-bit installed game runs" wait_for_game "$game" running
+  expect "$bits-bit installed game is stopped" 0 "Stopped" "$bma" stop "$game"
+  wait "$player" 2>/dev/null || true
+done
+rm "$work/disc-64/payload.bin"
+expect "a failed installer is reported" 1 "It installed no programs" "$bma" game install "$work/disc-64/setup.exe" --name "TEST failed" --engine "$(basename "$engine")"
+
+# The choice for a new bottle. The program run afterwards shows what everything in it can reach.
+reaches="read=1 list=1 write=1 connect=1" contained="read=0 list=0 write=0 connect=0"
+cp "$work/bin/sleep-64.exe" "$work/disc-64/payload.bin"
+expect "create a bottle with the sandbox" 0 'Created "TEST boxed"' "$bma" bottle create "TEST boxed" --engine "$(basename "$engine")"
+expect "a new bottle is contained" 0 "$contained" "$bma" run "TEST boxed" "$work/bin/sandbox-64.exe" "${reach[@]}"
+expect "a game is contained" 0 "$contained" "$bma" run "TEST do not play 64" "$work/bin/sandbox-64.exe" "${reach[@]}"
+expect "an installed game is contained" 0 "$contained" "$bma" run "TEST installed 64" "$work/bin/sandbox-64.exe" "${reach[@]}"
+expect "a game is added without the sandbox" 0 'Added "TEST open game"' "$bma" game add "$work/installed/TEST do not play 64" --name "TEST open game" --program "play me.exe" --no-sandbox --engine "$(basename "$engine")"
+expect "a game without the sandbox reaches files and network" 1 "$reaches" "$bma" run "TEST open game" "$work/bin/sandbox-64.exe" "${reach[@]}"
+expect "asking for the sandbox in a bottle that has it off is refused" 64 "keeps its sandbox setting" "$bma" game add "$work/installed/TEST do not play 64" --bottle "TEST open game" --program "play me.exe" --sandbox
+expect "an installer runs without the sandbox" 0 'bin\play.exe' "$bma" game install "$work/disc-64/setup.exe" --name "TEST open" --no-sandbox --engine "$(basename "$engine")"
+expect "what it installed reaches files and network" 1 "$reaches" "$bma" run "TEST open" "$work/bin/sandbox-64.exe" "${reach[@]}"
+open=$(bottle_dir "TEST open")
+check "a bottle without the sandbox has no links to personal folders" no_outside_links "$open"
+# A program that ran without the sandbox can leave links behind. They mustn't help a later one.
+ln -s "$work/canary" "$open/data/prefix/drive_c/outside"
+expect "turn the sandbox on later" 0 "now always run in the sandbox" "$bma" bottle sandbox "TEST open" on
+expect "a link doesn't lead out of the sandbox" 0 "$contained" "$bma" run "TEST open" "$work/bin/sandbox-64.exe" -- 'C:\outside\secret.txt' 'C:\outside' "$(cat "$work/port")"
+mv "$open/data/prefix/drive_c" "$open/data/prefix/moved"
+ln -s "$work/canary" "$open/data/prefix/drive_c"
+expect "a link in place of drive C is refused" 125 "it's a link" "$bma" run "TEST open" "$work/bin/sandbox-64.exe" "${reach[@]}"
 
 ln -s "$work/canary" "$first/data/prefix/drive_c/outside"
 expect "delete" 0 'Deleted "First one"' "$bma" bottle delete "First one" --yes

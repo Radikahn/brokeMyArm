@@ -3,9 +3,11 @@
 # checks that it survives the end of the app and can be stopped by the next one.
 # The game's window opens, without sound, so take a turn:
 #
-#   tools/test-turn app/play-check.sh GAME_FOLDER [SECONDS]
+#   tools/test-turn app/play-check.sh GAME_FOLDER [SECONDS [ENGINE [NEW_ENGINE]]]
+#
+# With a new engine, it also changes to that one and plays again.
 set -euo pipefail
-[ $# -ge 1 ] || { sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+[ $# -ge 1 ] || { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 game=$(cd "$1" && pwd)
 cache=${BMA_CACHE:-$HOME/Library/Caches/brokemyarm}
@@ -31,5 +33,5 @@ trap cleanup EXIT
 cp -R "$app" "$work/Check.app"
 cp "$(swift build --package-path "$root/app" -c release --show-bin-path)/play-check" "$work/Check.app/Contents/MacOS/BrokeMyArm"
 codesign --force --sign - "$work/Check.app" 2>/dev/null
-"$work/Check.app/Contents/MacOS/BrokeMyArm" start "$game" "${2:-20}"
-"$work/Check.app/Contents/MacOS/BrokeMyArm" finish
+"$work/Check.app/Contents/MacOS/BrokeMyArm" start "$game" "${2:-20}" ${3:+"$3"}
+"$work/Check.app/Contents/MacOS/BrokeMyArm" finish ${4:+"$4"}

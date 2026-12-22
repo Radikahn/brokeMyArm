@@ -12,8 +12,8 @@ struct TestApp {
     let test: TestWorkspace
     let model: AppModel
 
-    init(engines: [String] = ["engine-1"]) async throws {
-        test = try TestWorkspace(engines: engines)
+    init(engines: [String] = ["engine-1"], recipe: String? = nil) async throws {
+        test = try TestWorkspace(engines: engines, recipe: recipe)
         model = Self.model(test)
         await model.reloadEngines()
         await model.refresh()
@@ -54,7 +54,11 @@ struct TestApp {
 
     /// Ends the program that was started last, after it wrote something to its log.
     func end(_ status: BrokeMyArmCore.ExitStatus, in ref: GameRef, log text: String = "", serverStays: Bool = false) throws {
-        let log = try #require(test.runner.logs(ref.bottle).first)
+        try end(status, inBottle: ref.bottle, log: text, serverStays: serverStays)
+    }
+
+    func end(_ status: BrokeMyArmCore.ExitStatus, inBottle bottle: Bottle.ID, log text: String = "", serverStays: Bool = false) throws {
+        let log = try #require(test.runner.logs(bottle).first)
         let file = try FileHandle(forWritingTo: log.url)
         try file.seekToEnd()
         try file.write(contentsOf: Data(text.utf8))

@@ -167,7 +167,7 @@ public struct LaunchPlan: Sendable, Hashable {
         return real
     }
 
-    private static func realPath(_ path: String) throws -> URL {
+    static func realPath(_ path: String) throws -> URL {
         guard let real = realpath(path, nil) else {
             if errno == ENOENT || errno == ENOTDIR { throw CoreError.fileNotFound(path: path) }
             throw CoreError.fileProblem(action: "open", path: path, reason: posixReason())

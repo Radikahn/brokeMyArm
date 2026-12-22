@@ -7,7 +7,7 @@ engine=$(tools/fetch-prebuilt-engine.sh)
 swift build --package-path core
 bma=core/.build/debug/bma
 
-$bma bottle create "My game"
+$bma bottle create "My game"          # sandboxed; launchers need --no-sandbox, see "Limits of the isolation"
 $bma inspect ~/Games/MyGame/game.exe
 $bma run "My game" ~/Games/MyGame/game.exe --method wine -- -windowed
 $bma logs "My game"
@@ -17,9 +17,13 @@ The app's library is a list of games, each in a bottle. `bma` can add and play t
 
 ```sh
 $bma game add ~/Games/MyGame          # copies the folder into a new sandboxed bottle
+$bma game install ~/Discs/setup.exe   # runs an installer in a new sandboxed bottle, then lists what it installed
 $bma game list
 $bma game play "My Game"              # with the settings it has in the app
+$bma game settings "My Game" Reverb off
 ```
+
+The last one changes a setting of the game itself, in the game's own file. That works for games with a [`game.json`](#recipes).
 
 New bottles use the latest engine built from source, if there is one (`built` in its `engine.json`, or else the date of its folder), and otherwise the ready-made one with the newest Wine. `bottle create --engine` picks another. For a game, `game add` and the app pick by program instead: an engine whose `engine.json` lists `"fixes": ["wow64-mode-switch"]` comes first for a 32-bit one, because the others crash 32-bit programs at random, and then Wine 8.16, which is the one that has been seen to run a 32-bit game well. The newest ready-made engine can't show DirectX 10 and 11 games in a window. `$bma engines` lists each engine's limits.
 
@@ -86,6 +90,8 @@ report.isProblem                                    // then show .title, .messag
 | `ProgramRunner`, `LaunchPlan`, `RunningProgram` | Plan, start, follow and stop programs |
 | `GameScan`, `ProgramResources` | Find the program to play in a folder, with its name and icon |
 | `Game`, `NewGame`, `CopyEstimate` | A game in a bottle, and what adding one takes |
+| `GameRecipe`, `GameSettingValues` | Read and change a game's own settings, from `recipes/*/game.json` |
+| `NewInstallation`, `InstalledProgram` | Run an installer in a bottle of its own, and find what it installed |
 | `RunReport` | Say in plain words why a program ended, and what to try |
 | `ActivityMonitor` | Observable list of running bottles, including ones started with `bma` |
 | `CoreError` | Every error, with a message that can be shown as it is |
@@ -96,9 +102,11 @@ Things to know when you build on it:
 - **Programs outlive the app.** After a restart, `ActivityMonitor` shows what is still running, but there is no `RunningProgram` for it. `ProgramRunner.logs` still has its log.
 - **Creating a bottle is slow**, about 13 seconds on an M6. Cancel the task to stop it. Nothing is left behind.
 - **In a Windows desktop the exit status is always 0**, even after a crash. `RunReport` goes by the log.
+- **An installation outlives the app.** `installation` in `bottle.json` marks a bottle whose installer runs, or has ended without anyone picking the game. `finishInstallation` removes it.
 - **`ProgramRunner.changeEngine` works on a copy** and swaps it in when Windows has been updated, so a failure changes nothing. Saved games stay.
 - **Offer `forceMethod` only when `MethodAssessment.canBeForced` is true.**
 - **`LaunchRequest.isSandboxed` can turn the sandbox on, never off.** Check `RunningProgram.plan.isSandboxed` for what happened. `BottleStore.setSandboxed` is the off switch. Ask the person before calling it.
+- **A new bottle is sandboxed unless you say otherwise** (`isSandboxed` of `create`, `NewGame` and `NewInstallation`). Turning it off is the person's choice. Say in plain words what it means.
 - **Crashes show no window.** Wine's crash dialog is off, so it's up to the app to say that a program crashed. To get backtraces in the log, set `"winedbg.exe": "builtin"` in a bottle's `dllOverrides`.
 
 For tests and previews, make a `Workspace` with a `WineRuntime` of your own. The `BrokeMyArmTestSupport` library has one that needs no Wine.
@@ -148,9 +156,39 @@ A game needs an `id`, a `name` and a `program`. `desktop` is the size of the Win
 
 A mistake in the file is an error that names the problem, and so is a setting that doesn't exist. Files that are damaged or from a newer version are never overwritten. `dllOverrides` win over the graphics method's own, which is how a mod that replaces `d3d8.dll` or `d3d11.dll` gets loaded.
 
+## Recipes
+
+`recipes/*/game.json` says which of a game's own settings matter here and where the game keeps them. The app shows them as switches and menus on the game's page. A new game needs a new file, no code.
+
+```json
+{
+  "version": 1,
+  "programs": ["orbit.exe"],
+  "settingsFile": "Documents/Tiny Orbit/orbit.cfg",
+  "settings": [
+    {
+      "section": "Sound",
+      "key": "Echo",
+      "label": "Echo",
+      "explanation": "Sounds repeat when it's on.",
+      "values": [{ "value": "0", "label": "Off" }, { "value": "1", "label": "On" }],
+      "recommended": "0"
+    }
+  ]
+}
+```
+
+- `programs` are the file names of the game's program.
+- `settingsFile` is relative to the Windows user's folder. It has to be a text file with `[Section]` and `key=value` lines.
+- Values called Off and On, in this order, make a switch. Anything else makes a menu.
+- A game without a settings file gets one with the `recommended` values when it starts. After that the file is the person's: the app only shows what is recommended.
+
+Changing a setting keeps every other byte of the file. It only works while the bottle is stopped, because a game writes its settings when it ends. The file belongs to a program we don't trust, so no link on the way to it is followed.
+
 ## Limits of the isolation
 
-- **Without the sandbox, a program can reach every file you can.** A new bottle has no links to your Documents, Desktop and so on, but Wine's `Z:` drive is the whole Mac.
+- **New bottles use the sandbox**, unless they are made with `--no-sandbox`. It blocks all of the network, so launchers and installers that download something need it off.
+- **Without the sandbox, a program can use the internet, and read, change and delete every file you can.** A new bottle has no links to your Documents, Desktop and so on, but Wine's `Z:` drive is the whole Mac.
 - **In the sandbox, a program can read its whole folder**, so `bma` refuses to run one that sits directly in your home folder, Downloads or a similar place. It can't write there, only inside the bottle.
 - **The sandbox isn't perfect.** A program can still see which other programs are running, and use the clipboard. `tools/sandbox/sandboxed-wine` lists what's left.
 - **A bottle stays sandboxed after its first sandboxed run**, and so do copies of it. The program could have changed the bottle's Windows files, which a normal run would then load. If you trust everything that has run there, turn it off with `bma bottle sandbox NAME off`. No option of `bma run` does that.

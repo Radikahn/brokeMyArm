@@ -53,7 +53,7 @@ Directories appear when they have something in them.
 - **Third-party source is vendored in the repo.** Each import is one commit that matches the upstream release exactly, and our changes follow in separate commits. That keeps our changes reviewable and works with Git worktrees, which submodules don't do well.
 - **Swift and SwiftUI for the app and core.** The app is Mac-only and needs native windows, game controllers and process control.
 - **D3DMetal stays out of the repo.** It's closed source, and its licence limits use to developing, testing or evaluating games. Apple's open source `game-porting-toolkit` repo has Metal debugging skills that are useful for our own work.
-- **Untrusted programs run in a sandbox** with no network and no access to personal files.
+- **Programs run in a sandbox** with no network and no access to personal files, unless the person turns it off for a bottle. Launchers need that, because the sandbox is all or nothing.
 - **Builds and tests run locally.** No hosted or self-hosted CI for now.
 - **Licence for our own code: not chosen yet.** Decide before the repo goes public. Wine and DXMT are LGPL 2.1 or later.
 

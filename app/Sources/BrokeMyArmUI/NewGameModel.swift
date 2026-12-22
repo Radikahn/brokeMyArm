@@ -21,6 +21,8 @@ public final class NewGameModel: Identifiable {
     public var desktop: DesktopSize? = .standard
     /// Nil for a new bottle.
     public var bottle: Bottle.ID? { didSet { updateEngine() } }
+    /// For a new bottle.
+    public var isSandboxed = true
     public private(set) var engine: Engine?
     public private(set) var icon: NSImage?
     public private(set) var estimate: CopyEstimate?
@@ -39,12 +41,16 @@ public final class NewGameModel: Identifiable {
     }
 
     public func scan() {
+        if NewInstallation.isPackage(url) {
+            name = NewInstallation.suggestedName(for: url)
+            engine = engines.first
+            phase = .ready
+            return
+        }
         task = Task {
             do {
                 let result = try await GameScan.scan(url)
                 found = result
-                name = result.suggestedName
-                suggestedName = name
                 programID = result.best.id
                 estimate = workspace.bottles.estimate(NewGame(result))
                 phase = .ready
@@ -60,6 +66,12 @@ public final class NewGameModel: Identifiable {
 
     public var program: GameScan.Candidate? { found?.candidates.first { $0.id == programID } }
 
+    /// Set when what was chosen has to be installed first.
+    public var installer: URL? {
+        if NewInstallation.isPackage(url) { return url }
+        return program?.role == .installer ? program?.program.url : nil
+    }
+
     /// Programs that could be the game, and the ones that are probably something else.
     public var likely: [GameScan.Candidate] { found?.candidates.filter { $0.role == .game || $0.role == .tool || $0.id == found?.best.id } ?? [] }
     public var unlikely: [GameScan.Candidate] { found?.candidates.filter { candidate in !likely.contains { $0.id == candidate.id } } ?? [] }
@@ -68,32 +80,38 @@ public final class NewGameModel: Identifiable {
 
     /// Why the game can't be added as things are.
     public var obstacle: String? {
-        guard let found, let estimate else { return nil }
         if engines.isEmpty { return CoreError.noEngines(directory: workspace.engines.directory.path).description }
-        if program?.role == .installer {
-            return "This looks like an installer, not an installed game. BrokeMyArm can't run installers from here yet. "
-                + (found.candidates.contains { $0.role == .game } ? "Pick the game's own program instead." : "Choose the folder of a game that is already installed.")
-        }
-        if !estimate.fits { return CoreError.notEnoughSpace(needed: estimate.needed, available: estimate.available).description }
+        if installer == nil, let estimate, !estimate.fits { return CoreError.notEnoughSpace(needed: estimate.needed, available: estimate.available).description }
         do { try Game.validateName(name) } catch { return (error as? CoreError)?.description }
         return nil
     }
 
     public var canAdd: Bool { phase == .ready && obstacle == nil }
 
+    public var installation: NewInstallation? {
+        guard canAdd, let installer else { return nil }
+        return NewInstallation(name: name.trimmingCharacters(in: .whitespacesAndNewlines), installer: installer, engine: engine?.id, isSandboxed: isSandboxed)
+    }
+
     public var result: NewGame? {
-        guard canAdd, let found, let program else { return nil }
+        guard canAdd, installer == nil, let found, let program else { return nil }
         var new = NewGame(found, program: program)
         new.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         new.method = method
         new.desktop = desktop
         new.engine = engine?.id
         new.bottle = bottle
+        new.isSandboxed = isSandboxed
         return new
     }
 
     private func programChanged() {
         icon = program.flatMap { IconStore.icon(of: $0.program) }
+        // Keep a name that someone typed.
+        if name == suggestedName, let found {
+            suggestedName = installer.map(NewInstallation.suggestedName) ?? found.suggestedName
+            name = suggestedName
+        }
         updateEngine()
     }
 

@@ -40,7 +40,7 @@ bma launcher browser "Steam" separate-process   # way 2; one-process is way 1, t
 
 An assistant does the same with `launcher_browser` of `update_bottle`.
 
-**1. Switches that keep the browser in one process.** This is the default. Steam doesn't pass on such switches from its own command line (measured in DXMT issue 141), so Wine has to add them when the browser starts. Recipes list them under `browserArguments`. Only engines whose `engine.json` names the feature `browser-arguments` add them.
+**1. Switches that keep the browser in one process.** This is the default. Steam doesn't pass on such switches from its own command line (measured in DXMT issue 141), so Wine has to add them when the browser starts. Recipes list them under `browserArguments`. Only engines whose `engine.json` names the feature `browser-arguments` add them. Wine adds them only to a program that a Windows program starts. A program that is the browser itself and that we start, such as `upc.exe`, `Battle.net.exe` or `EADesktop.exe`, gets them from us on its command line.
 
 | Program | Switches | Reported to work by |
 |---|---|---|
@@ -53,10 +53,25 @@ None of these reports used Wine 12, and they don't agree on the best set for Ste
 
 GOG Galaxy ignores such switches, and the Epic Games Launcher is reported not to need any. Their recipes have none, so the setting changes nothing for them.
 
-**2. Let one process show what another one draws.** The browser then runs as it was made to, without switches. It needs an engine whose `engine.json` names the feature `cross-process-windows`. The process that draws puts its Metal layer in a `CAContext`, and the process with the window shows that with a `CALayerHost`. Chromium does the same on macOS. The code is in `dxmt.c` of Wine's Mac driver, and learned from [neutron](https://github.com/codeWonderland/neutron/blob/main/tools/wine-dxmt/winemac-remote-metal.patch), which does it for Wine 11.18. Our tests cover windows that move, change size, hide and close, and processes that crash. Two things may look wrong in a real launcher:
+**2. Let one process show what another one draws.** The browser then draws as it was made to. The only switch it keeps is `--no-sandbox`, if the recipe has it: that turns off Chromium's own sandbox, not ours, and without it a 32-bit Chromium shows no page in Wine. It needs an engine whose `engine.json` names the feature `cross-process-windows`. The process that draws puts its Metal layer in a `CAContext`, and the process with the window shows that with a `CALayerHost`. Chromium does the same on macOS. The code is in `dxmt.c` of Wine's Mac driver, and learned from [neutron](https://github.com/codeWonderland/neutron/blob/main/tools/wine-dxmt/winemac-remote-metal.patch), which does it for Wine 11.18. Our tests cover windows that move, change size, hide and close, and processes that crash. Two things may look wrong in a real launcher:
 
 - Browser windows that overlap inside one window are stacked in the order they were made.
 - The picture may flash while you change the window's size, if the browser makes a new swap chain each time. neutron keeps the old picture for another 250 ms to avoid that.
+
+### What real Chromium did
+
+We ran `cefclient`, the sample program of the Chromium Embedded Framework, in the sandbox without internet on `local-wine-12.0-rc3-dxmt-0.81-f65a64ee`, with a page of our own. Versions 126.0.6478.183 (64 and 32-bit) and 156.0.8078.149 (64-bit).
+
+| Chromium | Way 1, Steam's switches | Way 1, EA's switch | Way 2, no switches | Way 2, only `--no-sandbox` |
+|---|---|---|---|---|
+| 126, 64-bit | Works | Works | Works | Works |
+| 126, 32-bit | Works | Not run | **No page**: Chromium's sandbox crashes it (`SBOX_FATAL_CLOSEHANDLES`, both of two runs) | Works |
+| 156, 64-bit | Works | Draws and resizes; clicks not checked | Works | Not run |
+
+- "Works" means that the page draws, follows the window's new size, takes a click and typed text, opens a second window and quits with no process left. Clicks and keys came from Windows' `SendInput`, not from the Mac's mouse and keyboard.
+- Only the 64-bit 126 run without switches stayed open for a minute. The others were closed after 20 to 30 seconds.
+- The display was off, so nobody has seen the picture on the screen. For way 2, that leaves one link unproven: the page was drawn in the GPU process, and the window had a layer of the right size showing that process's context, but what macOS put there couldn't be read. With the display on, `engine/window-test/remote-test.sh` checks that link.
+- `cefclient` isn't `steamwebhelper`. This shows what the engine can do, not that a real launcher will.
 
 ## Steam
 
@@ -263,7 +278,9 @@ CodeWeavers' [changelog](https://www.codeweavers.com/crossover/changelog) names 
 
 The test also checks HTTPS by itself, in 32 and 64 bits: a good certificate is accepted once the prefix trusts its authority, and one from another authority, for another name or from the past is refused. By hand, we also checked two public websites against the certificates that Wine takes from macOS.
 
-It can't show that a real launcher works. Its pages are one colour drawn with Direct3D 11, not Chromium, and it doesn't sign in anywhere.
+It can't show that a real launcher works. Its pages are one colour drawn with Direct3D 11, and it doesn't sign in anywhere.
+
+`tests/chromium-test.sh ENGINE` runs real Chromium, as under [What real Chromium did](#what-real-chromium-did).
 
 ## The first real try
 
@@ -282,7 +299,7 @@ When something fails, the Steam page has **Show Logs**, the engine and **Advance
 | Problem | Look at | Try |
 |---|---|---|
 | Black window | The Steam page, "Its window stays black or empty". If it asks for a newer engine, change to one whose `engine.json` lists `cross-process-windows` | First: **Try the Second Way** there. Steam quits and opens again by itself. **Go Back to the First Way** undoes it |
-| Black window both ways | With the first way, `pgrep -fl steamwebhelper` has to show `--in-process-gpu`. The log may say "cross-process" | Sign-in may still work behind it. Then change `browserArguments` in `recipes/steam/launcher.json` by adding `--single-process`, and add `"arguments": ["-no-cef-sandbox", "-cef-single-process", "-noverifyfiles"]`. Run `app/build.sh`, **Stop Everything**, open Steam again |
+| Black window both ways | `pgrep -fl steamwebhelper` has to show `--no-sandbox` both ways, and `--in-process-gpu` only with the first. The log may say "cross-process" | Sign-in may still work behind it. Then change `browserArguments` in `recipes/steam/launcher.json` by adding `--single-process`, and add `"arguments": ["-no-cef-sandbox", "-cef-single-process", "-noverifyfiles"]`. Run `app/build.sh`, **Stop Everything**, open Steam again |
 | Still black | Same | Add `--disable-d3d11 --enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader` to the switches. If nothing works, see [the two ways out](#the-biggest-obstacle-the-window-stays-black) |
 | Window can't connect, or 0x3008 | Is the Mac online? | Quit Tailscale, then **Stop Everything** and open Steam again |
 | Sign-in fails or waits forever | Log lines with `bcrypt`, `ncrypt`, `secur32` or `winhttp` | Try the QR code, then the password |

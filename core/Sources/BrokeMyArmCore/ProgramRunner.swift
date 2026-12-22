@@ -24,7 +24,7 @@ public struct ProgramRunner: Sendable {
     public func plan(_ request: LaunchRequest, in id: Bottle.ID) throws -> LaunchPlan {
         let bottle = try store.bottle(id)
         try bottle.paths.checkFolders()
-        return try LaunchPlan(request: request, bottle: bottle, engine: store.engines.engine(bottle.settings.engine),
+        return try LaunchPlan(request: withBrowserSwitches(request, in: bottle), bottle: bottle, engine: store.engines.engine(bottle.settings.engine),
                               sandboxTool: sandboxTool, personalHome: personalHome, folderRules: store.folderRules)
     }
 

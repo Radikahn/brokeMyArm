@@ -221,12 +221,21 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
         }
     }
 
+    /// What a browser gets on its command line, by the file name of its program. Empty
+    /// means that it must get none.
+    func switches(_ browser: LauncherBrowser) -> [String: String] {
+        guard browser == .separateProcess else { return browserArguments }
+        // The others are about how it draws. Chromium's own sandbox is something else: a
+        // 32-bit Chromium can't start its pages with it in Wine (see tests/chromium-test.sh).
+        return browserArguments.mapValues { ArgumentText.split($0).contains("--no-sandbox") ? "--no-sandbox" : "" }
+    }
+
     /// The recipe's registry values as a file for Wine's `regedit`.
     func registryFile(_ browser: LauncherBrowser = .oneProcess) -> Data? {
         var values = registry.map { ($0, isRemoved: false) }
-        for (program, switches) in browserArguments.sorted(by: { $0.key < $1.key }) {
+        for (program, switches) in switches(browser).sorted(by: { $0.key < $1.key }) {
             let value = RegistryValue(key: #"HKEY_CURRENT_USER\Software\Wine\AppDefaults\"# + program, name: "BrowserArguments", data: .text(switches))
-            values.append((value, isRemoved: browser == .separateProcess))
+            values.append((value, isRemoved: switches.isEmpty))
         }
         guard !values.isEmpty else { return nil }
         func quoted(_ text: String) -> String { "\"" + text.replacing("\\", with: #"\\"#).replacing("\"", with: #"\""#) + "\"" }

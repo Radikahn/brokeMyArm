@@ -121,6 +121,41 @@ struct LauncherTests {
         try await runner.stop(id)
     }
 
+    /// Wine doesn't add the switches to a program that we start ourselves.
+    @Test func aLauncherThatIsItsOwnBrowserGetsTheSwitches() async throws {
+        let id = try await installed()
+        try features(["browser-arguments", "cross-process-windows"])
+        try test.directory.file("recipes/a-launcher/launcher.json", Data(Self.recipe.replacing("moonweb.exe", with: "MoonBase.exe").utf8))
+        let runner = ProgramRunner(store: store, sandboxTool: nil, recipes: RecipeStore(directory: test.directory.path("recipes")))
+        _ = try await runner.openLauncher(in: id)
+        #expect(Array(lastArguments.suffix(3)) == ["-quiet", "--one", "--two=a b"])
+        _ = try await runner.play("12", withLauncherIn: id)
+        #expect(Array(lastArguments.suffix(5)) == ["-quiet", "-play", "moon://12", "--one", "--two=a b"])
+        #expect(try await runner.quitLauncher(in: id))
+        #expect(Array(lastArguments.suffix(3)) == ["-shutdown", "--one", "--two=a b"])
+        // However it's started, but no switch twice, and not for other programs.
+        let program = #"C:\Program Files\Moonbase\moonbase.exe"#
+        #expect(try runner.plan(LaunchRequest(program: program, arguments: ["--two=c"]), in: id).process.arguments.suffix(2) == ["--two=c", "--one"])
+        try put("other.exe", PEBuilder().build(), in: id)
+        #expect(try runner.plan(LaunchRequest(program: #"C:\other.exe"#, arguments: ["-x"]), in: id).process.arguments.last == "-x")
+
+        try await store.setLauncherBrowser(.separateProcess, in: id)
+        #expect(try runner.plan(LaunchRequest(program: program, arguments: ["-x"]), in: id).process.arguments.last == "-x")
+        // An engine that can't show other processes' windows gets them all the same.
+        try features([])
+        #expect(try runner.plan(LaunchRequest(program: program), in: id).process.arguments.last == "--two=a b")
+        try await runner.stop(id)
+    }
+
+    /// A 32-bit Chromium's pages don't start with its own sandbox, in either way.
+    @Test func aSeparateProcessKeepsOnlyTheSandboxSwitch() throws {
+        let recipe = try LauncherRecipe(data: Data(Self.recipe.replacing(#"--one --two=\"a b\""#, with: "--in-process-gpu --no-sandbox --disable-gpu").utf8))
+        let file = try #require(recipe.registryFile(.separateProcess).flatMap { String(data: $0, encoding: .utf16) })
+        #expect(file.contains(#""BrowserArguments"="--no-sandbox""#))
+        #expect(recipe.switches(.oneProcess) == recipe.browserArguments)
+        #expect(try self.recipe().switches(.separateProcess) == ["moonweb.exe": ""])
+    }
+
     /// The two ways to keep a launcher's window from staying black.
     @Test func theBrowserCanDrawFromASeparateProcess() async throws {
         let id = try await installed()

@@ -368,7 +368,13 @@ extension BottlePaths {
             ?? "Z:" + url.path.replacing("/", with: "\\")
     }
 
+    /// Where a drive is on the Mac, by its capital letter.
+    func root(_ letter: String, folders: [BottleFolder]) -> String? {
+        letter == "C" ? driveC.path : folders.first { $0.letter == letter }?.path
+    }
+
     func macURL(windowsPath: String, folders: [BottleFolder] = []) -> URL? {
+        let windowsPath = WindowsLink.follow(windowsPath) { root($0, folders: folders) }
         guard let match = windowsPath.wholeMatch(of: /([A-Za-z]):(?:[\\\/](.*))?/) else { return nil }
         let letter = match.1.uppercased()
         guard let root = letter == "C" ? driveC : folders.first(where: { $0.letter == letter })?.url else { return nil }

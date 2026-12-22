@@ -122,9 +122,9 @@ extension BottlePaths {
     /// any drive and in any case, are the same file. Only compare the result: a
     /// program in the bottle can point a drive anywhere.
     func fileIdentity(windowsPath: String) -> FileIdentity? {
-        guard let match = windowsPath.wholeMatch(of: /([A-Za-z]):[\\\/](.*)/) else { return nil }
-        let drive = prefix.appending(path: "dosdevices/\(match.1.lowercased()):")
-        return FileIdentity(path: drive.path + "/" + match.2.replacing("\\", with: "/"))
+        func drive(_ letter: String) -> String { prefix.appending(path: "dosdevices/\(letter.lowercased()):").path }
+        guard let match = WindowsLink.follow(windowsPath, root: drive).wholeMatch(of: /([A-Za-z]):[\\\/](.*)/) else { return nil }
+        return FileIdentity(path: drive(String(match.1)) + "/" + match.2.replacing("\\", with: "/"))
     }
 }
 

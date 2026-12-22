@@ -50,8 +50,11 @@ directory or a `--read` one), a Windows path, or a name Wine can find, such as
 | `--run-dir DIR` | Keep the Wine prefix here. Default: a new one, deleted afterwards |
 | `--read DIR` | Another directory the program may read. Repeatable |
 | `--cwd PATH` | Working directory inside Wine. Default: the program's |
+| `--desktop WIDTHxHEIGHT` | Run it in a Wine desktop of this size, in a window called TEST-do-not-play |
 | `--shot-at S[,S...]` | Save a picture this many seconds after the program starts |
 | `--stop-after-shots` | End the run once those are saved |
+| `--key S:tap\|down\|up:KEY` | Press a key this many seconds after the program starts, such as `22:tap:ENTER`. Repeatable. It has the names of the keys from `recipes/nfs-most-wanted-2012/sendkeys.c`. Only once the program has drawn something |
+| `--silent` | Play silence. The program still has a sound device, so its sound code does all its work. `silenced` in the report lists the processes this worked for |
 | `--time-limit S` | How long the program may run (default 60) |
 | `--boot-limit S` | How long Wine may take to start it (default 180) |
 | `--renderer gl\|vulkan` | Renderer for Wine's built-in Direct3D |
@@ -65,8 +68,8 @@ directory or a `--read` one), a Windows path, or a name Wine can find, such as
 | 2 | It hit the time limit |
 | 3 | It didn't start, the run was interrupted, or the harness lost track of it |
 
-When the program is a real game, give its window a name nobody will mistake for
-their own game: `-- explorer /desktop=TEST-do-not-play,1280x720 'C:\Games\Foo\foo.exe'`.
+When the program is a real game, use `--desktop`. Its window is then called
+TEST-do-not-play, so that nobody mistakes it for their own game.
 
 `shot` prints the paths of the new pictures. It waits up to 60 seconds
 (`--wait`), which may include Wine starting up. Before the program has drawn its

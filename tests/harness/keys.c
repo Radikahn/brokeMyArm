@@ -1,0 +1,51 @@
+/* Presses keys in the program under test, from inside it. A second program would
+ * have to join the first one's desktop and take the focus, and starting it takes
+ * time away from what is being measured. */
+#include "hook.h"
+#include "keys.h"
+
+#define MAX_KEYS 64
+static struct { ULONGLONG at_ms; char what[8], key[16]; } steps[MAX_KEYS];
+static int nsteps, next_step;
+
+/* A line such as "key=22000 tap ENTER" in config.txt, without its first word. */
+void bma_add_key(const char *text)
+{
+    if (nsteps < MAX_KEYS && sscanf(text, "%llu %7s %15s", &steps[nsteps].at_ms, steps[nsteps].what, steps[nsteps].key) == 3)
+        nsteps++;
+}
+
+static int bring_to_front(HWND w)
+{
+    if (GetForegroundWindow() == w) return 1;
+    /* Windows only lets the thread that owns the input queue move the focus. */
+    DWORD theirs = GetWindowThreadProcessId(w, NULL), mine = GetCurrentThreadId();
+    AttachThreadInput(mine, theirs, TRUE);
+    SetForegroundWindow(w);
+    SetActiveWindow(w);
+    SetFocus(w);
+    AttachThreadInput(mine, theirs, FALSE);
+    Sleep(100);
+    return GetForegroundWindow() == w;
+}
+
+/* Presses what is due. `window` is the program's largest one. */
+void bma_press_keys(const wchar_t *session, HWND window, ULONGLONG elapsed_ms)
+{
+    while (next_step < nsteps && elapsed_ms >= steps[next_step].at_ms) {
+        const char *what = steps[next_step].what, *key = steps[next_step].key;
+        int front = bring_to_front(window), pressed;
+        if (!strcmp(what, "tap")) {
+            pressed = press(key, 0);
+            Sleep(80);
+            pressed = press(key, 1) && pressed;
+        } else {
+            pressed = press(key, !strcmp(what, "up"));
+        }
+        bma_event(session, "{\"event\":\"key\",\"what\":\"%s\",\"key\":\"%s\",\"pressed\":%s,\"in_front\":%s,\"at_ms\":%llu}",
+                  what, key, pressed ? "true" : "false", front ? "true" : "false", elapsed_ms);
+        next_step++;
+    }
+}
+
+int bma_has_keys(void) { return next_step < nsteps; }

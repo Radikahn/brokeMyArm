@@ -56,7 +56,8 @@ Every engine has this file at its root, next to `bin/`:
   "components": { "wine": "12.0-rc3", "dxmt": "0.81" },
   "hostArchitecture": "x86_64",
   "windowsArchitectures": ["i386", "x86_64"],
-  "graphicsMethods": ["dxmt", "wine"]
+  "graphicsMethods": ["dxmt", "wine"],
+  "fixes": ["wow64-mode-switch"]
 }
 ```
 
@@ -68,10 +69,17 @@ Every engine has this file at its root, next to `bin/`:
 | `hostArchitecture` | What the Mac side is compiled for. `x86_64` needs Rosetta |
 | `windowsArchitectures` | Windows programs it can run |
 | `graphicsMethods` | `dxmt`, `wine` (built-in, OpenGL), `dxvk` or `d3dmetal` |
+| `fixes` | Known problems that this engine avoids, listed below. Without this key, it avoids none of them |
 
-Ignore keys, component names and method names you don't know.
+Ignore keys, component names, method names and fixes you don't know.
 
 In this engine, DXMT's `d3d10core`, `d3d11` and `dxgi` DLLs replace Wine's. So `wine` covers DirectX 1–9 only.
+
+| Fix | Without it |
+|---|---|
+| `wow64-mode-switch` | 32-bit programs can crash or hang at random. See [docs/feasibility.md](../docs/feasibility.md#32-bit-programs-can-crash-at-random) |
+
+The list is written in `build.sh`, so change it together with the fix it names.
 
 ## What is inside
 

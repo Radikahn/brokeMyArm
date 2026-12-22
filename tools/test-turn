@@ -1,0 +1,64 @@
+#!/bin/bash
+# Runs a command that opens windows, plays sound or measures speed when it's its
+# turn: one at a time on this Mac, and never while the owner is playing.
+#
+#   tools/test-turn COMMAND [ARGS...]
+#   tools/test-turn --status
+#
+# Says what it's waiting for, then exits with the command's status. Put a time
+# limit inside the turn, so that waiting doesn't use it up:
+#
+#   tools/test-turn perl -e 'alarm shift; exec @ARGV' 300 tests/run-probes.sh "$engine"
+set -euo pipefail
+
+usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+
+# One place per user, also for tests that set BMA_CACHE or HOME to a scratch folder.
+turn=$(getconf DARWIN_USER_CACHE_DIR)brokemyarm-test-turn
+holder() { cat "$turn.holder" 2>/dev/null || echo "another test"; }
+
+# Matches the game itself, not a shell or script that has its name in an argument.
+# Tests that start this game hold the turn, so outside a turn it's the owner's.
+owner_plays() { pgrep -qf '^([^ ]*/wine[^ /]* )?[A-Za-z]:\\.*\\NFS13[.]exe'; }
+
+[ $# -gt 0 ] || usage
+exec 9>>"$turn.lock"
+case $1 in
+  --status)
+    if ! lockf -s -t 0 9; then echo "taken by $(holder)"
+    elif owner_plays; then echo "the owner is playing"
+    else echo "free"
+    fi
+    exit ;;
+  -*) usage ;;
+esac
+
+if ! lockf -s -t 0 9; then
+  echo "test-turn: waiting for $(holder)" >&2
+  lockf -s 9
+fi
+trap 'rm -f "$turn.holder"' EXIT
+echo "$(basename "$PWD"), since $(date +%H:%M): $(printf '%s ' "$@" | cut -c1-150)" > "$turn.holder"
+
+if owner_plays; then
+  echo "test-turn: waiting for the owner to finish playing" >&2
+  # A minute of quiet, because people often start a game again right away.
+  quiet=0
+  while [ "$quiet" -lt 12 ]; do
+    if owner_plays; then quiet=0; else quiet=$((quiet + 1)); fi
+    sleep 5
+  done
+fi
+
+# The command doesn't inherit the lock, so nothing it leaves behind can keep it.
+"$@" 9>&- &
+child=$!
+trap 'kill "$child" 2>/dev/null || true' HUP INT TERM
+status=0
+wait "$child" || status=$?
+# A signal ends the wait early. The turn lasts until the command is gone.
+while kill -0 "$child" 2>/dev/null; do
+  status=0
+  wait "$child" || status=$?
+done
+exit "$status"

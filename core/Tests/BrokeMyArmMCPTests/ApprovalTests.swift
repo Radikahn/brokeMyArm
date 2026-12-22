@@ -69,6 +69,13 @@ struct ApprovalTests {
         #expect(test.assistants.settings() == AssistantSettings(isOn: false, asksFirst: true))
     }
 
+    @Test func settingsFromAnOlderVersion() async throws {
+        let test = try await TestServer()
+        try test.assistants.save(AssistantSettings())
+        try Data(#"{"asksFirst": false}"#.utf8).write(to: test.assistants.directory.appending(path: "settings.json"))
+        #expect(test.assistants.settings() == AssistantSettings(isOn: true, asksFirst: false))
+    }
+
     @Test func onlyTheQuestionThatWasAskedCanBeAnswered() async throws {
         let test = try await TestServer()
         async let message = test.error("set_sandbox", ["bottle": "Tiny Orbit", "on": false])

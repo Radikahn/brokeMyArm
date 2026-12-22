@@ -4,6 +4,8 @@ import Foundation
 /// so one only ever shows something and never does anything.
 public enum AppPage: Hashable, Sendable {
     case library
+    /// What takes space on the disks.
+    case storage
     /// The questions that assistants have for the person.
     case approvals
     case game(GameRef)
@@ -14,6 +16,7 @@ public enum AppPage: Hashable, Sendable {
     public var url: URL {
         let path = switch self {
         case .library: "library"
+        case .storage: "storage"
         case .approvals: "approvals"
         case .game(let ref): "game/\(ref.bottle)/\(ref.game.uuidString)"
         case .logs(let bottle): "logs/\(bottle)"
@@ -26,6 +29,7 @@ public enum AppPage: Hashable, Sendable {
         let parts = url.pathComponents.filter { $0 != "/" }
         switch (host, parts.count) {
         case ("library", 0): self = .library
+        case ("storage", 0): self = .storage
         case ("approvals", 0): self = .approvals
         case ("game", 2):
             guard let bottle = Bottle.ID(parts[0]), let game = UUID(uuidString: parts[1]) else { return nil }

@@ -27,6 +27,9 @@ struct ToolParityTests {
         "stop": .tool("stop_bottle"), "update": .tool("update_game"), "updateBottle": .tool("update_bottle"),
         "loadEngineList": .tool("list_engines"), "installEngine": .tool("install_engine"), "cancelEngineInstall": .tool("cancel_job"),
         "removeEngine": .tool("remove_engine"),
+        "startMoving": .tool("move_game"), "chooseDestination": .tool("move_game"), "move": .tool("move_game"), "cancelMove": .tool("cancel_job"),
+        "closeMove": .none("Closes the sheet."), "explainMoving": .tool("move_game"), "loadStorage": .tool("get_storage"),
+        "finishMoves": .none("The core does this before any change to a bottle."),
         "addFolder": .tool("add_folder"), "files": .tool("remove_game"), "folderNotes": .tool("add_folder"), "folderStatus": .tool("get_bottle"),
         "moveFolder": .tool("move_folder"), "removeFolder": .tool("remove_folder"),
         "launcher": .tool("list_library"), "launcherCaution": .tool("list_library"),
@@ -51,6 +54,8 @@ struct ToolParityTests {
     static let core: [String: Reach] = [
         "files": .tool("remove_game"), "folderNotes": .tool("add_folder"), "removeGame": .tool("remove_game"),
         "bottle": .tool("get_bottle"),
+        "planMove": .tool("move_game"), "moveGame": .tool("move_game"), "storage": .tool("get_storage"),
+        "finishMoves": .none("The core does this before any change to a bottle."),
         "activity": .tool("list_library"), "addGame": .tool("add_game"), "all": .tool("list_library"), "changeEngine": .tool("change_engine"),
         "create": .tool("create_bottle"), "delete": .tool("delete_bottle"), "duplicate": .tool("duplicate_bottle"), "estimate": .tool("add_game"),
         "finishInstallation": .tool("finish_installation"), "gameSettings": .tool("get_game"),

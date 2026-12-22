@@ -27,6 +27,7 @@ public enum GameState: Hashable, Sendable {
 public enum SidebarItem: Hashable, Sendable {
     case library
     case bottles
+    case storage
     case game(GameRef)
     case addition(UUID)
     case installation(Bottle.ID)
@@ -63,6 +64,8 @@ public final class AppModel {
     public private(set) var hasLoaded = false
     public var selection: SidebarItem? = .library
     public var newGame: NewGameModel?
+    public var moving: MoveModel?
+    public let storage = StorageModel()
     public var launcherInstall: LauncherInstallModel?
     /// Each bottle that has a game launcher, with its games.
     public internal(set) var launchers: [LauncherStatus] = []
@@ -104,6 +107,7 @@ public final class AppModel {
     /// Reads everything now, then keeps looking for changes, such as ones made by `bma`.
     public func start() {
         guard updates == nil else { return }
+        watchDisks()
         updates = Task { [weak self] in
             await self?.reloadEngines()
             while !Task.isCancelled {

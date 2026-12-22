@@ -19,6 +19,7 @@ public struct AppCommands: Commands {
         CommandGroup(before: .toolbar) {
             Button("All Games") { model.selection = .library }.keyboardShortcut("0")
             Button("Bottles") { model.selection = .bottles }.keyboardShortcut("1")
+            Button("Storage") { model.selection = .storage }.keyboardShortcut("2")
             SortPicker()
             Divider()
         }

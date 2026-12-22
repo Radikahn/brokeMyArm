@@ -45,15 +45,16 @@ extension Tool {
 
     private static let showInApp = Tool(
         "show_in_app", title: "Show something in the app", .reads,
-        "Opens the BrokeMyArm app on the person's screen at the library, a game or a bottle's logs. Only do this when they would want to look.",
+        "Opens the BrokeMyArm app on the person's screen at the library, what takes space, a game or a bottle's logs. Only do this when they would want to look.",
         parameters: [
-            .text("page", "What to show.", choices: ["library", "game", "logs"]).required,
+            .text("page", "What to show.", choices: ["library", "storage", "game", "logs"]).required,
             .text("game", "For page game: the game's name or id."),
             .text("bottle", "The bottle, for page logs, or for a game name that several bottles have."),
         ]
     ) { call in
         let page: AppPage = switch try call.required("page") {
         case "library": .library
+        case "storage": .storage
         case "game": .game(try call.game().ref)
         default: .logs(try call.bottle().id)
         }

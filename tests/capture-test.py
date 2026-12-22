@@ -3,7 +3,8 @@
 
     tests/capture-test.py ENGINE_DIR [NAME...]
 
-Opens small windows for a few seconds each. Names limit it to matching cases.
+The "matcher" and "folders" cases need no Wine. The others open small windows for
+a few seconds each. Names limit it to matching cases.
 Prints one line per case:
 
     PASS
@@ -14,8 +15,10 @@ Prints one line per case:
 Exits 0 if nothing failed, 1 if something did, and 2 if nothing failed but the
 known crash stopped a case from being checked. Nothing is retried.
 """
+import argparse
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -163,6 +166,118 @@ def check_pattern(picture, background=BACKGROUND, blocks=True):
         check(max(abs(a - b) for a, b in zip(found, colour)) <= 1, f"pixel {x},{y} is {found}, not {colour}")
 
 
+# ---- what a program can do to its run directory, without Wine --------------------
+
+
+def load_game_test():
+    return runpy.run_path(GAME_TEST, run_name="game_test")
+
+
+def contents(folder):
+    return {p.name: p.read_bytes() for p in folder.iterdir()}
+
+
+def swapped_session(suite):
+    game_test = load_game_test()
+    base = Path(tempfile.mkdtemp(prefix="swap-", dir=suite.work)).resolve()
+    run_dir, victim, out = base / "run", base / "victim", base / "out"
+    for folder in (run_dir, victim, out):
+        folder.mkdir()
+    (victim / "secret.log").write_text("not for the report\n")
+    (victim / "events.log").write_text('{"event":"time_limit"}\n')
+    before = contents(victim)
+
+    run = game_test["Run"](argparse.Namespace(shots_ms=[]))
+    run.out = out
+    run.open_session(run_dir)
+    run.session.rename(run_dir / "moved")
+    run.session.symlink_to(victim)
+    (out / "request").touch()
+    run.forward_requests()
+    run.poll_events()
+    run.collect_logs()
+    run.close_session(intact=True)
+
+    check(contents(victim) == before, f"the other folder was changed: {sorted(contents(victim))}")
+    check(not run.events, f"read events from the other folder: {run.events}")
+    check(not list(out.iterdir()), f"reached the report: {[p.name for p in out.iterdir()]}")
+    check((run_dir / "moved/request").read_text() == "1", "the request didn't go to the harness's own folder")
+
+
+def swapped_prefix(suite):
+    game_test = load_game_test()
+    base = Path(tempfile.mkdtemp(prefix="swap-", dir=suite.work)).resolve()
+    engine, victim, calls = base / "engine", base / "victim", base / "calls"
+    (engine / "bin").mkdir(parents=True)
+    victim.mkdir()
+    (engine / "bin/wineserver").write_text(f'#!/bin/sh\necho "$WINEPREFIX $*" >> "{calls}"\n')
+    (engine / "bin/wineserver").chmod(0o755)
+    stop = game_test["stop_wine"]
+
+    def start(name):
+        (base / name).mkdir()
+        return game_test["Prefix"](base / name)
+
+    def check_left_alone(prefix, what):
+        _, intact = stop(engine, prefix, None, gently=True)
+        check(not intact and not calls.exists(),
+              f"{what}: wineserver was run: {calls.read_text() if calls.exists() else ''}")
+
+    prefix = start("untouched")
+    check(stop(engine, prefix, None, gently=True)[1] and "-k" in calls.read_text(),
+          "wineserver wasn't run on an untouched prefix")
+    calls.unlink()
+
+    # A link to another prefix, which has a Wine server of its own.
+    servers = Path(f"/private/tmp/.wine-{os.getuid()}")
+    servers.mkdir(mode=0o700, exist_ok=True)
+    info = victim.stat()
+    theirs = servers / f"server-{info.st_dev:x}-{info.st_ino:x}"
+    theirs.mkdir()
+    try:
+        prefix = start("linked")
+        prefix.path.rmdir()
+        prefix.path.symlink_to(victim)
+        check_left_alone(prefix, "a linked prefix")
+        game_test["remove_run_dir"](prefix, False)
+        check(theirs.is_dir(), "the other prefix's server folder was deleted")
+        check(victim.is_dir() and not prefix.run_dir.exists(), "the wrong folder was deleted")
+    finally:
+        if theirs.is_dir():
+            theirs.rmdir()
+
+    # The run directory itself replaced by a link.
+    (victim / "prefix").mkdir()
+    prefix = start("whole")
+    prefix.path.rmdir()
+    prefix.run_dir.rmdir()
+    prefix.run_dir.symlink_to(victim)
+    check_left_alone(prefix, "a linked run directory")
+    game_test["remove_run_dir"](prefix, False)
+    check((victim / "prefix").is_dir(), "deleted through the link")
+
+    # A lock file in the server's folder that points at another server's.
+    prefix = start("lock")
+    prefix.server.mkdir()
+    try:
+        (prefix.server / "lock").symlink_to(victim / "lock")
+        check_left_alone(prefix, "a linked lock file")
+    finally:
+        shutil.rmtree(prefix.server)
+
+
+def linked_run_dir(suite):
+    base = Path(tempfile.mkdtemp(prefix="swap-", dir=suite.work)).resolve()
+    (base / "target").mkdir()
+    (base / "link").symlink_to(base / "target")
+    result = subprocess.run(
+        [GAME_TEST, "run", "--engine", str(suite.engine), "--run-dir", str(base / "link"),
+         "--out", str(base / "out"), "--", "cmd"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, timeout=60)
+    check(result.returncode == 3 and "is a link" in result.stdout, f"{result.returncode}: {result.stdout}")
+    check(not list((base / "target").iterdir()), "something was written through the link")
+
+
 # ---- the cases ------------------------------------------------------------------
 
 
@@ -287,6 +402,9 @@ CASES = [
     ("matcher: other module", matcher_case(trace(0x1239, 0x2DC1, "opengl32.dll"), False)),
     ("matcher: a write", matcher_case(trace(0x1239, 0x2DC1, access=1), False)),
     ("matcher: other Wine build", matcher_case(trace(0x1239, 0x2DC1), False, known_build=False)),
+    ("folders: harness folder swapped for a link", swapped_session),
+    ("folders: prefix or run directory swapped for a link", swapped_prefix),
+    ("folders: run directory given as a link", linked_run_dir),
     ("d3d8 32-bit", frame_case("d3d8-32", "d3d8")),
     ("d3d9 32-bit", frame_case("d3d9-32", "d3d9")),
     ("d3d9 64-bit", frame_case("d3d9-64", "d3d9")),

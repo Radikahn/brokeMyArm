@@ -89,6 +89,13 @@ The program can write anywhere in its run directory, including to the harness's
 files there, so `game-test` reads them as untrusted input. The pictures and the
 report are only as honest as the program.
 
+It can also put a link in place of a folder there. `game-test` opens its own
+folder before the program starts and reaches everything through that. When the
+run ends it stops the program first, and only runs `wineserver` if the run
+directory and prefix are still the folders it started with; otherwise it kills
+the processes and says so in the report. A `--run-dir` that is a link is refused,
+and `--out` can't be inside the run directory.
+
 ### What it can't tell you
 
 - **A picture shows the frame the program presented, not what is on screen.** If
@@ -116,7 +123,8 @@ report are only as honest as the program.
 `tests/capture-test.py ENGINE_DIR` compiles the programs in `tests/programs/`,
 runs them under `game-test` and checks pixels in the saved pictures. Give names
 to run only some cases, such as `tests/capture-test.py "$engine" request`. It
-opens small windows and takes several minutes.
+opens small windows and takes several minutes, except for the `matcher` and
+`folders` cases, which need no Wine.
 
 It prints `PASS`, `FAIL`, `KNOWN` (a limit of that engine) or `KNOWN-CRASH` (the
 random crash above), and exits 0, 1 if anything failed, or 2 if the only failures

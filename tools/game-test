@@ -13,6 +13,7 @@ import re
 import secrets
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -101,80 +102,147 @@ def server_running(engine, prefix):
     return prefix.is_dir() and wineserver(engine, prefix, "-k0") == 0
 
 
-def stragglers(engine, run_dir):
-    """Processes running from the engine with a file open in the run directory."""
+def identity(folder):
+    """What tells one folder from another, or None if it isn't a folder (a link to
+    one isn't). Takes a path or a descriptor."""
+    try:
+        info = os.fstat(folder) if isinstance(folder, int) else os.lstat(folder)
+    except OSError:
+        return None
+    return (info.st_dev, info.st_ino) if stat.S_ISDIR(info.st_mode) else None
+
+
+class Prefix:
+    """A run directory's Wine prefix, as it was before the program could touch it.
+
+    The program can replace the run directory or the prefix with a link. Wine's
+    server tools run outside the sandbox and would follow it, to someone else's
+    prefix and the programs running there."""
+
+    def __init__(self, run_dir):
+        self.run_dir = run_dir
+        self.path = run_dir / "prefix"
+        try:
+            self.path.mkdir(exist_ok=True)
+        except OSError:
+            pass  # not a folder; identity() says so
+        self.ids = (identity(run_dir), identity(self.path))
+        if None in self.ids:
+            fail(f"{run_dir} or its prefix is a link, not a folder")
+        # Named as sandboxed-wine names it, after the prefix's device and inode.
+        device, inode = self.ids[1]
+        self.server = Path(f"/private/tmp/.wine-{os.getuid()}/server-{device:x}-{inode:x}")
+
+    def intact(self):
+        """Whether wineserver can still be trusted with it. Only meaningful once
+        nothing that could change it is running."""
+        if (identity(self.run_dir), identity(self.path)) != self.ids:
+            return False
+        # The program may write in the server's folder too, and wineserver kills
+        # whoever holds the lock file there.
+        if os.path.lexists(self.server) and identity(self.server) is None:
+            return False
+        try:
+            lock = os.lstat(self.server / "lock")
+        except FileNotFoundError:
+            return True
+        return stat.S_ISREG(lock.st_mode) and lock.st_nlink == 1
+
+
+def stragglers(engine, prefix):
+    """Processes running from the engine with a file open in the run directory or
+    the server's folder. Says which of them are Wine servers."""
     out = subprocess.run(
         ["/usr/sbin/lsof", "-w", "-n", "-P", "-u", str(os.getuid()), "-F", "pn"],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True, errors="replace",
     ).stdout
-    found, pid, in_engine, in_run = [], None, False, False
+    folders = [str(prefix.run_dir), str(prefix.server)]
+    found, pid, in_engine, in_run, server = {}, None, False, False, False
     for line in out.splitlines() + ["p0"]:
         if line.startswith("p"):
             if in_engine and in_run and pid != os.getpid():
-                found.append(pid)
-            pid, in_engine, in_run = int(line[1:]), False, False
+                found[pid] = server
+            pid, in_engine, in_run, server = int(line[1:]), False, False, False
         elif line.startswith("n"):
-            in_engine = in_engine or line[1:].startswith(f"{engine}/")
-            in_run = in_run or line[1:].startswith(f"{run_dir}/")
+            name = line[1:]
+            in_engine = in_engine or name.startswith(f"{engine}/")
+            in_run = in_run or any(name == f or name.startswith(f"{f}/") for f in folders)
+            server = server or name == f"{engine}/bin/wineserver"
     return found
 
 
-def stop_wine(engine, run_dir, process, gently):
-    prefix = run_dir / "prefix"
-    if prefix.is_dir():
-        # Left alone, the server exits a few seconds after its last program and
-        # saves the registry on the way out. Give it that chance when we can.
-        if gently:
-            wineserver(engine, prefix, "-w", timeout=20)
-        if server_running(engine, prefix):
-            wineserver(engine, prefix, "-k")
-            wineserver(engine, prefix, "-w", timeout=15)
+def kill(pids):
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def stop_wine(engine, prefix, process, gently):
+    """Stops everything a run started. Returns how many processes were left over,
+    and whether the prefix was still the one the run began with.
+
+    The program's processes go first. Once none can run, nothing can change the
+    prefix between our check of it and wineserver."""
     if process and process.poll() is None:
         try:
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
         process.wait()
-    left = stragglers(engine, run_dir)
-    for pid in left:
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-    return len(left)
+    kill(pid for pid, server in stragglers(engine, prefix).items() if not server)
+    intact = prefix.intact()
+    if intact:
+        # Left alone, the server exits a few seconds after its last program and
+        # saves the registry on the way out. Give it that chance when we can.
+        if gently:
+            wineserver(engine, prefix.path, "-w", timeout=20)
+        if server_running(engine, prefix.path):
+            wineserver(engine, prefix.path, "-k")
+            wineserver(engine, prefix.path, "-w", timeout=15)
+    left = stragglers(engine, prefix)
+    kill(left)
+    return len(left), intact
 
 
-def remove_prefix(engine, run_dir):
+def remove_run_dir(prefix, intact):
     """Deletes a temporary run directory, and the folder outside it that holds the
     socket of its Wine server."""
-    prefix = run_dir / "prefix"
-    if prefix.is_dir() and not server_running(engine, prefix):
-        info = prefix.stat()
-        servers = Path(f"/private/tmp/.wine-{os.getuid()}")
-        shutil.rmtree(servers / f"server-{info.st_dev:x}-{info.st_ino:x}", ignore_errors=True)
-    shutil.rmtree(run_dir, ignore_errors=True)
+    if intact:
+        shutil.rmtree(prefix.server, ignore_errors=True)
+    if prefix.run_dir.is_symlink():
+        prefix.run_dir.unlink()
+    shutil.rmtree(prefix.run_dir, ignore_errors=True)  # removes links, not what they point at
 
 
 # ---- the run directory --------------------------------------------------------
 # The program under test can write anywhere in the run directory, so nothing we
-# read from it is trusted: no following links, and sizes are capped.
+# read from it is trusted: no following links, and sizes are capped. It can also
+# swap the session folder for a link, so that folder is opened once, before the
+# program starts, and everything in it is reached through the descriptor.
 
 
-def read_untrusted(path, limit):
+def read_untrusted(folder, name, limit):
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
     except OSError:
         return None
-    with os.fdopen(fd, "rb") as f:
-        if not os.path.isfile(f"/dev/fd/{f.fileno()}"):
+    try:
+        info = os.fstat(fd)
+        # A hard link could stand for a file from elsewhere.
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
             return None
-        data = f.read(limit + 1)
+        with os.fdopen(fd, "rb", closefd=False) as f:
+            data = f.read(limit + 1)
+    finally:
+        os.close(fd)
     return data if data is not None and len(data) <= limit else None
 
 
-def write_new(path, data):
+def write_new(folder, name, data):
     """Writes a file that must not already exist, so a planted link isn't followed."""
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=folder)
     with os.fdopen(fd, "wb") as f:
         f.write(data)
 
@@ -209,8 +277,20 @@ class Run:
         self.events_offset = 0
         self.requests = 0
 
+    def open_session(self, run_dir):
+        """Makes the folder the harness and its DLL talk through."""
+        self.session = Path(tempfile.mkdtemp(prefix="bma-session-", dir=run_dir))
+        self.session_fd = os.open(self.session, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+
+    def close_session(self, intact):
+        if intact and identity(self.session) == identity(self.session_fd):
+            shutil.rmtree(self.session, ignore_errors=True)
+        else:
+            self.warnings.append("the program moved or replaced the harness's folder; it was left alone")
+        os.close(self.session_fd)
+
     def poll_events(self):
-        data = read_untrusted(self.session / "events.log", 16 * 1024 * 1024)
+        data = read_untrusted(self.session_fd, "events.log", 16 * 1024 * 1024)
         if data is None:
             return
         complete = data.rfind(b"\n") + 1
@@ -242,7 +322,7 @@ class Run:
         if not event.get("saved") or not SHOT_NAME.fullmatch(name) or name in self.seen_pictures:
             return
         self.seen_pictures.add(name)
-        data = read_untrusted(self.session / name, 256 * 1024 * 1024)
+        data = read_untrusted(self.session_fd, name, 256 * 1024 * 1024)
         try:
             picture = png.decode(data or b"")
         except (ValueError, OverflowError) as error:
@@ -266,10 +346,10 @@ class Run:
             return
         request.unlink()
         self.requests += 1
-        partial = self.session / f"request.{secrets.token_hex(8)}"
+        partial = f"request.{secrets.token_hex(8)}"
         try:
-            write_new(partial, str(self.requests).encode())
-            os.replace(partial, self.session / "request")
+            write_new(self.session_fd, partial, str(self.requests).encode())
+            os.replace(partial, "request", src_dir_fd=self.session_fd, dst_dir_fd=self.session_fd)
         except OSError as error:
             self.warnings.append(f"could not pass on a picture request: {error}")
 
@@ -286,9 +366,14 @@ class Run:
             (CACHE / "harness-runs").mkdir(parents=True, exist_ok=True)
             run_dir = Path(tempfile.mkdtemp(prefix="run-", dir=CACHE / "harness-runs")).resolve()
         else:
+            # A program from an earlier run can have left a link here, and the
+            # sandbox would let the next one write wherever it points.
+            if os.path.islink(options.run_dir):
+                fail(f"{options.run_dir} is a link; name the folder itself")
             Path(options.run_dir).mkdir(parents=True, exist_ok=True)
             run_dir = Path(options.run_dir).resolve()
-        if server_running(engine, run_dir / "prefix"):
+        prefix = Prefix(run_dir)
+        if server_running(engine, prefix.path):
             fail(f"a Wine server is already running for {run_dir}/prefix; close that program first")
 
         program = locate_program(options.command[0], run_dir, reads)
@@ -307,6 +392,8 @@ class Run:
         else:
             stamp = time.strftime("%Y%m%d-%H%M%S")
             self.out = CACHE / "reports" / f"{stamp}-{name}-{secrets.token_hex(2)}"
+        if self.out == run_dir or run_dir in self.out.parents:
+            fail("--out can't be inside the run directory, where the program could change the report")
         self.out.mkdir(parents=True, exist_ok=True)
         # Left by an earlier run into the same directory, these would mislead `shot`.
         for stale in ("report.json", "request"):
@@ -314,21 +401,21 @@ class Run:
         print(f"report: {self.out}", flush=True)
 
         built = build()
-        self.session = Path(tempfile.mkdtemp(prefix="bma-session-", dir=run_dir))
+        self.open_session(run_dir)
         process = None
         self.started_at = None
         stopped_by = None
         began = time.time()
-        killed = 0
+        killed, intact = 0, False
         watch = reader = None
         try:
             for file in built.iterdir():
-                shutil.copyfile(file, self.session / file.name)
+                write_new(self.session_fd, file.name, file.read_bytes())
             config = [f"arg={a}" for a in args]
             config += [f"cwd={cwd}"] if cwd else []
             config += [f"limit_ms={int(options.time_limit * 1000)}"]
             config += [f"shot_ms={ms}" for ms in options.shots_ms]
-            write_new(self.session / "config.txt", ("\n".join(config) + "\n").encode())
+            write_new(self.session_fd, "config.txt", ("\n".join(config) + "\n").encode())
 
             command = [str(SANDBOX), "--engine", str(engine), "--run-dir", str(run_dir)]
             for d in reads:
@@ -365,14 +452,17 @@ class Run:
         finally:
             signal.signal(signal.SIGINT, signal.SIG_IGN)
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
-            killed = stop_wine(engine, run_dir, process, gently=not temporary and stopped_by is None)
+            killed, intact = stop_wine(engine, prefix, process, gently=not temporary and stopped_by is None)
             if reader:
                 reader.join(timeout=10)  # everything holding the pipe is gone
             self.poll_events()
             self.collect_logs()
-            shutil.rmtree(self.session, ignore_errors=True)
+            self.close_session(intact)
             if temporary:
-                remove_prefix(engine, run_dir)
+                remove_run_dir(prefix, intact)
+        if not intact:
+            self.warnings.append("the program replaced the run directory, its Wine prefix or the server's "
+                                 "folder; wineserver was not run, and no server folder was touched")
         if killed:
             self.warnings.append(f"had to kill {killed} Wine process(es) left behind")
         return self.report(program, args, engine, run_dir, began, stopped_by, watch)
@@ -398,13 +488,14 @@ class Run:
 
     def collect_logs(self):
         try:
-            logs = [p for p in self.session.iterdir() if p.suffix == ".log"]
+            names = sorted(os.listdir(self.session_fd))
         except OSError:
             return
-        for log in logs[:16]:
-            data = read_untrusted(log, 16 * 1024 * 1024)
+        # output.log is ours: the program mustn't be able to write over it.
+        for name in [n for n in names if n.endswith(".log") and n != "output.log"][:16]:
+            data = read_untrusted(self.session_fd, name, 16 * 1024 * 1024)
             if data is not None:
-                (self.out / log.name).write_bytes(data)
+                (self.out / name).write_bytes(data)
 
     def report(self, program, args, engine, run_dir, began, stopped_by, watch):
         def of(kind):

@@ -147,6 +147,15 @@ struct LauncherTests {
         try await runner.stop(id)
     }
 
+    /// A 32-bit Chromium's pages don't start with its own sandbox, in either way.
+    @Test func aSeparateProcessKeepsOnlyTheSandboxSwitch() throws {
+        let recipe = try LauncherRecipe(data: Data(Self.recipe.replacing(#"--one --two=\"a b\""#, with: "--in-process-gpu --no-sandbox --disable-gpu").utf8))
+        let file = try #require(recipe.registryFile(.separateProcess).flatMap { String(data: $0, encoding: .utf16) })
+        #expect(file.contains(#""BrowserArguments"="--no-sandbox""#))
+        #expect(recipe.switches(.oneProcess) == recipe.browserArguments)
+        #expect(try self.recipe().switches(.separateProcess) == ["moonweb.exe": ""])
+    }
+
     /// The two ways to keep a launcher's window from staying black.
     @Test func theBrowserCanDrawFromASeparateProcess() async throws {
         let id = try await installed()

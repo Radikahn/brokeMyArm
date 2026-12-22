@@ -23,7 +23,7 @@ public struct BottleLauncher: Codable, Hashable, Sendable {
 public enum LauncherBrowser: String, Codable, CaseIterable, Sendable {
     /// With the recipe's switches, which keep the drawing in the browser's own process.
     case oneProcess = "one-process"
-    /// Without switches: the browser draws from a process of its own, as on Windows.
+    /// Without those switches: the browser draws from a process of its own, as on Windows.
     /// Needs an engine that can show that.
     case separateProcess = "separate-process"
 }
@@ -133,8 +133,7 @@ extension ProgramRunner {
     func withBrowserSwitches(_ request: LaunchRequest, in bottle: Bottle) throws -> LaunchRequest {
         let name = request.program.split { "\\/".contains($0) }.last.map(String.init) ?? ""
         guard let recipe = try launcher(in: bottle.id),
-              let switches = recipe.browserArguments.first(where: { $0.key.caseInsensitiveCompare(name) == .orderedSame })?.value,
-              try browser(in: bottle) == .oneProcess else { return request }
+              let switches = try recipe.switches(browser(in: bottle)).first(where: { $0.key.caseInsensitiveCompare(name) == .orderedSame })?.value else { return request }
         func option(_ argument: String) -> Substring { argument.prefix { $0 != "=" } }
         let given = Set(request.arguments.map(option))
         var request = request

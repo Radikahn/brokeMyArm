@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Reads the text files in which Wine keeps a bottle's registry, `system.reg` and
 /// `user.reg`. Wine writes them about half a minute after a change and when it ends.
@@ -13,6 +14,24 @@ struct WineRegistry {
 
     let data: Data
     static let fileLimit = 1 << 26, keyLimit = 5000
+
+    /// What has been read, by the file and the paths in it. The app asks for every
+    /// launcher's games once a second, and the file is several MB.
+    private static let cache = OSAllocatedUnfairLock(initialState: [String: (stamp: [Int], keys: [Key])]())
+
+    /// The keys directly in `paths` of a registry file. Nil if there is no file. It's
+    /// read again only when its size, date or identity changed.
+    static func keys(in paths: [String], file name: String, of folder: DirectoryHandle) throws -> [Key]? {
+        guard let info = folder.info(name) else { return nil }
+        let id = ([folder.child(name)] + paths).joined(separator: "\n")
+        // Looked at before the file is read, so that a change during it is seen next time.
+        let stamp = [Int(info.st_dev), Int(info.st_ino), Int(info.st_mode), Int(info.st_size), info.st_mtimespec.tv_sec, info.st_mtimespec.tv_nsec]
+        if let known = cache.withLock({ $0[id] }), known.stamp == stamp { return known.keys }
+        guard let data = try folder.read(name, limit: fileLimit) else { return nil }
+        let keys = paths.flatMap(WineRegistry(data: data).keys)
+        cache.withLock { $0[id] = (stamp, keys) }
+        return keys
+    }
 
     /// The keys directly in `path`, such as `Software\Name`. Case doesn't matter.
     func keys(in path: String) -> [Key] {

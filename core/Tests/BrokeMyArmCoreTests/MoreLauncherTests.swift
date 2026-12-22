@@ -60,6 +60,38 @@ struct MoreLauncherTests {
         #expect(keys(text).allSatisfy { $0.texts.isEmpty })
     }
 
+    /// The app asks once a second, so an unchanged file isn't read again.
+    @Test func theRegistryIsReadAgainOnlyWhenItChanged() throws {
+        let file = directory.path("p/system.reg").path
+        func write(_ name: String) throws {
+            try registry(Self.key(#"Software\A\"# + name, []))
+        }
+        func names() throws -> [String]? {
+            try WineRegistry.keys(in: [#"Software\A"#], file: "system.reg", of: DirectoryHandle.open(directory.path("p").path))?.map(\.name)
+        }
+        try folder("")
+        #expect(try names() == nil)
+        try write("One")
+        #expect(try names() == ["One"])
+
+        // Changed in place with the same size and date, which nothing but a test does.
+        var before = stat()
+        #expect(stat(file, &before) == 0)
+        let handle = try FileHandle(forWritingTo: URL(filePath: file))
+        let text = try String(contentsOfFile: file, encoding: .utf8).replacing("One", with: "Two")
+        try handle.write(contentsOf: Data(text.utf8))
+        try handle.close()
+        var times = [before.st_atimespec, before.st_mtimespec]
+        #expect(utimensat(AT_FDCWD, file, &times, 0) == 0)
+        #expect(try names() == ["One"])
+
+        // As Wine saves it: a new file takes the old one's place.
+        try write("Six")
+        #expect(try names() == ["Six"])
+        try FileManager.default.removeItem(atPath: file)
+        #expect(try names() == nil)
+    }
+
     // MARK: GOG Galaxy
 
     private static let gog = #"Software\Wow6432Node\GOG.com\Games\"#

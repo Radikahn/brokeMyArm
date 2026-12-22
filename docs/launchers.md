@@ -219,7 +219,7 @@ Known failures:
 
 Rockstar's launcher, itch, Amazon Games and others have no recipe. They can be installed like a game whose installer needs the internet:
 
-1. In the app, add a game with the launcher's installer, turn **Run in the sandbox** off, and choose a folder for games if they should go on another disk. It becomes drive D:. `bma` and an assistant can do the same: `install_game` with `sandbox` off and `folder`.
+1. In the app, add a game with the launcher's installer and set what it can reach to **No sandbox** or **Sandbox with internet**. In the second, its programs can't reach your files, but no real launcher has been tried there (see [Trying it in the sandbox](#trying-it-in-the-sandbox)). Choose a folder for games if they should go on another disk. It becomes drive D:. An assistant can do the same with `install_game`: `internet` for the sandbox with internet or `sandbox` off, and `folder`.
 2. Click through the installer. If the launcher opens, quit it from its own menu. Then choose the launcher's program as the "game".
 3. Press **Play**, sign in, and install and start games in the launcher's own window.
 

@@ -76,7 +76,7 @@ struct LauncherToolTests {
         let test = try await TestServer(launcher: TestRegistryLauncher.recipe)
         let setup = try test.test.directory.file("downloads/CometSetup.exe", PEBuilder().build())
         let recipe = try #require(test.test.runner.recipes.launcher("comet"))
-        let id = try await test.test.runner.install(NewInstallation(name: "Comet", installer: setup, isSandboxed: false, launcher: recipe)).bottle
+        let id = try await test.test.runner.install(NewInstallation(name: "Comet", installer: setup, sandbox: .off, launcher: recipe)).bottle
         try TestRegistryLauncher.fill(test.store.paths(id))
         _ = try await test.test.runner.stop(id)
 

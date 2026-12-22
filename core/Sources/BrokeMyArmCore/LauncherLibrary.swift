@@ -200,11 +200,11 @@ struct LauncherLibraryReader {
         var result = LauncherLibrary()
         guard let games = library.registry, let match = games.key.wholeMatch(of: /HKEY_(CURRENT_USER|LOCAL_MACHINE)\\(.+)/) else { return result }
         let isShared = match.1 == "LOCAL_MACHINE"
-        guard let data = try DirectoryHandle.open(prefix.path).read(isShared ? "system.reg" : "user.reg", limit: WineRegistry.fileLimit) else { return result }
         var paths = [String(match.2)]
         // Where Wine puts what 32-bit programs write there, and most launchers are.
         if isShared, let rest = paths[0].wholeMatch(of: /(?i)software\\(.+)/)?.1 { paths.append(#"Software\Wow6432Node\"# + rest) }
-        for key in paths.flatMap(WineRegistry(data: data).keys) {
+        let keys = try WineRegistry.keys(in: paths, file: isShared ? "system.reg" : "user.reg", of: DirectoryHandle.open(prefix.path))
+        for key in keys ?? [] {
             guard let path = key.texts[games.folder.lowercased()] else { continue }
             if let part = games.partOf, key.texts[part.lowercased()]?.isEmpty == false { continue }
             var id = key.name

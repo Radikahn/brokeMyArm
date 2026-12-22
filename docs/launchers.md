@@ -234,12 +234,15 @@ If one is worth more than that, write a recipe: see [Game launchers](../core/REA
 
 ## What others changed in Wine for launchers
 
-We haven't ported any of these, because we can't test them without the launchers. If something fails, look here first.
+We fixed two problems that others found with Steam, because a small program of our own shows them. `tests/connections-test.sh` checks both:
+
+- **Steam's window can't connect, with `0x3008` or `0x3016`** ([Wine bug 60704](https://bugs.winehq.org/show_bug.cgi?id=60704)). With some network filters, such as LuLu, macOS says that a new connection's local port is 0 until it's connected. Wine kept that 0, and Steam then refused the connection. Now Wine asks again once it's connected.
+- **Steam stops responding after many games** ([Wine bug 55705](https://bugs.winehq.org/show_bug.cgi?id=55705)). Wine could wait for at most 63 of a program's named pipes. From the 64th on, everything that uses COM hung. Now there's no such limit.
+
+We haven't ported these, because we can't test them without the launchers. If something fails, look here first.
 
 | Change | For | Where |
 |---|---|---|
-| Wait for more than 64 pipes | Steam after many games | [Wine bug 55705](https://bugs.winehq.org/show_bug.cgi?id=55705) |
-| Read a connection's port once it's connected | Steam with a network filter | [Wine bug 60704](https://bugs.winehq.org/show_bug.cgi?id=60704) |
 | Keep named keys | Epic Games Launcher's sign-in | [Alloy 0022](https://github.com/FlakeIdea/alloy/tree/main/patches/wine) |
 | Add switches to `QTWEBENGINE_CHROMIUM_FLAGS` | GOG Galaxy's black window | [Soju](https://github.com/BCD1210/soju/blob/main/patches/chromium-flags-append.patch) |
 | Pass on a packet's TOS and TTL | Valve's network code in games | [Alloy 0020](https://github.com/FlakeIdea/alloy/tree/main/patches/wine) |

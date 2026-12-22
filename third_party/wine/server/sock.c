@@ -1425,6 +1425,13 @@ static void sock_poll_event( struct fd *fd, int event )
         }
         else if (event & POLLOUT)
         {
+            union unix_sockaddr unix_addr;
+            socklen_t unix_len = sizeof(unix_addr);
+
+            /* With some network filters, macOS reports local port 0 until the socket is connected. */
+            if (!getsockname( get_unix_fd( fd ), &unix_addr.addr, &unix_len ))
+                sock->addr_len = sockaddr_from_unix( &unix_addr, &sock->addr.addr, sizeof(sock->addr) );
+
             sock->state = SOCK_CONNECTED;
             sock->connect_time = current_time;
             sock->errors[AFD_POLL_BIT_CONNECT_ERR] = 0;

@@ -25,6 +25,11 @@ struct MoreLauncherTests {
     }
     private func registry(_ keys: String...) throws { try put("system.reg", "WINE REGISTRY Version 2\n\n" + keys.joined()) }
 
+    @Test func whichWorkInTheSandbox() throws {
+        #expect(Self.recipes.launchers.filter(\.worksInSandbox).map(\.id).sorted() == ["ea-app", "steam"])
+        #expect(try recipe("steam").sandboxNote == nil && recipe("battle-net").sandboxNote == "Nobody has tried Battle.net in the sandbox yet.")
+    }
+
     // MARK: Reading the registry's file
 
     private func keys(_ text: String, in path: String = #"Software\A"#) -> [WineRegistry.Key] { WineRegistry(data: Data(text.utf8)).keys(in: path) }

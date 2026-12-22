@@ -55,14 +55,14 @@ struct InternetTests {
         _ = try await second
     }
 
-    @Test func aLauncherCanUseIt() async throws {
+    @Test func aLauncherCanDoWithoutTheSandbox() async throws {
         let test = try await TestServer(launcher: TestLauncher.recipe)
         let setup = try test.test.directory.file("downloads/MoonbaseSetup.exe", PEBuilder().build())
-        async let answer = test.call("install_launcher", ["launcher": "moonbase", "installer": .string(setup.path), "internet": true])
+        async let answer = test.call("install_launcher", ["launcher": "moonbase", "installer": .string(setup.path), "sandbox": false])
         let question = try await test.person(says: true)
-        #expect(question.message.contains("No real launcher has been tried"), "\(question.message)")
+        #expect(question.message.contains("without a sandbox") && !question.message.contains("Nobody has tried"), "\(question.message)")
         _ = try await answer
-        #expect(try test.store.bottle(named: "Moonbase").settings.sandboxLevel == .withInternet)
+        #expect(try test.store.bottle(named: "Moonbase").settings.sandboxLevel == .off)
         try await test.started()
         test.test.wine.state.withLock { $0.programs.last }?.end(.exited(0))
     }

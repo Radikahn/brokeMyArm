@@ -2,18 +2,23 @@
 
 People install a launcher such as Steam in a bottle, sign in there and download the games they own. The launcher starts them, so their copy protection works the way the publisher intends.
 
-**No real launcher has been tried yet.** Everything here about real launchers comes from public sources, read on 22 December 2026. What we have tested is a pretend launcher of our own that does the same difficult things (see [Our test](#our-test)).
+**Steam and the EA app work.** The owner of this repo tried both on 22 December 2026. Nobody has tried the other four yet. What this page says about them comes from public sources, read on the same day.
 
-## What we expect
+## What works
+
+Tried on macOS 27.3 with our own engine (`local-wine-12.0-rc3-dxmt-0.81-19d0c761`), in the sandbox with internet:
 
 | | Steam | EA app |
 |---|---|---|
-| Installs | Likely | Likely |
-| Shows its window | Only on an engine that adds switches to its browser | Same |
-| Signs in | Likely | Likely |
-| Downloads games | Likely | Likely |
-| Plays games without anti-cheat | Depends on the game | Depends on the game |
+| Installs and updates itself | Yes | Yes |
+| Shows its window | Yes, [the first way](#the-biggest-obstacle-the-window-stays-black) | Same |
+| Signs in | Yes, and stays signed in | Same |
+| Keeps its games in a folder on the Mac | Yes, also downloads them there | The folder can be chosen. Nobody has downloaded a game yet |
+| Uses a game that is already on the Mac | Not tried | Yes, once [the game's own setup has run](#a-game-that-is-already-on-the-mac) |
+| Plays a game | You Have to Win the Game: 32-bit, OpenGL, full screen | Need for Speed: Hot Pursuit Remastered: 64-bit, Direct3D 11. The EA app's licence check and saved games in the cloud work |
 | Plays games with kernel anti-cheat | No | No: this rules out recent Battlefield and EA Sports FC games |
+
+This is what we expect of the others:
 
 | | GOG Galaxy | Epic Games Launcher | Ubisoft Connect | Battle.net |
 |---|---|---|---|---|
@@ -24,17 +29,31 @@ People install a launcher such as Steam in a bottle, sign in there and download 
 
 [Soju](https://github.com/BCD1210/soju/blob/main/README.md) reports GOG Galaxy, Epic and Battle.net signing in and playing on Apple silicon, and Ubisoft Connect up to its sign-in window. It uses CodeWeavers' Wine 11 with changes of its own, so this shows what is possible, not what our engine does.
 
-A launcher needs the internet. Without the sandbox, which is the default, everything in its bottle can also reach the person's files. In the **sandbox with internet** it can't. Our pretend launcher works there, but nobody has tried a real one: see [Trying it in the sandbox](#trying-it-in-the-sandbox).
+A launcher needs the internet, so it runs in the **sandbox with internet**, unless the person chooses none. There, the launcher and its games can't reach the person's other files. See [In the sandbox](#in-the-sandbox).
+
+### What only the real ones showed
+
+Our pretend launcher passed all its tests before. These problems came up in the first two hours with the real ones, and are fixed:
+
+| What happened | Why | Where we fixed it |
+|---|---|---|
+| Steam's first update waited a minute for each connection | The sandbox didn't let programs ask macOS which of a server's addresses to try first. The ones of IPv6 came first, and led nowhere | `tools/sandbox/sandboxed-wine` |
+| The EA app was installed, but didn't open from here | It lives in a folder with its version as the name, and makes a Windows link to that | `WindowsLink.swift` |
+| A game that the EA app plays wasn't in our list | It was in a folder that isn't the EA app's own. The registry has it | `recipes/ea-app/launcher.json` |
+| A game's sound repeated, it stuttered, and its sound settings froze or crashed it | It mixes its sound in a thread with the lowest priority, and Wine gave that one the Mac's slow cores | Engine, `low-priority-threads` |
+| The second display was black during a game | Wine made all displays black when a game changed the mode of one | Engine |
+| One or two processor cores were busy all the time | macOS wanted to fill in passwords in Wine's windows, and the sandbox didn't let it start the service for that. It tried again without end | Engine |
+| Changing the engine of the EA app's bottle failed | The EA app starts with Windows, so it opened during the change | `WindowsSetup.swift` |
 
 ## The tools that installers are made with
 
-Installers of free software, made with the same tools as the launchers' ones, run in the sandbox (22 December 2026, `core/installers-test.sh`). No launcher's own installer has been run.
+Steam's and the EA app's own installers run in the sandbox with internet: the owner clicked through both. Before that, we had tried installers of free software that are made with the same tools (`core/installers-test.sh`). They run in the sandbox too:
 
 | Launcher's installer | Made with, as far as is known | Tried instead | Result |
 |---|---|---|---|
 | Steam's | NSIS, 32-bit | NSIS 3.13's setup program | Installs, clicked through |
 | GOG's offline installers | Inno Setup, 32-bit | Inno Setup 6.7.4's setup program | Installs, clicked through |
-| EA's | WiX Burn bundle with a .NET window | WiX 3.14.1's `wix314.exe` | Its .NET code runs with Mono and opens a window; silent mode (`/quiet`) installs. Its window draws correctly: under `tools/game-test`, the picture it hands to Windows shows every tile and label, with WPF's hardware drawing on or off, in spite of OpenGL errors in Wine's log. Nobody has seen it on a screen or clicked it |
+| EA's | WiX Burn bundle with a .NET window | WiX 3.14.1's `wix314.exe` | Its .NET code runs with Mono and opens a window; silent mode (`/quiet`) installs. Its window draws correctly: under `tools/game-test`, the picture it hands to Windows shows every tile and label, with WPF's hardware drawing on or off, in spite of OpenGL errors in Wine's log |
 
 An installer that starts its program when it's done keeps the installation going until that program is closed.
 
@@ -44,7 +63,7 @@ Steam and the EA app draw their pages with an embedded Chromium browser. Chromiu
 
 Reports of a black Steam window with this combination: [Wine bug 60263](https://bugs.winehq.org/show_bug.cgi?id=60263), [DXMT issue 141](https://github.com/3Shain/dxmt/issues/141), [Gcenx issues 170](https://github.com/Gcenx/macOS_Wine_builds/issues/170) and [174](https://github.com/Gcenx/macOS_Wine_builds/issues/174). The Windows programs start and sign-in works behind the black picture, so a black window doesn't mean the launcher is broken.
 
-There are two ways out. Our engine has both, and each launcher's bottle has a setting that chooses, because nobody can tell which one works better before trying the real launcher. In the app, the launcher's page has **Its window stays black or empty** with the button **Try the Second Way**. It quits the launcher, changes the setting and opens the launcher again. In a terminal, quit the launcher first, run this and open it again:
+There are two ways out. Our engine has both, and each launcher's bottle has a setting that chooses. Steam and the EA app work with the first one, which is the default. Nobody has tried the second with them. In the app, the launcher's page has **Its window stays black or empty** with the button **Try the Second Way**. It quits the launcher, changes the setting and opens the launcher again. In a terminal, quit the launcher first, run this and open it again:
 
 ```sh
 bma launcher browser "Steam" separate-process   # way 2; one-process is way 1, the default
@@ -61,7 +80,7 @@ An assistant does the same with `launcher_browser` of `update_bottle`.
 | `upc.exe` (Ubisoft Connect), `Battle.net.exe` | `--no-sandbox --in-process-gpu --disable-gpu` | [Alloy](https://github.com/FlakeIdea/alloy/blob/main/patches/wine/0028-kernelbase-ubisoft-connect-browser-in-process-gpu.patch) added them after reports of empty windows. It doesn't say whether that helped |
 | `EADesktop.exe` | `--in-process-gpu` | [Alloy](https://github.com/FlakeIdea/alloy/blob/main/patches/wine/0037-kernelbase-ea-app-in-process-gpu.patch). With `--disable-gpu` as well, its window stayed empty |
 
-None of these reports used Wine 12, and they don't agree on the best set for Steam. Others replace `steamwebhelper.exe` with a program of their own. We don't: Steam puts the original back when it updates.
+None of these reports used Wine 12, and they don't agree on the best set for Steam. The first set and the EA app's work in our engine. The EA app starts itself again after an update or a sign-in, and keeps its switch. Others replace `steamwebhelper.exe` with a program of their own. We don't: Steam puts the original back when it updates.
 
 GOG Galaxy ignores such switches, and the Epic Games Launcher is reported not to need any. Their recipes have none, so the setting changes nothing for them.
 
@@ -82,7 +101,7 @@ We ran `cefclient`, the sample program of the Chromium Embedded Framework, in th
 
 - "Works" means that the page draws, follows the window's new size, takes a click and typed text, opens a second window and quits with no process left. Clicks and keys came from Windows' `SendInput`, not from the Mac's mouse and keyboard.
 - Only the 64-bit 126 run without switches stayed open for a minute. The others were closed after 20 to 30 seconds.
-- The display was off, so nobody has seen the picture on the screen. For way 2, that leaves one link unproven: the page was drawn in the GPU process, and the window had a layer of the right size showing that process's context, but what macOS put there couldn't be read. With the display on, `engine/window-test/remote-test.sh` checks that link.
+- The display was off. With it on, `engine/window-test/remote-test.sh` passes, so what another process draws into a window also shows on the screen.
 - `cefclient` isn't `steamwebhelper`. This shows what the engine can do, not that a real launcher will.
 
 ## Steam
@@ -93,8 +112,8 @@ We ran `cefclient`, the sample program of the Chromium Embedded Framework, in th
 | Installer | `SteamSetup.exe`, 32-bit. It only installs an updater, which downloads the rest at the first start | [Winetricks](https://github.com/Winetricks/winetricks/blob/master/src/winetricks) (`load_steam`) |
 | Folder | `C:\Program Files (x86)\Steam`, also since the client is 64-bit | [Winetricks](https://github.com/Winetricks/winetricks/blob/master/src/winetricks), [Gcenx issue 170](https://github.com/Gcenx/macOS_Wine_builds/issues/170) from September 2026 |
 | Windows version | 64-bit Windows 10 or 11, since 2026. Wine 12 says it's Windows 10 unless told otherwise | [Report on the change](https://www.club386.com/?p=125304) |
-| Browser | `steamwebhelper.exe` in `bin\cef\cef.win7x64`, 64-bit | [DXMT issue 141](https://github.com/3Shain/dxmt/issues/141) |
-| Service | "Steam Client Service", for installing games' extras. Steam also runs without it | Assumed |
+| Browser | `steamwebhelper.exe` in `bin\cef\cef.win64`, 64-bit | The real Steam, 22 December 2026 |
+| Service | "Steam Client Service", for installing games' extras. `steamservice.exe` runs; Steam's log says once that it failed to start, and nothing is missing | The real Steam |
 | Fonts | Arial and Times New Roman. macOS has both, and Wine uses the Mac's fonts | [Wine bug 37110](https://bugs.winehq.org/show_bug.cgi?id=37110) |
 | .NET, Visual C++ | Not needed for Steam. It installs what each game needs before the first start | Assumed |
 | Start a game | `steam.exe -applaunch ID` | [Valve](https://developer.valvesoftware.com/wiki/Command_line_options) |
@@ -120,13 +139,14 @@ Advice that looks useful but is out of date: `-no-cef-sandbox`, `-cef-disable-gp
 |---|---|---|
 | Official page | <https://www.ea.com/ea-app> | |
 | Installer | `EAappInstaller.exe`, about 2 MB. It downloads the rest, about 2.5 GB when installed | [Unifideck](https://github.com/mubaraknumann/unifideck/blob/staging/docs/feasibility/ea.md) |
-| Folder | `C:\Program Files\Electronic Arts\EA Desktop\EA Desktop` | [Heroic](https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/blob/main/src/common/sideload_presets.ts) |
+| Folder | `C:\Program Files\Electronic Arts\EA Desktop\EA Desktop`. That is a link to `EA Desktop\VERSION\EA Desktop`, which changes with each update | [Heroic](https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/blob/main/src/common/sideload_presets.ts), the real EA app, 22 December 2026 |
 | Programs | `EALauncher.exe` starts `EADesktop.exe`, which holds the browser. Its helpers are called `EACefSubProcess.exe` | [Unifideck](https://github.com/mubaraknumann/unifideck/blob/staging/docs/feasibility/ea.md), [Alloy](https://github.com/FlakeIdea/alloy/blob/main/patches/wine/0037-kernelbase-ea-app-in-process-gpu.patch) |
 | Service | `EABackgroundService`. If it's missing, the app asks to be installed again and again | [CodeWeavers' forum](https://www.codeweavers.com/compatibility/crossover/forum/ea-app?msg=348782) |
 | .NET | Its installer needs Mono, which our engines include | [Wine bug 56266](https://bugs.winehq.org/show_bug.cgi?id=56266) |
 | Fonts | Its browser crashed without Microsoft's core fonts. macOS has those | [Wine bug 56266](https://bugs.winehq.org/show_bug.cgi?id=56266) |
 | Start a game | `EALauncher.exe "origin2://game/launch?offerIds=ID&autoDownload=1"`, which also offers to download it | [Lutris](https://github.com/lutris/lutris/blob/master/lutris/services/ea_app.py) |
-| Quit | No option is known. Its own menu works, or force quit | |
+| Quit | No option is known. Its own menu works, or force quit. It stays signed in after a force quit | |
+| Starts with Windows | `EALauncher.exe -silentOs`, in the registry's `Run` key. Wine doesn't start those programs when it opens another one | The real EA app |
 | List of games | One folder per game in `C:\Program Files\EA Games`, each with `__Installer\installerdata.xml` | [Lutris](https://github.com/lutris/lutris/blob/master/lutris/services/ea_app.py) |
 | Another folder for games | `user.downloadinplacedir` in `AppData\Local\Electronic Arts\EA Desktop\user_*.ini` | [Mod Organizer](https://github.com/ModOrganizer2/modorganizer-basic_games/blob/master/eadesktop_utils.py) |
 | Games elsewhere | `InstallLocation` of each program under `Uninstall` in the registry. The EA app keeps games in folders that were chosen before | The real EA app, 22 December 2026 |
@@ -138,6 +158,7 @@ Known failures:
 | What happens | Cause and fix |
 |---|---|
 | Empty window, or none | See above |
+| One `EACefSubProcess.exe` crashes about 20 seconds after each start | Not known. The EA app starts another one and goes on |
 | The window flashes white, most of all its title bar | Reported with other builds of Wine since 11.16: painting a part of a window with GDI hides its picture until the next frame ([Wine bug 60282](https://bugs.winehq.org/show_bug.cgi?id=60282)). Our engine doesn't do that to Direct3D 10 and 11, whether the app or its browser's own process draws. `engine/window-test/flash-test.sh` checks that. A picture that OpenGL draws into the painted window itself still flashes |
 | Black sign-in window with Wine Staging | A Staging patch we don't have ([Wine bug 59918](https://bugs.winehq.org/show_bug.cgi?id=59918)) |
 | A game doesn't start | With more than about 32,000 characters of environment variables ([Wine bug 56941](https://bugs.winehq.org/show_bug.cgi?id=56941)). We pass on very few |
@@ -247,7 +268,7 @@ Known failures:
 
 Rockstar's launcher, itch, Amazon Games and others have no recipe. They can be installed like a game whose installer needs the internet:
 
-1. In the app, add a game with the launcher's installer and set what it can reach to **No sandbox** or **Sandbox with internet**. In the second, its programs can't reach your files, but no real launcher has been tried there (see [Trying it in the sandbox](#trying-it-in-the-sandbox)). Choose a folder for games if they should go on another disk. It becomes drive D:. An assistant can do the same with `install_game`: `internet` for the sandbox with internet or `sandbox` off, and `folder`.
+1. In the app, add a game with the launcher's installer and set what it can reach to **Sandbox with internet**. Its programs can't reach your files there. If something doesn't work, try **No sandbox**. Choose a folder for games if they should go on another disk. It becomes drive D:. An assistant can do the same with `install_game`: `internet` for the sandbox with internet or `sandbox` off, and `folder`.
 2. Click through the installer. If the launcher opens, quit it from its own menu. Then choose the launcher's program as the "game".
 3. Press **Play**, sign in, and install and start games in the launcher's own window.
 
@@ -295,17 +316,17 @@ It can't show that a real launcher works. Its pages are one colour drawn with Di
 
 `tests/chromium-test.sh ENGINE` runs real Chromium, as under [What real Chromium did](#what-real-chromium-did).
 
-## The first real try
+## Setting one up
 
-Do Steam first, then the EA app. The others come after that, best in this order: Ubisoft Connect, Battle.net, GOG Galaxy, Epic. You need an engine of our own (`engine/build.sh` makes one, and this Mac has one already: `local-wine-12.0-rc3-…` under Settings > Engines) and the app built with `app/build.sh`. Both go the same way up to the launcher's window. In the commands, `bma` is `app/build/BrokeMyArm.app/Contents/MacOS/bma`.
+You need an engine of our own (`engine/build.sh` makes one) and the app built with `app/build.sh`. In the commands, `bma` is `app/build/BrokeMyArm.app/Contents/MacOS/bma`. For a launcher that nobody has tried, best go in this order: Ubisoft Connect, Battle.net, GOG Galaxy, Epic.
 
 ### Steam
 
 1. In the app, **File > Install a Launcher**, choose Steam, **Open Page** and download `SteamSetup.exe`.
-2. **Choose…** the file, leave the games in a folder on this Mac (`~/Games/Steam`, drive D:), leave **What it can reach** on **No sandbox**, **Install Without the Sandbox**. If it warns that the engine can't show a launcher's pages, stop and get a newer engine.
+2. **Choose…** the file, leave the games in a folder on this Mac (`~/Games/Steam`, drive D:) and press **Install in the Sandbox**. If it warns that the engine can't show a launcher's pages, stop and get a newer engine.
 3. Click through the installer. Steam then updates itself for a few minutes and shows its sign-in window. Sign in.
-4. In Steam, **Settings > Storage**, add drive D: and make it the default. Install a small game you own that has no anti-cheat.
-5. The game appears on the Steam page and in All Games. Press **Play**. Quit it from its own menu, then check that Steam still runs.
+4. In Steam, **Settings > Storage**, add drive D: and make it the default. Install a game without anti-cheat.
+5. The game appears on the Steam page and in All Games. Press **Play**.
 
 When something fails, the Steam page has **Show Logs**, the engine and **Advanced** (log detail). **Stop Everything** is in the ⋯ menu at the top right, and in the question that **Quit…** asks. `bma launcher games Steam` says what the app sees.
 
@@ -323,10 +344,10 @@ When something fails, the Steam page has **Show Logs**, the engine and **Advance
 ### EA app
 
 1. **File > Install a Launcher**, choose EA app, **Open Page**, download `EAappInstaller.exe`.
-2. **Choose…** the file, keep the games folder (`~/Games/EA app`) and **No sandbox**, **Install Without the Sandbox**.
+2. **Choose…** the file, keep the games folder (`~/Games/EA app`) and press **Install in the Sandbox**.
 3. Click through. It downloads about 2.5 GB, then shows its sign-in window. Sign in.
-4. In its settings, set the download location to a folder on drive D:. Install a small game without kernel anti-cheat.
-5. The game appears on the EA app page. Press **Play**. Quit it from its own menu, then check that the EA app still runs. It has no known way to be asked to quit: use its own menu, or **Stop Everything**.
+4. In its settings, set the download location to a folder on drive D:.
+5. Its games appear on the EA app page. Press **Play**. To quit the EA app, use its own menu, or **Stop Everything**: there is no known way to ask it.
 
 A game that is still downloading may already look ready in our list, because the EA app's own list is encrypted.
 
@@ -340,18 +361,28 @@ A game that is still downloading may already look ready in our list, because the
 | Download stalls | Free space on the page's Drives | Pause and resume; quit Tailscale; **Stop Everything** |
 | Play does nothing | The log | Start the game in the EA app itself |
 
-### Trying it in the sandbox
+### A game that is already on the Mac
 
-Do this once the launcher works without the sandbox, so that you know which of the two is to blame when something fails.
+The EA app has no button for this, but it knows a game once the game's own setup has run. Every EA game brings that along. With the game in `/Volumes/Games/Road Racer`:
 
-1. Quit the launcher, and **Stop Everything** if something still runs.
-2. On its page, under **Safety**, set **Access** to **Sandbox with internet**. If it warns that the engine's Wine is too old for secure connections, change the engine first. If the games folder is also used by another bottle, both need the same setting.
-3. Open the launcher. Look at the sign-in, a download, a game, and whether the launcher sees the game end.
-4. To go back, stop it and choose **No sandbox**. That asks first, because everything that ran there can then reach your files.
+```sh
+bma stop "EA app"
+bma folder add "EA app" /Volumes/Games --letter E
+bma run "EA app" 'E:\Road Racer\__Installer\Touchup.exe' -- install -locale en_US -installPath 'E:\Road Racer' -autologging
+bma launcher open "EA app"
+```
 
-What ran without the sandbox could already reach everything, so this only protects you from then on. For a clean start, install the launcher again and choose **Sandbox with internet** before you install.
+`__Installer/installerdata.xml` names the program and its arguments under `touchup`. The setup also installs what the game needs, such as DirectX and Visual C++, and writes a log into the game's folder.
 
-Our own logs don't show what macOS refused, so the app can't tell you. The Mac's log does. Run these right after a failure:
+In Steam, add the folder as a drive in the same way, then add that drive under **Settings > Storage**. Steam finds the games in `SteamLibrary` there. Nobody has tried that yet.
+
+## In the sandbox
+
+Everything that Steam, the EA app and their two games did above worked in the sandbox with internet.
+
+- **To change it,** stop the launcher. On its page, under **Safety**, **Access** has the two levels. If the games folder is also used by another bottle, both need the same setting.
+- **What ran without the sandbox could already reach everything,** so turning it on later only protects you from then on. For a clean start, install the launcher again in the sandbox.
+- **If something fails,** find out what macOS refused. Our own logs don't show it, but the Mac's log does. Run these right after it:
 
 ```sh
 # Services of the Mac that the sandbox keeps closed:
@@ -360,4 +391,4 @@ log show --last 5m --predicate 'process == "launchd" AND eventMessage CONTAINS "
 log show --last 5m --predicate 'process == "kernel" AND eventMessage CONTAINS "Sandbox:" AND eventMessage CONTAINS "deny"'
 ```
 
-Some refusals are normal, and Wine works without what it asked for. Compare with the same minutes of a start that worked. The keychain (`com.apple.SecurityServer`) stays closed on purpose. Before anyone opens another service in `tools/sandbox/sandboxed-wine`, find out what else it gives away.
+Some refusals are normal, and Wine works without what it asked for. With both launchers, these are the most frequent: `com.apple.diagnosticd` (one for each line that macOS' own code writes to the Mac's log), `com.apple.lsd.modifydb`, `com.apple.iohideventsystem`, `com.apple.logd`, `com.apple.tccd` and `com.apple.PowerManagement.control`. If one is refused hundreds of times a second, something tries again without end, which keeps the processor busy: that is how we found the trouble with passwords above. The keychain (`com.apple.SecurityServer`) stays closed on purpose. Before anyone opens another service in `tools/sandbox/sandboxed-wine`, find out what else it gives away.

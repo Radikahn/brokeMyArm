@@ -13,8 +13,7 @@ public final class LauncherInstallModel: Identifiable {
     public var usesGamesFolder = true
     public var folder: URL
     public var engine: String?
-    /// Without the sandbox, until someone has tried a real launcher in it.
-    public var sandbox = SandboxLevel.off
+    public var sandbox = SandboxLevel.withInternet
     @ObservationIgnored private let model: AppModel
 
     init(recipe: LauncherRecipe, installer: URL?, model: AppModel) {
@@ -24,8 +23,6 @@ public final class LauncherInstallModel: Identifiable {
         folder = suggestedGamesFolder(for: recipe)
         engine = model.engines.first(where: \.showsLaunchers)?.id ?? model.engines.first?.id
     }
-
-    static let untried = "Nobody has tried a real launcher in the sandbox yet. If something doesn't work, turn the sandbox off on the launcher's page."
 
     /// Something that stops the installation, or nil.
     var problem: String? {
@@ -128,7 +125,11 @@ public struct LauncherInstallSheet: View {
             .scrollDisabled(true)
             .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 6) {
-                FootNote(text: sheet.sandbox == .off ? "Only go on if you trust \(name) and every game that it installs." : LauncherInstallModel.untried, isWarning: true)
+                if sheet.sandbox == .off {
+                    FootNote(text: "Only go on if you trust \(name) and every game that it installs.", isWarning: true)
+                } else if let note = sheet.recipe.sandboxNote {
+                    FootNote(text: "\(note) If something doesn't work, turn the sandbox off on its page.")
+                }
                 ForEach(sheet.warnings, id: \.self) { FootNote(text: $0, isWarning: true) }
                 if let problem = sheet.problem, sheet.installer != nil || model.engines.isEmpty { FootNote(text: problem, isWarning: true) }
             }

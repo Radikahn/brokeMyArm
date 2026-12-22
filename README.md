@@ -7,7 +7,7 @@ An open source macOS app for running Windows games and programs on Apple silicon
   <img alt="The library, with four games, and two more that a launcher installed" src="docs/images/library.png">
 </picture>
 
-**Status:** early, and you have to build it yourself. The first game, Need for Speed: Most Wanted (2012), is playable with sound, saved games and an Xbox controller. [Its recipe](recipes/nfs-most-wanted-2012/README.md) installs it. Game launchers are built and tested with a pretend launcher of our own, but nobody has tried a real one yet.
+**Status:** early, and you have to build it yourself. Need for Speed: Most Wanted (2012) plays with sound, saved games and an Xbox controller, and [its recipe](recipes/nfs-most-wanted-2012/README.md) installs it. [Steam and the EA app work](docs/launchers.md#what-works), and each has played a game. Nobody has tried the other four launchers yet.
 
 ## What it does
 
@@ -35,7 +35,7 @@ That engine runs games that use DirectX 10 and 11. Launchers and windows of any 
 ## More
 
 - [App](app/README.md): everything it can do
-- [Launchers](docs/launchers.md): what we expect of each one, and what to do when it fails
+- [Launchers](docs/launchers.md): what works, how to set one up, and what to do when it fails
 - [Command line and assistants](core/README.md): `bma` and the MCP server
 - [Engine](engine/README.md): Wine and DXMT from source, and what we changed
 - [Plan](docs/PLAN.md): how it works, decisions and stages

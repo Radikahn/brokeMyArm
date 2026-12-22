@@ -28,6 +28,15 @@ struct EngineInstallTests {
         #expect(list.allSatisfy { $0.downloadSize > 200_000_000 && $0.neededSpace > $0.installedSize + $0.downloadSize && !$0.purpose.isEmpty })
     }
 
+    /// What tells a person which engine to use for what.
+    @Test func whatAnEngineIsGoodFor() throws {
+        func purpose(_ features: [String]?) -> String { Engine.purpose(id: "own", manifest: EngineManifest(manifestVersion: 1, features: features)) ?? "" }
+        #expect(purpose(["browser-arguments"]).contains("for launchers"))
+        for features in [nil, [], ["resizable-desktop"]] { #expect(purpose(features).contains("can't show launchers")) }
+        for id in [Engine.provenID, Engine.testID] { #expect(Engine.purpose(id: id, manifest: nil)?.contains("can't show launchers") == true) }
+        #expect(Engine.purpose(id: "other", manifest: nil) == nil)
+    }
+
     @Test func installsWithProgress() async throws {
         let steps = Mutex<[EngineProgress]>([])
         let engine = try await installer.install("wine-8.16-3shain") { step in steps.withLock { $0.append(step) } }

@@ -81,11 +81,45 @@ let libraryChecks = [
         try app.see("Add your first game")
     },
     Check(name: "no-engine", hasEngines: false) { app in
-        try app.see("No engine is installed")
+        try app.see("Install an engine")
         try app.checkLabels("the library without an engine")
-        try app.main { try app.samples.addEngineFiles() }
-        try app.press("Look Again")
+        // Built in Terminal meanwhile: it's found when the person comes back.
+        try app.main {
+            try app.samples.addEngineFiles()
+            NSApp.delegate?.applicationDidBecomeActive?(Notification(name: NSApplication.didBecomeActiveNotification))
+        }
+        try app.see("Add your first game")
+    },
+    Check(name: "games-without-engine", prepare: { samples in
+        _ = try await samples.addAll()
+        for engine in [Samples.oldEngine, Samples.newEngine] { try FileManager.default.removeItem(at: samples.test.directory.path("engines/\(engine)")) }
+        await samples.model.reloadEngines()
+    }) { app in
+        try app.see("No engine is installed")
+        try app.checkLabels("the library with games and no engine")
+        try app.press("Install Engine")
         try app.seeNo("No engine is installed")
+        try app.expect("an engine") { app.model.engines.count == 1 }
+    },
+    Check(name: "find-and-sort", prepare: { _ = try await $0.addAll() }) { app in
+        let names: @MainActor @Sendable () -> [String] = { Driver.elements.compactMap(\.name).filter { $0.hasPrefix("Play ") } }
+        try app.menu("View", "Sort By", "Last Played")
+        try app.expect("the game played last first") { names().first == "Play Night Signal" && names().count == 4 }
+        try app.menu("View", "Sort By", "Name")
+        try app.expect("the games by name") { names().first == "Play Harbour Racer" }
+        try app.key("f")
+        try app.expect("the cursor in the search field") { NSApp.windows.contains { ($0.firstResponder as? NSTextView)?.isFieldEditor == true } }
+        try app.type("orbit", into: "Search games")
+        try app.expect("one game") { names() == ["Play Tiny Orbit"] }
+        try app.checkLabels("the library while searching")
+        try app.type("chess", into: "Search games")
+        try app.see("No Results")
+        try app.type("", into: "Search games")
+        try app.expect("every game") { names().count == 4 }
+        try app.key("1")
+        try app.key("f")
+        try app.title("All Games")
+        try app.expect("the cursor in the search field again") { NSApp.windows.contains { ($0.firstResponder as? NSTextView)?.isFieldEditor == true } }
     },
     Check(name: "library", prepare: { _ = try await $0.addAll() }) { app in
         try app.see("4 games")
@@ -96,9 +130,9 @@ let libraryChecks = [
         try app.title("All Games")
         try app.sidebar("Tiny Orbit")
         try app.title("Tiny Orbit")
-        try app.menu("Game", "Bottles")
+        try app.menu("View", "Bottles")
         try app.title("Bottles")
-        try app.menu("Game", "All Games")
+        try app.menu("View", "All Games")
         try app.title("All Games")
         try app.rightClick("Tiny Orbit", choose: "Show in Finder")
         try app.expectInFinder("orbit.exe")

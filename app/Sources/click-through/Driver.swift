@@ -33,7 +33,10 @@ struct Element {
     /// What VoiceOver calls it.
     var name: String? {
         if let own = text("accessibilityLabel", "AXDescription") ?? text("accessibilityTitle", "AXTitle") { return own }
-        guard let title = ask("accessibilityTitleUIElement", "AXTitleUIElement") as? NSObject else { return nil }
+        guard let title = ask("accessibilityTitleUIElement", "AXTitleUIElement") as? NSObject else {
+            // The search field of a toolbar has nothing else, and VoiceOver reads this.
+            return subrole == "AXSearchField" ? text("accessibilityPlaceholderValue", "AXPlaceholderValue") : nil
+        }
         let element = Element(object: title)
         return element.text("accessibilityLabel", "AXDescription") ?? element.value
     }

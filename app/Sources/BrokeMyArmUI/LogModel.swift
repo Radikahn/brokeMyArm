@@ -76,6 +76,8 @@ public final class LogModel {
     public var severity: LogSeverity? { didSet { if severity != oldValue { restart() } } }
     public var program: String? { didSet { if program != oldValue { restart() } } }
     public var search = "" { didSet { if search != oldValue { restart() } } }
+    /// Puts the cursor in the search field, once.
+    var wantsSearch = false
     public private(set) var problem: String?
 
     /// A test's windows are never on the screen, so it says that they are.

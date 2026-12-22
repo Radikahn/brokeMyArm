@@ -46,7 +46,8 @@ let launcherChecks = [
         try app.press("Quit Lunar Drift")
         try app.press("Quit Game")
         try app.expect("only the game ended") { test.wine.state.withLock { $0.signals.map(\.pid) } == [2] }
-        try app.press("Quit Moonbase")
+        try app.menu("Game", "Open Moonbase")
+        try app.menu("Game", "Quit Moonbase…")
         try app.press("Quit")
         try app.expect("asked to quit") { test.wine.state.withLock { $0.specs.last?.arguments.last == "-shutdown" } }
         try app.sidebar("All Games")

@@ -1,13 +1,21 @@
 import BrokeMyArmCore
 import SwiftUI
 
-/// Every bottle: what's in it, and creating, renaming, copying and deleting them.
-struct BottlesPage: View {
+/// Every bottle: what's in it, and creating, renaming, copying and deleting them. A
+/// bottle is one short row, and a click on it shows the rest.
+public struct BottlesPage: View {
     let model: AppModel
     @State private var sizes: [Bottle.ID: Int64] = [:]
     @State private var sheet: NameSheet.Purpose?
+    @State private var expanded: Set<Bottle.ID>
 
-    var body: some View {
+    /// - Parameter expanded: The bottles whose details show from the start.
+    public init(model: AppModel, expanded: Set<Bottle.ID> = []) {
+        self.model = model
+        _expanded = State(initialValue: expanded)
+    }
+
+    public var body: some View {
         Group {
             if !model.hasLoaded {
                 Color.clear
@@ -20,7 +28,11 @@ struct BottlesPage: View {
         .navigationTitle("Bottles")
         .navigationSubtitle(count == 0 ? "" : count == 1 ? "1 bottle" : "\(count) bottles")
         .toolbar {
-            ToolbarItem { Button("New Bottle", systemImage: "waterbottle") { sheet = .create }.help("Make an empty bottle").disabled(model.engines.isEmpty) }
+            ToolbarItem {
+                // With its name, because the plus next to it adds a game.
+                Button("New Bottle", systemImage: "waterbottle") { sheet = .create }
+                    .labelStyle(.titleAndIcon).help("Make an empty bottle").disabled(model.engines.isEmpty)
+            }
         }
         .sheet(item: $sheet) { NameSheet(purpose: $0, model: model) }
         // Again when a program ends, because it may have written a lot.
@@ -31,12 +43,8 @@ struct BottlesPage: View {
 
     private var empty: some View {
         CenteredPage {
-            VStack(spacing: 14) {
-                Image(systemName: "waterbottle").font(.system(size: 56, weight: .light)).foregroundStyle(.secondary).accessibilityHidden(true)
-                Text("No bottles yet").font(.title.weight(.semibold))
-                Text("A bottle is a separate Windows. Adding a game makes one for it.")
-                    .foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                Button("New Bottle…") { sheet = .create }.controlSize(.large).padding(.top, 4).disabled(model.engines.isEmpty)
+            EmptyPage(symbol: "waterbottle", title: "No bottles yet", message: "A bottle is a separate Windows. Adding a game makes one for it.") {
+                Button("New Bottle…") { sheet = .create }.controlSize(.large).disabled(model.engines.isEmpty)
             }
             .padding(40)
         }
@@ -44,14 +52,24 @@ struct BottlesPage: View {
 
     private var list: some View {
         Form {
-            ForEach(model.damaged) { damaged in
-                Section { DamagedRow(damaged: damaged, size: sizes[damaged.id], model: model) }
+            if !model.damaged.isEmpty {
+                Section { ForEach(model.damaged) { DamagedRow(damaged: $0, size: sizes[$0.id], model: model) } }
             }
-            ForEach(model.bottles) { bottle in
-                Section { BottleRow(bottle: bottle, size: sizes[bottle.id], model: model) { sheet = $0 } }
+            if !model.bottles.isEmpty {
+                Section {
+                    ForEach(model.bottles) { bottle in
+                        BottleRow(bottle: bottle, size: sizes[bottle.id], model: model, isExpanded: isExpanded(bottle.id)) { sheet = $0 }
+                    }
+                } footer: {
+                    FootNote(text: "A bottle is a separate Windows. What happens in one doesn't change the others.")
+                }
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func isExpanded(_ id: Bottle.ID) -> Binding<Bool> {
+        Binding { expanded.contains(id) } set: { isOn in withAnimation(.snappy(duration: 0.2)) { if isOn { expanded.insert(id) } else { expanded.remove(id) } } }
     }
 
     private var measured: [String] {
@@ -74,6 +92,7 @@ private struct BottleRow: View {
     let bottle: Bottle
     let size: Int64?
     let model: AppModel
+    @Binding var isExpanded: Bool
     let ask: (NameSheet.Purpose) -> Void
     @State private var asksToDelete = false
     @State private var asksToStop = false
@@ -81,23 +100,39 @@ private struct BottleRow: View {
     private var isRunning: Bool { model.isBottleRunning(bottle.id) }
     private var isInstallation: Bool { bottle.settings.installation != nil }
 
+    private var launcher: LauncherStatus? { model.launcher(bottle.id) }
+    private var games: [GameEntry] { model.games.filter { $0.bottle.id == bottle.id } }
+
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(bottle.name).font(.headline)
-                if isRunning { Label("Running", systemImage: "circle.fill").foregroundStyle(.green).font(.subheadline).imageScale(.small) }
+        HStack(spacing: 10) {
+            Button { isExpanded.toggle() } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0)).accessibilityHidden(true)
+                    icon
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(bottle.name).lineLimit(1)
+                        HStack(spacing: 4) {
+                            if isRunning { StatusLabel.running } else if model.engine(for: bottle) == nil { StatusLabel.problem("Its engine is missing") }
+                            Text((isRunning || model.engine(for: bottle) == nil ? "· " : "") + contents).foregroundStyle(.secondary)
+                        }
+                        .font(.callout).lineLimit(1)
+                    }
+                    Spacer(minLength: 12)
+                    Text(sizeText(size)).foregroundStyle(.secondary).monospacedDigit().help("Size on disk")
+                }
+                .contentShape(Rectangle())
             }
-            Spacer()
+            .buttonStyle(.plain)
+            .accessibilityLabel("Details of \(bottle.name)")
+            .accessibilityValue((isExpanded ? "Expanded" : "Collapsed") + ", \(isRunning ? "running, " : "")\(contents), \(sizeText(size))")
             if isRunning { Button("Stop…") { asksToStop = true }.accessibilityLabel("Stop everything in \(bottle.name)") }
-            Button("Rename…") { ask(.rename(bottle)) }.accessibilityLabel("Rename \(bottle.name)")
-            Button("Duplicate…") { ask(.duplicate(bottle)) }
-                .disabled(isRunning || isInstallation)
-                .help(isRunning ? "Stop it first" : isInstallation ? "Finish the installation first" : "Make a copy with everything in it")
-                .accessibilityLabel("Duplicate \(bottle.name)")
-            Button("Delete…", role: .destructive) { asksToDelete = true }
-                .disabled(isRunning && !isInstallation)
-                .help(isRunning && !isInstallation ? "Stop it first" : "Delete the bottle and everything in it")
-                .accessibilityLabel("Delete \(bottle.name)")
+        }
+        .contextMenu {
+            Button("Rename…") { ask(.rename(bottle)) }
+            Button("Duplicate…") { ask(.duplicate(bottle)) }.disabled(!canDuplicate)
+            Divider()
+            Button("Delete…", role: .destructive) { asksToDelete = true }.disabled(!canDelete)
         }
         .confirmationDialog("Delete \(bottle.name)?", isPresented: $asksToDelete) {
             Button("Delete Bottle", role: .destructive) { Task { await model.deleteBottle(bottle.id) } }
@@ -109,8 +144,38 @@ private struct BottleRow: View {
         } message: {
             Text("This force quits every program in the bottle. Progress you haven't saved is lost.")
         }
-        LabeledContent("Games") {
-            if bottle.settings.games.isEmpty {
+        // Under the name, so that it's clear what they belong to.
+        if isExpanded { Group { details }.padding(.leading, 60) }
+    }
+
+    private var canDuplicate: Bool { !isRunning && !isInstallation }
+    private var canDelete: Bool { !isRunning || isInstallation }
+
+    @ViewBuilder private var icon: some View {
+        if let launcher {
+            GameIcon(image: model.icons.icon(for: launcher), size: 32, symbol: "shippingbox.fill")
+        } else {
+            GameIcon(image: games.first.flatMap { model.icons.icon(for: $0.programURL) }, size: 32, symbol: "waterbottle.fill")
+        }
+    }
+
+    /// What's in it, in a few words. A game with the bottle's own name isn't repeated.
+    private var contents: String {
+        if let launcher {
+            let count = launcher.library.games.count
+            return count == 0 ? "Launcher" : count == 1 ? "Launcher with 1 game" : "Launcher with \(count) games"
+        }
+        let names = bottle.settings.games.map(\.name)
+        if names.isEmpty { return isInstallation ? "Waiting for an installer" : "Empty" }
+        return names == [bottle.name] ? "1 game" : names.formatted(.list(type: .and))
+    }
+
+    @ViewBuilder private var details: some View {
+        LabeledContent(launcher == nil ? "Games" : "Launcher") {
+            if let launcher {
+                Button(launcher.recipe.name) { model.selection = .launcher(bottle.id) }
+                    .buttonStyle(.link).accessibilityHint("Shows the launcher's page")
+            } else if bottle.settings.games.isEmpty {
                 Text(isInstallation ? "Waiting for an installer" : "None").foregroundStyle(.secondary)
             } else {
                 VStack(alignment: .trailing, spacing: 2) {
@@ -123,7 +188,18 @@ private struct BottleRow: View {
         }
         LabeledContent("Engine", value: model.engine(for: bottle)?.displayName ?? "Missing: \(bottle.settings.engine ?? "none installed")")
         LabeledContent("Access", value: bottle.settings.sandboxLevel.name).help(bottle.settings.sandboxLevel.reach)
-        LabeledContent("Size on disk", value: sizeText(size))
+        HStack {
+            Button("Rename…") { ask(.rename(bottle)) }.accessibilityLabel("Rename \(bottle.name)")
+            Button("Duplicate…") { ask(.duplicate(bottle)) }
+                .disabled(!canDuplicate)
+                .help(isRunning ? "Stop it first" : isInstallation ? "Finish the installation first" : "Make a copy with everything in it")
+                .accessibilityLabel("Duplicate \(bottle.name)")
+            Spacer()
+            Button("Delete…", role: .destructive) { asksToDelete = true }
+                .disabled(!canDelete)
+                .help(canDelete ? "Delete the bottle and everything in it" : "Stop it first")
+                .accessibilityLabel("Delete \(bottle.name)")
+        }
     }
 
     /// Exactly what goes, in words.
@@ -142,9 +218,14 @@ private struct DamagedRow: View {
     @State private var asksToDelete = false
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Label("Damaged bottle", systemImage: "exclamationmark.triangle.fill").font(.headline).foregroundStyle(.orange)
-            Spacer()
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill").font(.title2).foregroundStyle(.orange).frame(width: 32).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Damaged bottle")
+                Text(damaged.error.description).font(.callout).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 12)
+            Text(sizeText(size)).foregroundStyle(.secondary).monospacedDigit().help("Size on disk")
             Button("Show in Finder") { Finder.reveal(damaged.paths.settings) }
             Button("Delete…", role: .destructive) { asksToDelete = true }.accessibilityLabel("Delete the damaged bottle")
         }
@@ -153,8 +234,6 @@ private struct DamagedRow: View {
         } message: {
             Text("This deletes everything in the bottle, including any games and saved games that are still in it. It can't be undone. To rescue files first, use Show in Finder.")
         }
-        Text(damaged.error.description).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-        LabeledContent("Size on disk", value: sizeText(size))
     }
 }
 

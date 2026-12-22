@@ -6,8 +6,9 @@ import BrokeMyArmCore
 let engineChecks = [
     Check(name: "install-engine", hasEngines: false, prepare: { samples in try samples.test.setInstallerMode("slow") }) { app in
         let test = try app.main { app.samples.test }
-        try app.see("No engine is installed")
+        try app.see("Install an engine")
         try app.see("to download")
+        try app.seeNo("Add your first game")
         try app.press("Install Engine")
         try app.see("Downloading")
         try app.checkLabels("an engine that downloads")
@@ -22,7 +23,6 @@ let engineChecks = [
         try test.setInstallerMode(nil)
         try app.press("Install Engine")
         try app.expect("an engine") { app.model.engines.count == 1 }
-        try app.seeNo("No engine is installed")
         try app.see("Add your first game")
     },
     Check(name: "engines-settings") { app in

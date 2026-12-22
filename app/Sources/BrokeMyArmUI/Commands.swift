@@ -13,20 +13,53 @@ public struct AppCommands: Commands {
             Button("Add Game…") { AddGamePanel.show(for: model) }.keyboardShortcut("o").disabled(model.newGame != nil)
             Button("Install a Launcher…") { model.startInstallingLauncher() }.disabled(model.launcherInstall != nil || model.workspace.recipes.launchers.isEmpty)
         }
-        CommandMenu("Game") {
-            let entry = model.selectedGame
-            let state = entry.map(model.state)
-            Button("Play") { if let entry { Task { await model.play(entry.id) } } }.keyboardShortcut("r").disabled(state != .stopped)
-            Button(state == .bottleBusy ? "Stop…" : "Quit…") { if let entry { StopAlert.ask(entry, model: model) } }.keyboardShortcut(".").disabled(state != .running && state != .bottleBusy)
-            Divider()
-            Button("Show in Finder") { Finder.showFiles(of: entry) }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(entry == nil)
-            Button("Show Logs") { if let entry { model.openLogs(LogTarget(entry), openWindow) } }.keyboardShortcut("l").disabled(entry == nil)
-            Button("All Logs") { model.openLogs(nil, openWindow) }.keyboardShortcut("l", modifiers: [.command, .shift])
-            Button("Run Another Program…") { if let entry { RunProgramPanel.show(for: entry, model: model) } }.disabled(entry == nil)
-            Divider()
+        CommandGroup(after: .textEditing) {
+            Button("Find…", action: find).keyboardShortcut("f")
+        }
+        CommandGroup(before: .toolbar) {
             Button("All Games") { model.selection = .library }.keyboardShortcut("0")
             Button("Bottles") { model.selection = .bottles }.keyboardShortcut("1")
+            SortPicker()
+            Divider()
         }
+        CommandMenu("Game") {
+            if let launcher = model.selectedLauncher { items(launcher) } else { items(model.selectedGame) }
+            Divider()
+            Button("All Logs") { model.openLogs(nil, openWindow) }.keyboardShortcut("l", modifiers: [.command, .shift])
+        }
+    }
+
+    /// In the log window, a line. Everywhere else, a game.
+    private func find() {
+        if NSApp.keyWindow?.identifier?.rawValue.hasPrefix("logs") == true {
+            model.logWindow.wantsSearch = true
+        } else if model.gameCount > 0 {
+            model.selection = .library
+            model.wantsSearch = true
+        }
+    }
+
+    @ViewBuilder private func items(_ entry: GameEntry?) -> some View {
+        let state = entry.map(model.state)
+        Button("Play") { if let entry { Task { await model.play(entry.id) } } }.keyboardShortcut("r").disabled(state != .stopped)
+        Button(state == .bottleBusy ? "Stop…" : "Quit…") { if let entry { StopAlert.ask(entry, model: model) } }.keyboardShortcut(".").disabled(state != .running && state != .bottleBusy)
+        Divider()
+        Button("Run Another Program…") { if let entry { RunProgramPanel.show(for: entry, model: model) } }.disabled(entry == nil)
+        Button("Show in Finder") { Finder.showFiles(of: entry) }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(entry == nil)
+        Button("Show Logs") { if let entry { model.openLogs(LogTarget(entry), openWindow) } }.keyboardShortcut("l").disabled(entry == nil)
+    }
+
+    @ViewBuilder private func items(_ launcher: LauncherStatus) -> some View {
+        let state = model.state(of: launcher), name = launcher.recipe.name
+        Button("Open \(name)") { Task { await model.openLauncher(launcher.id) } }
+            .keyboardShortcut("r").disabled(![.stopped, .running, .bottleBusy].contains(state) || model.engineChanges[launcher.id] != nil)
+        // Without a way to ask it, its page explains what to do instead.
+        Button("Quit \(name)…") {
+            StopAlert.ask("Quit \(name)?", launcher.whatElseEnds ?? "Its window closes, and so does everything it does in the background.", button: "Quit") { await model.quitLauncher(launcher.id) }
+        }
+        .keyboardShortcut(".").disabled(state != .running || launcher.recipe.quitArguments == nil)
+        Divider()
+        Button("Show Logs") { model.openLogs(LogTarget(launcher.bottle), openWindow) }.keyboardShortcut("l")
     }
 }
 

@@ -27,6 +27,16 @@ $bma game settings "My Game" Reverb off
 
 The last one changes a setting of the game itself, in the game's own file. That works for games with a [`game.json`](#recipes).
 
+Programs in a bottle can keep their files in a folder anywhere on the Mac, which they see as a drive:
+
+```sh
+$bma folder add "My launcher" /Volumes/Games/Library   # drive D:, or --letter G
+$bma folder list "My launcher"                         # free space, and whether it can be used
+$bma run "My launcher" 'D:\MyGame\game.exe'
+$bma folder move "My launcher" D /Volumes/New/Library  # after you moved the folder yourself
+$bma folder remove "My launcher" D                     # the folder and its files stay
+```
+
 New bottles use the latest engine built from source, if there is one (`built` in its `engine.json`, or else the date of its folder), and otherwise the ready-made one with the newest Wine. `bottle create --engine` picks another. For a game, `game add` and the app pick by program instead: an engine whose `engine.json` lists `"fixes": ["wow64-mode-switch"]` comes first for a 32-bit one, because the others crash 32-bit programs at random, and then Wine 8.16, which is the one that has been seen to run a 32-bit game well. The newest ready-made engine can't show DirectX 10 and 11 games in a window. `$bma engines` lists each engine's limits.
 
 `bma help` lists the other commands. `bma run` exits with the program's exit code, or 125 if the program couldn't be started.
@@ -100,6 +110,7 @@ report.isProblem                                    // then show .title, .messag
 | `GameRecipe`, `GameSettingValues` | Read and change a game's own settings, from `recipes/*/game.json` |
 | `NewInstallation`, `InstalledProgram` | Run an installer in a bottle of its own, and find what it installed |
 | `BottleProcess` | A Windows program that is running |
+| `BottleFolder`, `FolderNote` | A folder that a bottle sees as a drive, its state, and what to know before using one |
 | `RunReport` | Say in plain words why a program ended, and what to try |
 | `ActivityMonitor` | Observable list of running bottles and the programs in them, including ones started with `bma` |
 | `CoreError` | Every error, with a message that can be shown as it is |
@@ -116,6 +127,8 @@ Things to know when you build on it:
 - **Offer `forceMethod` only when `MethodAssessment.canBeForced` is true.**
 - **`LaunchRequest.isSandboxed` can turn the sandbox on, never off.** Check `RunningProgram.plan.isSandboxed` for what happened. `BottleStore.setSandboxed` is the off switch. Ask the person before calling it.
 - **A new bottle is sandboxed unless you say otherwise** (`isSandboxed` of `create`, `NewGame` and `NewInstallation`). Turning it off is the person's choice. Say in plain words what it means.
+- **Ask before you add a folder, with `folderNotes` in front of the person.** Programs may change everything in it. `BottleFolder.state` and `freeSpace` look at the disk, so call them off the main thread.
+- **Use `Bottle.macURL` and `Bottle.windowsPath` to translate paths.** They know the bottle's folders.
 - **Crashes show no window.** Wine's crash dialog is off, so it's up to the app to say that a program crashed. To get backtraces in the log, set `"winedbg.exe": "builtin"` in a bottle's `dllOverrides`.
 
 For tests and previews, make a `Workspace` with a `WineRuntime` of your own. The `BrokeMyArmTestSupport` library has one that needs no Wine.
@@ -147,6 +160,7 @@ The folder's name is an ID, so renaming a bottle moves nothing and a name can ne
   "dllOverrides": { "d3d8": "native,builtin" },
   "environment": { "DXMT_LOG_LEVEL": "info" },
   "wineDebug": "fixme-all",
+  "folders": [{ "letter": "D", "path": "/Volumes/Games/Library" }],
   "games": [
     {
       "id": "0B6E3C5E-6F0B-4E0E-9C39-0D6B8C6B7B11",
@@ -164,6 +178,21 @@ The folder's name is an ID, so renaming a bottle moves nothing and a name can ne
 A game needs an `id`, a `name` and a `program`. `desktop` is the size of the Wine desktop it runs in. Without one, the game opens its own windows.
 
 A mistake in the file is an error that names the problem, and so is a setting that doesn't exist. Files that are damaged or from a newer version are never overwritten. `dllOverrides` win over the graphics method's own, which is how a mod that replaces `d3d8.dll` or `d3d11.dll` gets loaded.
+
+## Folders as drives
+
+`folders` in `bottle.json` lists folders on the Mac that programs in the bottle see as drives, with letters from D to Y. Wine finds drives through links in `prefix/dosdevices` and types in its registry. Programs can change both, so the settings decide, and each start puts them right.
+
+- **It looks like a fixed disk**, with the free space of the disk it's on, which is what launchers ask for. A network disk looks like one, and launchers usually refuse those.
+- **The bottle has to be stopped** to add, move or remove a folder. Wine looks for drives when it starts.
+- **Some folders can't be a drive:** a whole disk, your home folder, Documents and the like, `Library`, hidden folders in your home folder, apps and system folders, and anything with bottles or engines in it. A folder *in* Documents is fine. Neither can two folders of one bottle overlap.
+- **If the disk isn't connected,** programs on it don't start and the message says why. Everything else in the bottle still starts, and the letter stays reserved.
+- **A link is never followed.** If something replaced the folder with one, it counts as unusable until you choose the folder again.
+- **Several bottles can share a folder,** and a duplicate shares its original's. All of them have to have the same sandbox setting. Otherwise a sandboxed program could change a game that then runs without the sandbox.
+- **Deleting a bottle or removing a drive never touches the folder.** A drive can't be removed while a game on the list is on it.
+- **APFS works best.** On exFAT and FAT, macOS adds files whose names start with `._`, and Windows programs see them. FAT can't hold files of 4 GB or more. Disks with the Windows format NTFS are read-only on a Mac: games on them can be played, but not installed or updated.
+
+Wine also gives letters of its own to removable disks, such as USB sticks. Those come and go with the disk, and programs see them as removable.
 
 ## Recipes
 
@@ -198,7 +227,7 @@ Changing a setting keeps every other byte of the file. It only works while the b
 
 - **New bottles use the sandbox**, unless they are made with `--no-sandbox`. It blocks all of the network, so launchers and installers that download something need it off.
 - **Without the sandbox, a program can use the internet, and read, change and delete every file you can.** A new bottle has no links to your Documents, Desktop and so on, but Wine's `Z:` drive is the whole Mac.
-- **In the sandbox, a program can read its whole folder**, so `bma` refuses to run one that sits directly in your home folder, Downloads or a similar place. It can't write there, only inside the bottle.
+- **In the sandbox, a program can read its whole folder**, so `bma` refuses to run one that sits directly in your home folder, Downloads or a similar place. It can't write there, only inside the bottle and [the bottle's folders](#folders-as-drives), where it can change everything.
 - **The sandbox isn't perfect.** A program can still see which other programs are running, and use the clipboard. `tools/sandbox/sandboxed-wine` lists what's left.
 - **A bottle stays sandboxed after its first sandboxed run**, and so do copies of it. The program could have changed the bottle's Windows files, which a normal run would then load. If you trust everything that has run there, turn it off with `bma bottle sandbox NAME off`. No option of `bma run` does that.
 - **Sandboxed and normal programs never run in the same bottle at once.** Wine's server opens files for all of them, so the sandboxed one could get out through it.

@@ -25,7 +25,7 @@ public struct ProgramRunner: Sendable {
         let bottle = try store.bottle(id)
         try bottle.paths.checkFolders()
         return try LaunchPlan(request: request, bottle: bottle, engine: store.engines.engine(bottle.settings.engine),
-                              sandboxTool: sandboxTool, personalHome: personalHome)
+                              sandboxTool: sandboxTool, personalHome: personalHome, folderRules: store.folderRules)
     }
 
     /// Starts a program and returns once it's running. The program carries on if
@@ -38,6 +38,8 @@ public struct ProgramRunner: Sendable {
         try await checkCompatible(plan(request, in: id), with: bottle)
         // Plan again now that no program of another mode can be changing the bottle.
         let plan = try plan(request, in: id)
+        try store.checkSharing(bottle.settings.folders.map(\.path), isSandboxed: plan.isSandboxed, except: id)
+        try bottle.paths.writeDrives(bottle.settings.folders, isRunning: sessions.activity(bottle.paths).isRunning)
         if plan.isSandboxed {
             // Before the program starts, so that no crash or failure can skip it.
             if !bottle.settings.sandbox { try store.save(id) { $0.sandbox = true } }
@@ -97,7 +99,9 @@ public struct ProgramRunner: Sendable {
         let programs = (processes ?? store.processes(in: id)).filter { !$0.isPartOfWindows }
         let running = Set(programs.compactMap { paths.fileIdentity(windowsPath: $0.program) })
         if let file = paths.fileIdentity(windowsPath: game.program), running.contains(file) { return true }
-        guard let session, let file = try? LaunchPlan.locate(game.program, paths: paths) else { return false }
+        // This is asked often, and most games don't need the settings.
+        let folders = game.program.uppercased().hasPrefix("C:") ? [] : (try? store.bottle(id))?.settings.folders ?? []
+        guard let session, let file = try? LaunchPlan.locate(game.program, paths: paths, folders: folders) else { return false }
         switch session.state(of: file.path) {
         case .running: return true
         case .notStarted: return false

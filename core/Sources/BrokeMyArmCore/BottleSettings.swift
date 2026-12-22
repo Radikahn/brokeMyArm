@@ -24,6 +24,8 @@ public struct BottleSettings: Codable, Hashable, Sendable {
     public var wineDebug: String
     /// What people play in this bottle, in the order they were added.
     public var games: [Game]
+    /// Folders on the Mac that programs here see as drives. See `BottleStore.addFolder`.
+    public internal(set) var folders: [BottleFolder] = []
     /// Set while a game is being installed in this bottle.
     public internal(set) var installation: Installation?
 
@@ -44,7 +46,7 @@ public struct BottleSettings: Codable, Hashable, Sendable {
     public static let defaultWineDebug = "fixme-all"
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case version, name, created, engine, graphicsMethod, sandbox, environment, dllOverrides, wineDebug, games, installation
+        case version, name, created, engine, graphicsMethod, sandbox, environment, dllOverrides, wineDebug, games, folders, installation
     }
 
     public init(from decoder: Decoder) throws {
@@ -59,6 +61,7 @@ public struct BottleSettings: Codable, Hashable, Sendable {
         dllOverrides = try c.decodeIfPresent([String: DLLOverride].self, forKey: .dllOverrides) ?? [:]
         wineDebug = try c.decodeIfPresent(String.self, forKey: .wineDebug) ?? Self.defaultWineDebug
         games = try c.decodeIfPresent([Game].self, forKey: .games) ?? []
+        folders = try c.decodeIfPresent([BottleFolder].self, forKey: .folders) ?? []
         installation = try c.decodeIfPresent(Installation.self, forKey: .installation)
     }
 
@@ -99,6 +102,8 @@ public struct BottleSettings: Codable, Hashable, Sendable {
         if let path = installation?.installer, path.isEmpty || path.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) {
             throw CoreError.invalidSetting(reason: "the installer's path can't be used")
         }
+        for folder in folders { try folder.validate() }
+        if Set(folders.map(\.letter)).count != folders.count { throw CoreError.invalidSetting(reason: "two folders have the same letter") }
         if Set(games.map(\.id)).count != games.count { throw CoreError.invalidSetting(reason: "two games have the same id") }
     }
 

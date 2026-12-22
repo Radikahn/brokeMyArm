@@ -95,5 +95,40 @@ for given in "$work/run-link" "$work/run-link/"; do
 done
 check "nothing was written there" "" "$(ls "$work/elsewhere")"
 
+# A folder for games that the program may write to.
+folder="$work/disk/My Games" file=$work/private/file
+mkdir -p "$folder" "$work/private"
+echo secret > "$file"
+inside() { "$sandbox" --engine "$work/engine" --run-dir "$work/run" "$@" 2>&1; }
+check "outside, through a folder" "hard=1 clone=1 soft=1 moved=1 program=1 own=1" "$("$work/engine/bin/wine" --folder "$folder" "$file")"
+echo secret > "$file"
+check "inside, through a folder" "hard=0 clone=0 soft=0 moved=0 program=0 own=1" "$(inside --write "$folder" -- --folder "$folder" "$file")"
+check "the file outside is unchanged" "secret" "$(cat "$file")"
+check "a folder that wasn't named stays closed" "hard=0 clone=0 soft=0 moved=0 program=0 own=0" "$(inside -- --folder "$folder" "$file")"
+check "a folder to read stays unchanged" "hard=0 clone=0 soft=0 moved=0 program=0 own=0" "$(inside --read "$folder" -- --folder "$folder" "$file")"
+check "a writable folder can't be swapped for a link" "swapped=0" "$(inside --write "$folder" -- --swap "$folder" "$work/private")"
+check "it's still a folder" "Directory" "$(stat -f %HT "$folder")"
+
+# The checks for folders go by the path, so another path to the same place has to be useless.
+check "another path to a folder doesn't open it" "hard=0 clone=0 soft=0 moved=0 program=0 own=0" \
+  "$(inside --write "/System/Volumes/Data$folder" -- --folder "$folder" "$file")"
+
+refused() { # NAME MESSAGE FOLDER...
+  local name=$1 message=$2 status=0 arguments=()
+  shift 2
+  for given in "$@"; do arguments+=(--write "$given"); done
+  inside "${arguments[@]}" -- --folder "$folder" "$file" > "$work/refused.out" || status=$?
+  check "$name is refused" "1 $message. Nothing was started." "$status $(cat "$work/refused.out")"
+}
+ln -s "$folder" "$work/disk/link"
+mkdir -p "$work/disk/a/b" "$work/engine/lib"
+refused "a link to a folder" "$work/disk/link is really $folder" "$work/disk/link"
+refused "a folder with the engine in it" "$work can't be a folder to write to, because of $work/engine" "$work"
+refused "a folder in the engine" "$work/engine/lib can't be a folder to write to, because of $work/engine" "$work/engine/lib"
+refused "the run directory" "$work/run can't be a folder to write to, because of $work/run" "$work/run"
+refused "the whole Mac" "/ can't be a folder to write to, because of $work/engine" /
+refused "a folder in another one" "$work/disk/a/b can't be a folder to write to, because of $work/disk/a" "$work/disk/a" "$work/disk/a/b"
+refused "a folder around another one" "$work/disk/a can't be a folder to write to, because of $work/disk/a/b" "$work/disk/a/b" "$work/disk/a"
+
 [ $fail -eq 0 ] && echo "PASS"
 exit $fail

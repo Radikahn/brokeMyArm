@@ -5,7 +5,8 @@ public struct Game: Identifiable, Codable, Hashable, Sendable {
     /// Unique within its bottle. A copy of the bottle has the same IDs.
     public let id: UUID
     public var name: String
-    /// A Windows path on the bottle's C drive, such as `C:\Games\Name\game.exe`.
+    /// A Windows path on the bottle's C drive or in one of its folders, such as
+    /// `C:\Games\Name\game.exe`.
     public var program: String
     /// The folder that holds the whole game, as a Windows path. Nil if it isn't known.
     public var folder: String?
@@ -49,8 +50,8 @@ public struct Game: Identifiable, Codable, Hashable, Sendable {
     func validate() throws {
         func fail(_ reason: String) -> CoreError { .invalidSetting(reason: reason) }
         try Self.validateName(name)
-        for path in [program, folder].compactMap({ $0 }) where path.wholeMatch(of: /[Cc]:\\.+/) == nil || path.contains(where: Self.isUnprintable) {
-            throw fail("\"\(path)\" isn't a path on the bottle's C drive, such as C:\\Games\\game.exe")
+        for path in [program, folder].compactMap({ $0 }) where path.wholeMatch(of: /[C-Yc-y]:\\.+/) == nil || path.contains(where: Self.isUnprintable) {
+            throw fail("\"\(path)\" isn't a path on the bottle's C drive or in one of its folders, such as C:\\Games\\game.exe")
         }
         if arguments.contains(where: { $0.contains("\0") }) { throw fail("the arguments of \"\(name)\" contain a character that isn't allowed") }
         if let desktop, !desktop.isValid {
@@ -130,25 +131,5 @@ public enum ArgumentText {
 
     public static func join(_ arguments: [String]) -> String {
         arguments.map { $0.isEmpty || $0.contains(where: \.isWhitespace) ? "\"\($0)\"" : $0 }.joined(separator: " ")
-    }
-}
-
-extension BottlePaths {
-    /// Where a path on the C drive is on the Mac. Nil for other drives.
-    public func macURL(windowsPath: String) -> URL? {
-        guard let match = windowsPath.wholeMatch(of: /[Cc]:[\\\/](.*)/) else { return nil }
-        let parts = match.1.split(whereSeparator: { $0 == "\\" || $0 == "/" })
-        guard !parts.contains("..") else { return nil }
-        return parts.reduce(driveC) { $0.appending(path: String($1)) }
-    }
-
-    /// How programs in the bottle see a file: on `C:` if it's in there, otherwise on
-    /// `Z:`, which is the whole Mac.
-    func windowsPath(_ url: URL) -> String {
-        let root = driveC.path + "/"
-        let path = url.path
-        return path.hasPrefix(root)
-            ? "C:\\" + path.dropFirst(root.count).replacing("/", with: "\\")
-            : "Z:" + path.replacing("/", with: "\\")
     }
 }

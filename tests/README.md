@@ -3,6 +3,7 @@
 | Command | What it checks |
 |---|---|
 | `tests/run-probes.sh ENGINE_DIR` | An engine: Direct3D, windows and both sandbox tests |
+| `tests/sandbox-breakout-test.sh` | That nothing gets out of the sandbox, also through a folder it may write to. Needs no engine and opens no window |
 | `tests/capture-test.py ENGINE_DIR [NAME...]` | `tools/game-test` itself |
 | `tools/game-test run -- PROGRAM` | A program: did it start, what does it look like, did it exit cleanly |
 

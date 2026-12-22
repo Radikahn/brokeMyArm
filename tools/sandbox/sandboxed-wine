@@ -1,13 +1,19 @@
 #!/bin/bash
 # Runs a Windows program we don't trust. It gets no network, can't read your
 # files, can't touch your other programs, and can only write inside its own run
-# directory.
+# directory and the folders you name with --write.
 #
-#   sandboxed-wine --engine DIR --run-dir DIR [--read DIR]... -- PROGRAM [ARGS...]
+#   sandboxed-wine --engine DIR --run-dir DIR [--read DIR]... [--write DIR]... -- PROGRAM [ARGS...]
 #
 # --engine   Wine install to use (the directory that contains bin/wine)
 # --run-dir  Holds everything the program may write: Wine prefix, home, temp files
 # --read     Extra directory the program may read, such as an installer. Repeatable.
+# --write    Extra directory the program may read and change, such as one for games.
+#            Give its real path, without links. Repeatable.
+#
+# A folder that several sandboxed programs may write to is a way for them to reach
+# each other, and whatever else runs the programs in it. Never run a file from such
+# a folder outside the sandbox.
 #
 # Never open the same prefix with plain wine while a sandboxed program is running.
 # Wine's server opens files on behalf of its clients, so a server started outside
@@ -18,16 +24,21 @@
 # this from may record the screen or control the Mac, the program may do that too.
 set -euo pipefail
 
-usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 realdir() { (cd "$1" && pwd -P); }
 quote() { printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')"; }
 
-engine='' run='' reads=()
+# Whether the first path is the second or something in it.
+within() { case "$1/" in "${2%/}"/*) return 0 ;; *) return 1 ;; esac; }
+refuse() { echo "$1. Nothing was started." >&2; exit 1; }
+
+engine='' run='' reads=() writes=()
 while [ $# -gt 0 ]; do
   case $1 in
     --engine)  [ $# -ge 2 ] || usage; engine=$2; shift 2 ;;
     --run-dir) [ $# -ge 2 ] || usage; run=$2; shift 2 ;;
     --read)    [ $# -ge 2 ] || usage; reads+=("$2"); shift 2 ;;
+    --write)   [ $# -ge 2 ] || usage; writes+=("$2"); shift 2 ;;
     --) shift; break ;;
     *) usage ;;
   esac
@@ -37,7 +48,7 @@ done
 # Any of these could be a link to somewhere else, left by an earlier program.
 while [ "$run" != / ] && [ "$run" != "${run%/}" ]; do run=${run%/}; done  # with a slash at the end, -L looks past the link
 for path in "$run" "$run/prefix" "$run/home" "$run/tmp"; do
-  [ ! -L "$path" ] || { echo "$path is a link, not a folder. Nothing was started." >&2; exit 1; }
+  [ ! -L "$path" ] || refuse "$path is a link, not a folder"
 done
 mkdir -p "$run/prefix" "$run/home" "$run/tmp"
 # The sandbox matches real paths, so resolve symlinks such as /tmp first.
@@ -53,7 +64,21 @@ read -r device inode < <(stat -f '%d %i' "$run/prefix")
 server_dir=$servers/$(printf 'server-%x-%x' "$device" "$inode")
 (umask 077 && mkdir -p "$server_dir")
 
-readable=("$engine" "$run" "$server_dir")
+# A program that may write to a folder can move the things in it and put links in
+# their place, so nothing that decides what runs next may be in one. A path that
+# leads through a link isn't the folder that someone chose.
+tool=$(realdir "$(dirname "$0")")
+writable=()
+for dir in ${writes[@]+"${writes[@]}"}; do
+  real=$(realdir "$dir")
+  [ "$real" = "$dir" ] || refuse "$dir is really $real"
+  for other in "$engine" "$run" "$servers" "$tool" ${writable[@]+"${writable[@]}"}; do
+    if within "$other" "$real" || within "$real" "$other"; then refuse "$real can't be a folder to write to, because of $other"; fi
+  done
+  writable+=("$real")
+done
+
+readable=("$engine" "$run" "$server_dir" ${writable[@]+"${writable[@]}"})
 for dir in ${reads[@]+"${reads[@]}"}; do readable+=("$(realdir "$dir")"); done
 
 profile() {
@@ -77,10 +102,10 @@ profile() {
 (allow file-write* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/dtracehelper") (literal "/dev/tty"))
 EOF
   echo "(allow process-exec* (subpath $(quote "$engine")))"
-  echo "(allow file-write* (subpath $(quote "$run")) (subpath $(quote "$server_dir")))"
+  for dir in "$run" "$server_dir" ${writable[@]+"${writable[@]}"}; do echo "(allow file-write* (subpath $(quote "$dir")))"; done
   # What's in these folders, but not the folders themselves: the next program that
   # is started here would follow a link that this one puts in their place.
-  echo "(deny file-write* (literal $(quote "$run")) (literal $(quote "$server_dir")))"
+  for dir in "$run" "$server_dir" ${writable[@]+"${writable[@]}"}; do echo "(deny file-write* (literal $(quote "$dir")))"; done
   echo "(allow network-outbound network-inbound network-bind (subpath $(quote "$server_dir")))"
   for dir in "${readable[@]}"; do
     echo "(allow file-read* (subpath $(quote "$dir")))"

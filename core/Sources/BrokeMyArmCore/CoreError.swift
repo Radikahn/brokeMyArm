@@ -42,6 +42,14 @@ public enum CoreError: Error, Equatable, Sendable {
     case bottleWouldNotStop(name: String)
     case programWouldNotQuit(name: String)
 
+    // Folders as drives
+    case folderNotAllowed(path: String, reason: String)
+    case folderUnavailable(letter: String, path: String, reason: String)
+    case folderInUse(letter: String, games: [String])
+    /// `isSandboxed` is about the other bottle, the one that's named.
+    case folderSharedAcrossSandbox(path: String, bottle: String, isSandboxed: Bool)
+    case driveNotFound(letter: String)
+
     // Launching
     case sandboxToolMissing
     case sandboxFolderTooBroad(path: String)
@@ -121,6 +129,17 @@ extension CoreError: LocalizedError, CustomStringConvertible {
             "\"\(name)\" is still running after being told to stop. Try again, or restart the Mac if it stays stuck."
         case .programWouldNotQuit(let name):
             "\(name) is still running after being told to quit. Stop its bottle instead."
+        case .folderNotAllowed(let path, let reason):
+            "\(path) can't be a drive for Windows programs: \(reason)."
+        case .folderUnavailable(let letter, let path, let reason):
+            "Drive \(letter): (\(path)) can't be used: \(reason)."
+        case .folderInUse(let letter, let games):
+            "Drive \(letter): is still needed for \(games.map { "\"\($0)\"" }.joined(separator: ", ")). Take \(games.count == 1 ? "it" : "them") off the list of games first, or point the drive at another folder."
+        case .folderSharedAcrossSandbox(let path, let bottle, let isSandboxed):
+            "\(path) is also used by \"\(bottle)\", which runs \(isSandboxed ? "in" : "without") the sandbox. "
+                + "A sandboxed program could change a game there that then runs without the sandbox. Use a folder of its own for each, or the same sandbox setting for both bottles."
+        case .driveNotFound(let letter):
+            "This bottle has no drive \(letter):. Its drives are C: and the folders you add to it."
         case .sandboxToolMissing:
             "The sandbox tool (tools/sandbox/sandboxed-wine) is missing, so nothing was started. Set BMA_SANDBOX_TOOL to its path."
         case .sandboxFolderTooBroad(let path):

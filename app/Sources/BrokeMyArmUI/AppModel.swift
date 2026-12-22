@@ -9,10 +9,10 @@ public struct GameEntry: Identifiable, Hashable, Sendable {
 
     public var id: GameRef { GameRef(bottle: bottle.id, game: game.id) }
     public var name: String { game.name }
-    public var programURL: URL? { bottle.paths.macURL(windowsPath: game.program) }
+    public var programURL: URL? { bottle.macURL(windowsPath: game.program) }
     /// The game's folder as a Windows path. A game added by hand may only name its program.
     public var folderPath: String { game.folder ?? game.program.split(separator: "\\").dropLast().joined(separator: "\\") }
-    public var folderURL: URL? { bottle.paths.macURL(windowsPath: folderPath) }
+    public var folderURL: URL? { bottle.macURL(windowsPath: folderPath) }
     public var isSandboxed: Bool { bottle.settings.sandbox }
 }
 

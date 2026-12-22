@@ -99,6 +99,7 @@ Found by a second look at our changes to Wine and DXMT, and not fixed:
 
 - **A swap chain on a window that can't be shown** (a message-only one) ends the program in DXMT, with `abort()`. DXMT did that before our changes, too.
 - **A window made visible with `SetWindowLong` alone** after it was hidden keeps its Direct3D 11 picture hidden until it moves or is shown properly. This is only about child windows and what another process draws.
+- **An exception in a thread at the moment when another thread suspends it** can end that thread, with "nested exception on signal stack" in the log. It takes thousands of both every second; programs that do only one of them were fine (`tests/avx-test.sh`). Wine 11.23 does the same.
 - **A browser that draws through DirectComposition** would use a window of its own drawing process, and our engine can't show that. Wine has no DirectComposition, and the Chromium versions we tried (126 and 156) don't choose it.
 
 ### What to check in person

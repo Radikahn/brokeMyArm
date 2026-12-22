@@ -81,7 +81,7 @@ extension AppModel {
 }
 
 /// Keep how a bottle is now, and go back to it later.
-struct SnapshotSheet: View {
+public struct SnapshotSheet: View {
     let shown: SnapshotsModel
     let model: AppModel
     @State private var name = ""
@@ -90,7 +90,12 @@ struct SnapshotSheet: View {
     private var bottle: Bottle? { model.bottles.first { $0.id == shown.id } }
     private var isRunning: Bool { model.isBottleRunning(shown.id) }
 
-    var body: some View {
+    public init(shown: SnapshotsModel, model: AppModel) {
+        self.shown = shown
+        self.model = model
+    }
+
+    public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Snapshots of \(bottle?.name ?? "the bottle")").font(.title2.weight(.semibold))
             Text("A snapshot keeps Windows, saved games, settings and the games inside the bottle as they are now, for example before a mod. It takes almost no space at first.")

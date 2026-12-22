@@ -50,7 +50,7 @@ extension Tool {
             .text("new_name", "A new name for the bottle."),
             .text("method", "The graphics method for programs that don't choose one.", choices: MethodChoice.allTexts),
             .map("dll_overrides", "DLL names without .dll, such as d3d9, with native, builtin, \"native,builtin\", \"builtin,native\" or disabled."),
-            .map("environment", "Environment variables for programs."),
+            .map("environment", "Environment variables for programs. ROSETTA_ADVERTISE_AVX = 1 is for a 64-bit game that says the processor isn't supported or lacks AVX or AVX2: Rosetta has both, but only says so if asked."),
             .text("wine_debug", "Which messages Wine logs, such as +loaddll or fixme-all."),
             .text("log_detail", "detailed logs much more, to find out why something fails, and can slow games down a lot.", choices: LogDetail.allCases.map(\.rawValue)),
             .text("launcher_browser", "Only for a launcher's bottle: how the launcher's built-in browser draws. If its window stays black, is empty or flickers, try the other one, then quit_launcher and open_launcher.",
@@ -110,7 +110,7 @@ extension Tool {
                 "environment": .object(settings.environment.mapValues(JSON.name)), "dll_overrides": .object(settings.dllOverrides.mapValues { .string($0.rawValue) }),
                 "wine_debug": .name(settings.wineDebug), "log_detail": .string(settings.logDetail.rawValue),
                 "launcher_browser": (settings.launcher?.browser.rawValue).map(JSON.string),
-                "warning": dropped.isEmpty ? nil : .string(PlainText.clean("Programs in the sandbox don't get \(dropped.joined(separator: ", ")). Only WINE*, DXMT_*, DXVK_*, MTL_*, MVK_*, LC_* and LANG reach them. set_sandbox with on false lets the others through; it asks the person itself, so just call it if the program needs them.", limit: 600)),
+                "warning": dropped.isEmpty ? nil : .string(PlainText.clean("Programs in the sandbox don't get \(dropped.joined(separator: ", ")). Only WINE*, DXMT_*, DXVK_*, MTL_*, MVK_*, LC_*, LANG and ROSETTA_ADVERTISE_AVX reach them. set_sandbox with on false lets the others through; it asks the person itself, so just call it if the program needs them.", limit: 600)),
             ])
         }
     }

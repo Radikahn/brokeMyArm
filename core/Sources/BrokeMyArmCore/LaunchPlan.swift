@@ -159,7 +159,7 @@ public struct LaunchPlan: Sendable, Hashable {
     /// The variables among these that a program in the sandbox doesn't get.
     public static func variablesTheSandboxDrops(_ names: some Sequence<String>) -> [String] {
         let kept = ["WINE", "DXMT_", "DXVK_", "MTL_", "MVK_", "LC_"]
-        return names.filter { name in name != "LANG" && !kept.contains(where: name.hasPrefix) }.sorted()
+        return names.filter { name in !["LANG", "ROSETTA_ADVERTISE_AVX"].contains(name) && !kept.contains(where: name.hasPrefix) }.sorted()
     }
 
     /// Wine reads a desktop's name up to a comma or space, so keep plain letters and

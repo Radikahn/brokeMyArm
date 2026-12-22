@@ -117,7 +117,7 @@ struct LaunchTests {
 
     @Test func sandboxPlan() async throws {
         let bottle = try await store.create(name: "A", sandbox: .off)
-        _ = try await store.updateSettings(bottle.id) { $0.environment = ["MY_FLAG": "1", "DXMT_CONFIG": "x"] }
+        _ = try await store.updateSettings(bottle.id) { $0.environment = ["MY_FLAG": "1", "DXMT_CONFIG": "x", "ROSETTA_ADVERTISE_AVX": "1"] }
         let program = try test.program()
         let plan = try runner.plan(LaunchRequest(program: program, arguments: ["--read", "/"], isSandboxed: true), in: bottle.id)
         #expect(plan.process.executable == runner.sandboxTool)
@@ -125,7 +125,7 @@ struct LaunchTests {
             "--engine", test.directory.path("engines/engine-1").path, "--run-dir", bottle.paths.data.path,
             "--read", test.directory.path("games").path, "--", program, "--read", "/",
         ])
-        #expect(plan.notes.contains { $0.contains("MY_FLAG") && !$0.contains("DXMT_CONFIG") })
+        #expect(plan.notes.contains { $0.contains("MY_FLAG") && !$0.contains("DXMT_CONFIG") && !$0.contains("ROSETTA") })
     }
 
     @Test func sandboxRefusesPersonalFolders() async throws {

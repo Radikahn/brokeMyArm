@@ -93,6 +93,19 @@ In a longer version that isn't in the repo, far calls and `iretq` passed too. Si
 - Why two test programs that look equivalent to `vcl.c` pass without the fix.
 - Why CodeWeavers calls it a "SIGUSR1 race condition". We couldn't make it fail with signals alone.
 
+## AVX
+
+On macOS 27.3, Rosetta runs AVX, AVX2, FMA, F16C and BMI instructions, but tells a program that the processor has none of them. A game that checks first won't start, or says that the processor isn't supported. The environment variable `ROSETTA_ADVERTISE_AVX` = `1` in a bottle's settings makes Rosetta say so. The sandbox passes it on.
+
+`tests/avx-test.sh` interrupts a 64-bit program with six threads in our engine, for three seconds each way:
+
+| What interrupts it | Values lost |
+|---|---|
+| 237,799 exceptions | 0 |
+| 39,457 suspends by another thread, which writes the registers back in a third of them | 0 |
+
+Leave it off for 32-bit games. There, the upper halves of the registers get lost when another thread writes them back (4,817 wrong values in 39,099 suspends), though not with exceptions, or when it only reads them. Rosetta has no AVX-512. We haven't tried a real game that needs AVX.
+
 ## What this does not show
 
 - Each off-screen test draws one triangle and checks two pixels.

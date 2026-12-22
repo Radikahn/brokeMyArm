@@ -247,7 +247,7 @@ root_certificates() {
 keep=()
 while IFS= read -r name; do
   case $name in
-    WINE*|DXMT_*|DXVK_*|MTL_*|MVK_*|LANG|LC_*) keep+=("$name=${!name}") ;;
+    WINE*|DXMT_*|DXVK_*|MTL_*|MVK_*|LANG|LC_*|ROSETTA_ADVERTISE_AVX) keep+=("$name=${!name}") ;;
   esac
 done < <(compgen -e)
 

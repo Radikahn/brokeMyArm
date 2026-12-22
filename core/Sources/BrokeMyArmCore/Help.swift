@@ -40,7 +40,9 @@ public struct HelpTopic: Identifiable, Hashable, Sendable {
 
             If a DLL is missing, the game's folder often has an installer for it: start that with **Run Another Program** in the ⋯ menu. \
             Games with kernel anti-cheat don't work.
-            """, keywords: "crash crashes quits closes error dll missing broken nothing happens launch redist visual c++ engine wine", destination: .logs),
+
+            If a 64-bit game says that the processor isn't supported or has no AVX, add the environment variable ROSETTA_ADVERTISE_AVX with the value 1 under **Advanced**.
+            """, keywords: "crash crashes quits closes error avx avx2 cpu processor unsupported dll missing broken nothing happens launch redist visual c++ engine wine", destination: .logs),
         HelpTopic("window", "Window and full screen", """
             Choose the **Window size** on the game's page, and set the same resolution in the game's own settings. \
             For a launcher's game, click the window symbol next to it on the launcher's page.

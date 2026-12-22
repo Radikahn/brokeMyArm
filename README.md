@@ -14,6 +14,7 @@ An open source macOS app for running Windows games and programs on Apple silicon
 - **Games.** Add one that is already installed, or run its installer. Each gets a separate Windows, called a bottle. Its programs can't use the internet or reach your files unless you allow it.
 - **Launchers.** Install Steam, the EA app, GOG Galaxy, the Epic Games Launcher, Ubisoft Connect or Battle.net, and keep their games in any folder or on any disk. Their games show in the library and start from there.
 - **Windows.** A game's window can have any size or fill the screen, and comes back where you left it.
+- **Snapshots.** Keep how a game, its saves and its settings are now, and go back to that after a mod.
 - **Logs.** See what runs and what it says, live or later, and filter, search and save it.
 - **Storage.** See what takes space, and move a game to another folder or disk.
 - **Assistants.** Claude and others can do all of this through the [MCP server](core/README.md#tools-for-assistants), and debug a game that doesn't start. The app asks you before anything risky.

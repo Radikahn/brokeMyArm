@@ -77,6 +77,7 @@ core/integration-test.sh "$engine"     # bma with a real engine
 tools/test-turn core/logs-test.sh "$engine"  # what runs in a bottle and what it logs, with a real engine and small windows
 tools/test-turn core/mcp-test.sh "$engine"   # bma mcp with a real engine and a small window
 tools/test-turn core/folders-test.sh "$engine"          # games on another disk, played by a disk image; also: exfat, fat
+tools/test-turn core/installers-test.sh "$engine"   # 7-Zip's .exe and .msi installers, Downloads, "let the game decide"
 ```
 
 The integration test prints `KNOWN ENGINE CRASH` when Wine 11.23 crashes in the 32-bit DirectX 8 test at one of two places that are known to be the engine's fault. Any other crash is a failure.

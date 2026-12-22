@@ -1,4 +1,5 @@
-/* A tiny installer. Copies the file next to it called payload.bin to
+/* A tiny installer. Copies the file next to it called payload.bin (or setup-1.bin,
+ * as the data files of real installers are called) to
  * "C:\Program Files\<name>\bin\play.exe", adds an uninstaller, and makes a
  * shortcut in the Start menu, as real installers do. Opens no window. A file
  * next to it called into.txt names another folder than "C:\Program Files".
@@ -30,6 +31,7 @@ int main(int argc, char **argv)
         if (fgets(into, sizeof(into), choice)) into[strcspn(into, "\r\n")] = 0;
         fclose(choice);
     }
+    if (GetFileAttributesA(source) == INVALID_FILE_ATTRIBUTES) strcpy(strrchr(source, '\\') + 1, "setup-1.bin");
     snprintf(folder, sizeof(folder), "%s\\%s", into, name);
     CreateDirectoryA(folder, NULL);
     snprintf(path, sizeof(path), "%s\\bin", folder);

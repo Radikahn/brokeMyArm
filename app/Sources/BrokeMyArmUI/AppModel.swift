@@ -174,6 +174,10 @@ public final class AppModel {
 
     /// Puts the cursor in the library's search field, once.
     var wantsSearch = false
+    /// The same for the Help window.
+    var wantsHelpSearch = false
+    /// The tab that the Settings window shows.
+    var settingsTab = SettingsView.Page.assistants
 
     public var selectedGame: GameEntry? {
         if case .game(let ref) = selection { entry(ref) } else { nil }

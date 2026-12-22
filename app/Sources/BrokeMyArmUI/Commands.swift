@@ -10,18 +10,25 @@ public struct AppCommands: Commands {
 
     public var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("Add Game…") { AddGamePanel.show(for: model) }.keyboardShortcut("o").disabled(model.newGame != nil)
-            Button("Install a Launcher…") { model.startInstallingLauncher() }.disabled(model.launcherInstall != nil || model.workspace.recipes.launchers.isEmpty)
+            Button("Add Game…") { inMainWindow { AddGamePanel.show(for: model) } }.keyboardShortcut("o").disabled(model.newGame != nil)
+            Button("Install a Launcher…") { inMainWindow { model.startInstallingLauncher() } }.disabled(model.launcherInstall != nil || model.workspace.recipes.launchers.isEmpty)
         }
         CommandGroup(after: .textEditing) {
             Button("Find…", action: find).keyboardShortcut("f")
         }
         CommandGroup(before: .toolbar) {
-            Button("All Games") { model.selection = .library }.keyboardShortcut("0")
-            Button("Bottles") { model.selection = .bottles }.keyboardShortcut("1")
-            Button("Storage") { model.selection = .storage }.keyboardShortcut("2")
+            Button("All Games") { inMainWindow { model.selection = .library } }.keyboardShortcut("0")
+            Button("Bottles") { inMainWindow { model.selection = .bottles } }.keyboardShortcut("1")
+            Button("Storage") { inMainWindow { model.selection = .storage } }.keyboardShortcut("2")
             SortPicker()
-            Divider()
+        }
+        SidebarCommands()
+        // macOS doesn't list it, and it can be closed while another window stays.
+        CommandGroup(before: .windowList) {
+            Button("BrokeMyArm") { openWindow(id: "main") }
+        }
+        CommandGroup(replacing: .help) {
+            Button("BrokeMyArm Help") { openWindow(id: "help") }.keyboardShortcut("?")
         }
         CommandMenu("Game") {
             if let launcher = model.selectedLauncher { items(launcher) } else { items(model.selectedGame) }
@@ -30,14 +37,25 @@ public struct AppCommands: Commands {
         }
     }
 
-    /// In the log window, a line. Everywhere else, a game.
+    /// In the log window, a line. In the Help window, a topic. Everywhere else, a game.
     private func find() {
-        if NSApp.keyWindow?.identifier?.rawValue.hasPrefix("logs") == true {
+        let window = NSApp.keyWindow?.identifier?.rawValue ?? ""
+        if window.hasPrefix("logs") {
             model.logWindow.wantsSearch = true
+        } else if window.hasPrefix("help") {
+            model.wantsHelpSearch = true
         } else if model.gameCount > 0 {
-            model.selection = .library
-            model.wantsSearch = true
+            inMainWindow {
+                model.selection = .library
+                model.wantsSearch = true
+            }
         }
+    }
+
+    /// For what only shows there. It may be closed, or behind the logs or the help.
+    private func inMainWindow(_ action: () -> Void) {
+        openWindow(id: "main")
+        action()
     }
 
     @ViewBuilder private func items(_ entry: GameEntry?) -> some View {

@@ -27,7 +27,7 @@ app/build.sh                       # prints where the app is
 open app/build/BrokeMyArm.app
 ```
 
-Press **Install Engine** in the window (a 308 MB download), then **Add Game…** and choose the folder of an installed game.
+Press **Install Engine** in the window (a 308 MB download), then **Add Game…** and choose the folder of an installed game. **Help > BrokeMyArm Help** (⌘?) has short answers for everything after that: launchers, windows, mods, logs and more.
 
 That engine runs games that use DirectX 10 and 11. Launchers and windows of any size need our own build, which isn't published yet. [`engine/build.sh`](engine/README.md) makes it in about 15 minutes, and the app finds it by itself.
 

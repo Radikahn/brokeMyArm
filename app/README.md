@@ -24,6 +24,7 @@ open app/build/BrokeMyArm.app
 - **Manage bottles** on the Bottles page (⌘1): one row for each, with what's in it, its size on disk and whether it runs. A click shows its games, engine and sandbox, and buttons to rename, duplicate or delete it. New Bottle makes an empty one. A bottle whose settings can't be read shows there too, with the reason.
 - **Move a game** to another folder or disk, or back into its bottle (Move… on its page or in its menu). The sheet says first what moves, how much space it takes and whether the old folder goes. While it moves, the game's page shows how far it is and can stop it, and nothing in that bottle starts. A launcher moves its own games, and the app says where.
 - **See what takes space** on the Storage page (⌘2): games, bottles, launchers, engines and logs on each disk, the largest first, each with what can be done about it. It measures only when the page is open.
+- **Help** (⌘?): short topics that can be searched, with a button to the right place. The texts are in [`Help.swift`](../core/Sources/BrokeMyArmCore/Help.swift), and assistants read them with `get_help`. When you change what a topic describes, change it too; a test looks for the names in bold in the app's source.
 
 - **Assistants** such as Claude can use the app through `bma mcp`, which the app has inside. Settings > Assistants has what to tell each one, and asks before risky actions unless you turn that off. See [Tools for assistants](../core/README.md#tools-for-assistants).
 

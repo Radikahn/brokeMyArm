@@ -13,5 +13,6 @@ extension Tool {
         logs,
         engines,
         jobs,
+        help,
     ].flatMap { $0 }
 }

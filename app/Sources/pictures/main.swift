@@ -214,6 +214,11 @@ func drawAll() async throws {
     let noLogs = try TestWorkspace(engines: ["engine-1"])
     try await draw("11-logs-empty", size: NSSize(width: 940, height: 560), LogView(log: LogModel(workspace: noLogs.workspace)))
 
+    let help = NSSize(width: 720, height: 460)
+    for topic in HelpTopic.all { try await draw("15-help-\(topic.id)", size: help, HelpView(model: samples.model, topic: topic.id)) }
+    try await draw("15-help-search", size: help, HelpView(model: samples.model, search: "disk"))
+    try await draw("15-help-nothing", size: help, HelpView(model: samples.model, search: "xyzzy"))
+
     try await drawLaunchers(samples)
 }
 

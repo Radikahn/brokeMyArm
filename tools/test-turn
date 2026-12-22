@@ -17,9 +17,10 @@ usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 turn=$(getconf DARWIN_USER_CACHE_DIR)brokemyarm-test-turn
 holder() { cat "$turn.holder" 2>/dev/null || echo "another test"; }
 
-# Matches the game itself, not a shell or script that has its name in an argument.
-# Tests that start this game hold the turn, so outside a turn it's the owner's.
-owner_plays() { pgrep -qf '^([^ ]*/wine[^ /]* )?[A-Za-z]:\\.*\\NFS13[.]exe'; }
+# Matches Most Wanted and what Steam or the EA app installed, but not a shell or script
+# that has such a name in an argument. Tests that start one of these hold the turn, so
+# outside a turn it's the owner's.
+owner_plays() { pgrep -qif '^([^ ]*/wine[^ /]* )?[A-Za-z]:(\\.*)?\\(NFS(11|13)[^\\ ]*[.]exe|steamapps\\common\\|EA Games\\)'; }
 
 [ $# -gt 0 ] || usage
 exec 9>>"$turn.lock"

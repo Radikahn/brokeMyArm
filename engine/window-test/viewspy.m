@@ -1,13 +1,19 @@
 // Loaded into Wine by run.sh and remote-test.sh. Watches for the windows that
 // window.c and remote.c open and checks what macOS really shows: a process may
-// read its own windows without the screen recording permission.
+// read its own windows without the screen recording permission. What other
+// processes draw into them is missing in that picture.
 //
 // SPY_PICTURES=0   don't look at the picture, for when the display is off
+// SPY_OTHERS=FILE  look at what other processes draw, too. That needs the screen
+//                  recording permission. The picture goes into FILE for a moment
 // SPY_SCALE=0.5    Mac points per Windows pixel, for Wine's Retina mode
 // SPY_SETTLE_MS    how long a title has to stay before its check, 1000 by default
 #import <Cocoa/Cocoa.h>
+#import <ImageIO/ImageIO.h>
 #import <QuartzCore/QuartzCore.h>
 #import <dlfcn.h>
+#import <spawn.h>
+#import <sys/wait.h>
 
 typedef CGImageRef (*capture_fn)(CGRect, CGWindowListOption, CGWindowID, CGWindowImageOption);
 static NSMutableDictionary<NSNumber *, NSString *> *seen;
@@ -74,6 +80,26 @@ static void check_hosts(NSWindow *window, const char *step, char kind, NSRect wa
     if (!ok || getenv("SPY_VERBOSE")) dump(window.contentView, 0);
 }
 
+static CGImageRef picture(NSWindow *window) CF_RETURNS_RETAINED {
+    const char *file = getenv("SPY_OTHERS");
+    if (!file) {
+        capture_fn capture = (capture_fn)dlsym(RTLD_DEFAULT, "CGWindowListCreateImage");
+        return capture ? capture(CGRectNull, kCGWindowListOptionIncludingWindow, (CGWindowID)window.windowNumber,
+                                 kCGWindowImageBoundsIgnoreFraming | kCGWindowImageNominalResolution) : NULL;
+    }
+    char number[32];
+    snprintf(number, sizeof number, "-l%ld", (long)window.windowNumber);
+    char *arguments[] = {"screencapture", "-x", "-o", number, (char *)file, NULL}, *none[] = {NULL};
+    pid_t pid;
+    unlink(file);
+    if (posix_spawn(&pid, "/usr/sbin/screencapture", NULL, NULL, arguments, none)) return NULL;
+    waitpid(pid, NULL, 0);
+    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:@(file)], NULL);
+    CGImageRef image = source ? CGImageSourceCreateImageAtIndex(source, 0, NULL) : NULL;
+    if (source) CFRelease(source);
+    return image;
+}
+
 static void check(NSWindow *window) {
     char step[64], kind = 0;
     unsigned want;
@@ -84,15 +110,14 @@ static void check(NSWindow *window) {
     if (kind && strchr("RNLM", kind)) check_hosts(window, step, kind, NSMakeRect(x, y, w, h));
     if (!number_from("SPY_PICTURES", 1)) return;
 
-    capture_fn capture = (capture_fn)dlsym(RTLD_DEFAULT, "CGWindowListCreateImage");
-    CGImageRef image = capture ? capture(CGRectNull, kCGWindowListOptionIncludingWindow, (CGWindowID)window.windowNumber,
-                                         kCGWindowImageBoundsIgnoreFraming | kCGWindowImageNominalResolution) : NULL;
+    CGImageRef image = picture(window);
     if (!image) {
         fprintf(stderr, "SPY FAIL  %s: macOS gave no picture of the window\n", step);
         dump(window.contentView, 0);
         return;
     }
-    size_t width = CGImageGetWidth(image), height = CGImageGetHeight(image);
+    // In points, also on a Retina display.
+    size_t width = window.frame.size.width, height = window.frame.size.height;
     uint32_t *pixels = calloc(width * height, 4);
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
     CGContextRef ctx = CGBitmapContextCreate(pixels, width, height, 8, width * 4, space,

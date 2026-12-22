@@ -16,7 +16,7 @@ tools/test-turn engine/window-test/run.sh "$engine"   # what a Direct3D 11 windo
 
 The window test loads a small library into Wine that reads back the picture macOS shows for the program's own window, which needs no permission. It covers resizing, moving, GDI drawing over the picture, several swap chains on one window, and child windows. The display has to be on. If it's off, the test says so and exits with 75.
 
-`engine/window-test/remote-test.sh "$engine"` does the same for windows that another process draws into. With the display off it still runs, and checks where the other processes' layers are instead of the picture.
+`engine/window-test/remote-test.sh "$engine"` does the same for windows that another process draws into. To see that picture, the app that you run it from needs the permission to record the screen, and the display has to be on. Otherwise it checks where the other processes' layers are instead.
 
 `engine/window-test/flash-test.sh "$engine"` checks that a picture stays visible while the program also paints the window with GDI. It works with the display off.
 
@@ -69,7 +69,7 @@ The test starts a pretend game (`game.c`) with GDI, Direct3D 9 (OpenGL) and Dire
 
 ### What a person has to check
 
-Nobody has seen any of this on a screen yet. Most Wanted has been started once in such a window on our engine, with the display off: the driver presented its window, wrote down where it was, and the game reached its title screen with no licence prompt.
+The owner played Most Wanted in such a window on 22 December 2026, and said that resizing it and full screen worked perfectly. These are the first two steps below. With the display on, `scale-test.sh` also finds the picture in the right place on the screen, with GDI, OpenGL and DXMT. Nobody has checked the rest yet.
 
 #### Five minutes with Most Wanted
 
@@ -84,8 +84,8 @@ Nobody has seen any of this on a screen yet. Most Wanted has been started once i
 4. **Remembered.** Resize and move the window, quit the game and start it again. It comes back there.
 5. **Starts as.** On the game's page set **Starts as** to **Full Screen** and start it. Note whether it fills the screen at once or only after a click.
 
-- **Full screen**: the green button, Window > Enter Full Screen (Control-Option-Command-F) and back. macOS refuses to enter full screen while the display is off, so the test can't do it. The picture is placed by the same code as for any other size.
-- The picture itself: smooth, not blurred more than the size explains, black bars, no flicker while an edge is dragged.
+What else to look for, also with other games:
+
 - Moving the pointer without a button down. The test can only click and drag, because for plain moves the driver asks macOS which window is under the pointer. Games that read relative moves get them scaled too, which is just as untested.
 - A game that holds the pointer for mouse look, at every edge of the picture, and in full screen.
 - A display with double density, and moving the window to the second display. Both displays of this Mac have single density.

@@ -12,8 +12,10 @@
 #
 # With the display on, it also reads the picture that macOS shows, and you can
 # watch: coloured rectangles in a dark window that never flash, tear or stay behind
-# when their window goes. With the display off, macOS draws nothing. Then it only
-# checks where the other processes' layers are, and says so.
+# when their window goes. For the first two rounds, the app that you run this from
+# needs the permission to record the screen. With the display off, macOS draws
+# nothing. Without a picture, it only checks where the other processes' layers are,
+# and says so.
 set -euo pipefail
 
 [ $# -ge 1 ] || { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
@@ -36,14 +38,20 @@ end() {
 trap end EXIT
 mkdir "$work/home"
 
-pictures=1 remote_checks=36 local_checks=19
-if [ "$(osascript -l JavaScript -e 'ObjC.import("CoreGraphics"); $.CGDisplayIsAsleep($.CGMainDisplayID())')" = 1 ]; then
+asks() {
+  osascript -l JavaScript -e "ObjC.import('CoreGraphics'); ObjC.bindFunction('CGPreflightScreenCaptureAccess', ['bool', []]); Number($1)"
+}
+remote_pictures=1 remote_checks=36 local_pictures=1 local_checks=19
+if [ "$(asks '$.CGDisplayIsAsleep($.CGMainDisplayID())')" = 1 ]; then
   echo "The display is off: checking where the layers are, but not the picture."
-  pictures=0 remote_checks=21 local_checks=10
+  remote_pictures=0 remote_checks=21 local_pictures=0 local_checks=10
   export BMA_STEP_MS=800 SPY_SETTLE_MS=400
+elif [ "$(asks '$.CGPreflightScreenCaptureAccess()')" != 1 ]; then
+  echo "No permission to record the screen: checking where other processes' layers are, but not their picture."
+  remote_pictures=0 remote_checks=21
 fi
 
-clang -arch x86_64 -fobjc-arc -Wno-deprecated-declarations -dynamiclib -framework Cocoa -framework QuartzCore \
+clang -arch x86_64 -fobjc-arc -Wno-deprecated-declarations -dynamiclib -framework Cocoa -framework ImageIO -framework QuartzCore \
   -o "$work/viewspy.dylib" "$here/viewspy.m"
 for arch in i686:32 x86_64:64; do
   "$cc/${arch%:*}-w64-mingw32-clang" -O2 -o "$work/remote-${arch#*:}.exe" "$here/remote.c" -ld3d11 -ldxgi -lgdi32 -luser32 -luuid
@@ -57,11 +65,11 @@ export DXMT_LOG_LEVEL=${DXMT_LOG_LEVEL:-none} DXMT_LOG_PATH=none DXMT_SHADER_CAC
 
 failed=0
 for round in "$@"; do
-  program=(remote-64.exe) checks=$remote_checks
+  program=(remote-64.exe) checks=$remote_checks pictures=$remote_pictures others=$work/picture.png
   case $round in
     normal) retina=n scale=1 ;;
     retina) retina=y scale=0.5 ;;
-    local-64 | local-32) retina=n scale=1 program=("remote-${round#local-}.exe" local) checks=$local_checks ;;
+    local-64 | local-32) retina=n scale=1 program=("remote-${round#local-}.exe" local) checks=$local_checks pictures=$local_pictures others= ;;
     *) echo "unknown round: $round" >&2; exit 64 ;;
   esac
   echo "== $round"
@@ -69,7 +77,7 @@ for round in "$@"; do
   "$engine/bin/wineserver" -w
   # macOS has no timeout command, so let perl's alarm stop a hung program. perl
   # also sets the variable, because macOS removes it when it starts perl.
-  SPY_PICTURES=$pictures SPY_SCALE=$scale perl -e 'alarm shift; $ENV{DYLD_INSERT_LIBRARIES} = shift; exec @ARGV' 120 "$work/viewspy.dylib" \
+  env SPY_PICTURES=$pictures SPY_SCALE=$scale ${others:+"SPY_OTHERS=$others"} perl -e 'alarm shift; $ENV{DYLD_INSERT_LIBRARIES} = shift; exec @ARGV' 120 "$work/viewspy.dylib" \
     "$engine/bin/wine" "$work/${program[0]}" "${program[@]:1}" > "$work/out" 2>&1 || true
   # The last process that draws has to notice by itself that its window is gone.
   for _ in $(seq 50); do pgrep -qf "$ours" || break; sleep 0.2; done

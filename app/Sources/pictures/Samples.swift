@@ -97,6 +97,12 @@ struct Samples {
         for _ in 0..<50 where model.reports[ref] == nil { try await Task.sleep(for: .milliseconds(100)) }
     }
 
+    /// A bottle whose settings someone broke.
+    func damage() throws {
+        let id = Bottle.ID().description
+        try test.directory.file("\(test.bottles.directory.lastPathComponent)/\(id)/bottle.json", Data("{".utf8))
+    }
+
     static func icon(_ symbol: String, _ colors: [NSColor]) -> Data {
         let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 256, pixelsHigh: 256, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
                                    isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!

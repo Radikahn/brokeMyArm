@@ -242,7 +242,7 @@ struct AdditionPage: View {
             GameIcon(image: addition.icon, size: 96)
             Text(addition.name).font(.title.weight(.semibold)).multilineTextAlignment(.center)
             if let error = addition.error {
-                NoteBox(symbol: "exclamationmark.triangle.fill", tint: .orange, title: "It couldn't be added", message: error) {
+                NoteBox(symbol: "exclamationmark.triangle.fill", tint: .orange, title: addition.isBottle ? "The bottle couldn't be made" : "It couldn't be added", message: error) {
                     Button("Try Again") { model.retry(addition) }
                     Button("Remove") { model.cancel(addition) }
                 }
@@ -263,7 +263,7 @@ private struct AdditionProgress: View {
         VStack(spacing: 8) {
             if case .copying(let copy?) = progress {
                 ProgressView(value: copy.fraction)
-                Text("Copying the game: \(copy.copied.formatted(.byteCount(style: .file))) of \(copy.total.formatted(.byteCount(style: .file)))").monospacedDigit()
+                Text("Copying: \(copy.copied.formatted(.byteCount(style: .file))) of \(copy.total.formatted(.byteCount(style: .file)))").monospacedDigit()
             } else {
                 ProgressView().progressViewStyle(.linear)
                 Text(progress == .installingWindows ? "Setting up Windows. This takes about 15 seconds." : progress.message + "…")

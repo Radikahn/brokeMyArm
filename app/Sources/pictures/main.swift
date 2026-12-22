@@ -113,6 +113,11 @@ func drawAll() async throws {
     try await samples.crash(games[2], "wine: Unhandled page fault on read access to 00002EC5 at address 7BC01135 (thread 0024), starting debugger...")
     await samples.model.play(games[0])
     try await draw("2-library", size: window, MainView(model: samples.model))
+    try samples.damage()
+    await samples.model.refresh()
+    samples.model.selection = .bottles
+    try await draw("9-bottles", size: tall, MainView(model: samples.model))
+    samples.model.selection = .library
 
     samples.model.selection = .game(games[1])
     await samples.model.loadDetails(games[1])

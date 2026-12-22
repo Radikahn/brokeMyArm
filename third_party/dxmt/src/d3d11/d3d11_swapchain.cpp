@@ -144,11 +144,12 @@ public:
 
     if (!native_view_) {
       // A window of another process can go away at any time, and only some Mac drivers can show
-      // what we draw in one. That is the caller's error to handle, not a broken installation.
+      // what we draw in one. Without a Mac driver, such as in a Wine that shows no windows, there is
+      // no layer for any window. The caller gets an error and can go on without a swap chain.
       if (!IsOwnWindow(hWnd))
         throw MTLD3DError("CreateSwapChain: the Mac driver gave no Metal layer for a window of another process");
-      ERR("Failed to create metal view, it seems like your Wine has no exported symbols needed by DXMT.");
-      abort();
+      throw MTLD3DError("CreateSwapChain: the Mac driver gave no Metal layer. Either the window can't be shown, "
+                        "or your Wine has no exported symbols needed by DXMT.");
     }
 
     if constexpr (EnableMetalFX) {

@@ -20,6 +20,9 @@ public struct Game: Identifiable, Codable, Hashable, Sendable {
     /// The file number of `folder`, if BrokeMyArm made it. Removing the game may delete
     /// only such a folder.
     public internal(set) var madeFolder: UInt64?
+    /// Where an installer put the game, as a Windows path. The registry says so too, so
+    /// this place has to keep leading to the game when it's moved.
+    public internal(set) var installedFolder: String?
 
     public init(id: UUID = UUID(), name: String, program: String, folder: String? = nil, arguments: [String] = [],
                 graphicsMethod: MethodChoice = .automatic, desktop: DesktopSize? = .standard, added: Date = .now, lastPlayed: Date? = nil) {
@@ -46,6 +49,7 @@ public struct Game: Identifiable, Codable, Hashable, Sendable {
         added = try c.decodeIfPresent(Date.self, forKey: .added) ?? .distantPast
         lastPlayed = try c.decodeIfPresent(Date.self, forKey: .lastPlayed)
         madeFolder = try c.decodeIfPresent(UInt64.self, forKey: .madeFolder)
+        installedFolder = try c.decodeIfPresent(String.self, forKey: .installedFolder)
     }
 
     /// The file name of the program, such as `game.exe`.
@@ -54,7 +58,7 @@ public struct Game: Identifiable, Codable, Hashable, Sendable {
     func validate() throws {
         func fail(_ reason: String) -> CoreError { .invalidSetting(reason: reason) }
         try Self.validateName(name)
-        for path in [program, folder].compactMap({ $0 }) where path.wholeMatch(of: /[C-Yc-y]:\\.+/) == nil || path.contains(where: Self.isUnprintable) {
+        for path in [program, folder, installedFolder].compactMap({ $0 }) where path.wholeMatch(of: /[C-Yc-y]:\\.+/) == nil || path.contains(where: Self.isUnprintable) {
             throw fail("\"\(path)\" isn't a path on the bottle's C drive or in one of its folders, such as C:\\Games\\game.exe")
         }
         if arguments.contains(where: { $0.contains("\0") }) { throw fail("the arguments of \"\(name)\" contain a character that isn't allowed") }

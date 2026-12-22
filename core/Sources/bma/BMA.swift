@@ -29,7 +29,7 @@ extension MethodChoice: ExpressibleByArgument {
     public var defaultValueDescription: String { text }
 }
 
-private func fileURL(_ path: String) -> URL { URL(filePath: path) }
+func fileURL(_ path: String) -> URL { URL(filePath: path) }
 
 // MARK: - Looking around
 
@@ -239,7 +239,7 @@ struct BottleCommand: AsyncParsableCommand {
 struct GameCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "game", abstract: "Add games to the library that the app shows, and play them.",
-        subcommands: [Add.self, Install.self, List.self, Play.self, Settings.self, Remove.self])
+        subcommands: [Add.self, Install.self, List.self, Play.self, Move.self, Settings.self, Remove.self])
 
     struct Add: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
@@ -446,7 +446,7 @@ struct GameCommand: AsyncParsableCommand {
         }
     }
 
-    fileprivate static func find(_ name: String, bottle: String?) throws -> (bottle: Bottle, game: Game) {
+    static func find(_ name: String, bottle: String?) throws -> (bottle: Bottle, game: Game) {
         let matches = try allGames().filter { found in
             found.game.name.caseInsensitiveCompare(name) == .orderedSame && bottle.map { $0.caseInsensitiveCompare(found.bottle.name) == .orderedSame } ?? true
         }
@@ -599,7 +599,7 @@ extension LogSeverity: ExpressibleByArgument {
 
 /// Calls `action` on Control-C, a request to quit or a closed Terminal window,
 /// instead of ending at once.
-private func onInterrupt(_ action: @escaping @Sendable () -> Void) -> [any DispatchSourceSignal] {
+func onInterrupt(_ action: @escaping @Sendable () -> Void) -> [any DispatchSourceSignal] {
     [SIGINT, SIGTERM, SIGHUP].compactMap { number in
         // Leave a signal alone if we were started with it ignored, as nohup does.
         var current = sigaction()

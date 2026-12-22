@@ -6,6 +6,8 @@ public enum BottleProgress: Hashable, Sendable {
     case installingWindows
     /// Without numbers when the copy is instant.
     case copying(CopyProgress? = nil)
+    /// Comparing a copy with the original.
+    case checking(CopyProgress)
     /// Wine is changing the Windows folders to those of another engine.
     case changingEngine
     case finishing
@@ -15,6 +17,7 @@ public enum BottleProgress: Hashable, Sendable {
         case .preparing: "Preparing"
         case .installingWindows: "Setting up Windows"
         case .copying: "Copying"
+        case .checking: "Checking the copy"
         case .changingEngine: "Changing the engine"
         case .finishing: "Finishing"
         }
@@ -177,6 +180,8 @@ public struct BottleStore: Sendable {
         var settings = original.settings
         settings.name = name
         settings.created = .now
+        // Those are the original's to clean up.
+        settings.leftovers = []
         return try await build(name: name, settings: settings) { scratch in
             progress(.copying())
             try scratch.handle.removeTree("data")
@@ -237,6 +242,8 @@ public struct BottleStore: Sendable {
         guard let now = root.info(id.description), now.st_ino == (try handle.info()).st_ino else {
             throw CoreError.bottleNotFound(name: id.description)
         }
+        // Nobody else should ever see a move that is half done.
+        if (try? bottle(id))?.settings.leftovers.isEmpty == false { settleMoves(id) }
         return (handle, lock)
     }
 

@@ -10,10 +10,33 @@ public struct BottleFolder: Codable, Hashable, Sendable, Identifiable {
     public var letter: String
     /// The folder on the Mac, without links in it.
     public var path: String
+    /// Made along with a game, not by a person. It goes when its last game moves away.
+    public internal(set) var isAutomatic = false
 
     public init(letter: String, path: String) {
         self.letter = letter
         self.path = path
+    }
+
+    init(letter: String, path: String, isAutomatic: Bool) {
+        self.init(letter: letter, path: path)
+        self.isAutomatic = isAutomatic
+    }
+
+    private enum CodingKeys: String, CodingKey { case letter, path, isAutomatic }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        letter = try c.decode(String.self, forKey: .letter)
+        path = try c.decode(String.self, forKey: .path)
+        isAutomatic = try c.decodeIfPresent(Bool.self, forKey: .isAutomatic) ?? false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(letter, forKey: .letter)
+        try c.encode(path, forKey: .path)
+        if isAutomatic { try c.encode(true, forKey: .isAutomatic) }
     }
 
     public static let letters = "DEFGHIJKLMNOPQRSTUVWXY".map(String.init)
@@ -226,7 +249,11 @@ extension BottleStore {
     @discardableResult
     public func addFolder(_ folder: URL, to id: Bottle.ID, letter: String? = nil) async throws -> BottleFolder {
         let path = try FolderRules.realFolder(folder), letter = letter?.uppercased()
-        if let same = try bottle(id).settings.folders.first(where: { $0.path == path }), letter == nil || letter == same.letter { return same }
+        if let same = try bottle(id).settings.folders.first(where: { $0.path == path }), letter == nil || letter == same.letter {
+            // Now it's the person's, so it stays when its games go.
+            if same.isAutomatic { _ = try await updateSettings(id) { settings in settings.folders = settings.folders.map { BottleFolder(letter: $0.letter, path: $0.path, isAutomatic: $0.isAutomatic && $0 != same) } } }
+            return BottleFolder(letter: same.letter, path: same.path)
+        }
         return try await changeFolders(id) { bottle in
             try check(path, for: bottle, replacing: nil)
             let taken = Set(bottle.settings.folders.map(\.letter))

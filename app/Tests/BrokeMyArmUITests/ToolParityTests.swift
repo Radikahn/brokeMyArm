@@ -44,7 +44,7 @@ struct ToolParityTests {
         "activity": .tool("list_library"), "addGame": .tool("add_game"), "all": .tool("list_library"), "changeEngine": .tool("change_engine"),
         "create": .tool("create_bottle"), "delete": .tool("delete_bottle"), "duplicate": .tool("duplicate_bottle"), "estimate": .tool("add_game"),
         "finishInstallation": .tool("finish_installation"), "forgetGame": .tool("remove_game"), "gameSettings": .tool("get_game"),
-        "install": .tool("install_game"), "installedPrograms": .tool("get_bottle"), "isRunning": .tool("list_library"),
+        "install": .tool("install_game"), "installedPrograms": .tool("get_bottle"),
         "launch": .tool("play_game"), "launchInstaller": .tool("run_installer"), "list": .tool("list_library"), "logs": .tool("read_log"),
         "recipe": .tool("get_game"), "rename": .tool("update_bottle"), "setSandboxed": .tool("set_sandbox"), "size": .tool("get_bottle"),
         "stop": .tool("stop_bottle"),

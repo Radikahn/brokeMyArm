@@ -349,8 +349,10 @@ struct GameCommand: AsyncParsableCommand {
                 print("There are no games yet. Add one with: bma game add FOLDER")
                 return
             }
+            let bottles = Dictionary(games.map { ($0.bottle.id, $0.bottle) }) { first, _ in first }.values
+            let running = bottles.reduce(into: Set<Game.ID>()) { $0.formUnion(workspace.bottles.runningGames(in: $1, activity: workspace.bottles.activity($1.id))) }
             printTable([["NAME", "STATE", "BOTTLE", "PROGRAM"]] + games.map { bottle, game in
-                let isRunning = workspace.runner.isRunning(game, in: bottle.id, activity: workspace.bottles.activity(bottle.id))
+                let isRunning = running.contains(game.id)
                 return [game.name, isRunning ? "running" : "stopped", bottle.name, game.program]
             })
         }
@@ -362,11 +364,12 @@ struct GameCommand: AsyncParsableCommand {
             discussion: "Waits until it ends and says what happened if it didn't go well. `bma stop BOTTLE` ends it.")
         @Argument(help: "The game's name.") var game: String
         @Option(help: "The bottle it's in, when several games have this name.") var bottle: String?
+        @Flag(help: "Log more, to find out why something fails. This can slow the game down a lot.") var detailedLog = false
 
         func run() async throws {
             let match = try GameCommand.find(game, bottle: bottle)
             let started = Date.now
-            let running = try await start { try await workspace.runner.launch(game: match.game.id, in: match.bottle.id) }
+            let running = try await start { try await workspace.runner.launch(game: match.game.id, in: match.bottle.id, logDetail: detailedLog ? .detailed : nil) }
             let status = await follow(running)
             let plan = running.plan
             let report = RunReport(name: match.game.name, status: status, duration: Date.now.timeIntervalSince(started), log: running.log.text(), wasStopped: false,
@@ -473,6 +476,7 @@ struct Run: AsyncParsableCommand {
     @Argument(help: ArgumentHelp("The program, as a Mac path or a path on one of the bottle's drives such as 'C:\\Game\\game.exe'.", valueName: "file.exe")) var program: String
     @Option(help: "The graphics method. Defaults to the bottle's setting.") var method: MethodChoice?
     @Flag(help: "Use the chosen method even if it probably won't work.") var force = false
+    @Flag(help: "Log more, to find out why something fails. This can slow the program down a lot.") var detailedLog = false
     @Flag(help: "Block the network and personal files, now and for every later run in this bottle. Use this for programs you don't trust.") var sandbox = false
     @Argument(parsing: .postTerminator, help: "Arguments for the program, after --.") var arguments: [String] = []
 
@@ -480,7 +484,7 @@ struct Run: AsyncParsableCommand {
         let running = try await start {
             let bottle = try workspace.bottles.bottle(named: bottle)
             return try await workspace.runner.launch(
-                LaunchRequest(program: program, arguments: arguments, method: method, forceMethod: force, isSandboxed: sandbox), in: bottle.id)
+                LaunchRequest(program: program, arguments: arguments, method: method, forceMethod: force, isSandboxed: sandbox, logDetail: detailedLog ? .detailed : nil), in: bottle.id)
         }
         throw codeToPassOn(await follow(running))
     }

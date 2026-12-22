@@ -20,9 +20,11 @@ public struct LaunchRequest: Sendable, Hashable {
     public var desktop: DesktopSize?
     /// What to call that window. Nil for the program's name.
     public var title: String?
+    /// Nil for the bottle's setting.
+    public var logDetail: LogDetail?
 
     public init(program: String, arguments: [String] = [], workingDirectory: URL? = nil, method: MethodChoice? = nil,
-                forceMethod: Bool = false, isSandboxed: Bool = false, desktop: DesktopSize? = nil, title: String? = nil) {
+                forceMethod: Bool = false, isSandboxed: Bool = false, desktop: DesktopSize? = nil, title: String? = nil, logDetail: LogDetail? = nil) {
         self.program = program
         self.arguments = arguments
         self.workingDirectory = workingDirectory
@@ -31,6 +33,7 @@ public struct LaunchRequest: Sendable, Hashable {
         self.isSandboxed = isSandboxed
         self.desktop = desktop
         self.title = title
+        self.logDetail = logDetail
     }
 
     /// A game with its own settings. A method that someone picked is used even if it
@@ -48,6 +51,7 @@ public struct LaunchPlan: Sendable, Hashable {
     public let methodReason: String
     public let isSandboxed: Bool
     public let desktop: DesktopSize?
+    public let logDetail: LogDetail
     public let process: ProcessSpec
     /// Things worth telling the person, such as settings the sandbox ignores.
     public let notes: [String]
@@ -61,12 +65,13 @@ public struct LaunchPlan: Sendable, Hashable {
         }
         (method, methodReason) = try Self.chooseMethod(request: request, bottle: bottle, program: program, engine: engine)
 
+        logDetail = request.logDetail ?? bottle.settings.logDetail
         var overrides = WineSupport.overrides(engine: engine).merging(method.dllOverrides) { $1 }
         for (name, value) in bottle.settings.dllOverrides { overrides[name.lowercased()] = value }
         let environment = WineSupport.environment(paths: paths)
             .merging(method.environment) { $1 }
             .merging(bottle.settings.environment) { $1 }
-            .merging(["WINEDLLOVERRIDES": WineSupport.overrideString(overrides), "WINEDEBUG": bottle.settings.wineDebug]) { $1 }
+            .merging(["WINEDLLOVERRIDES": WineSupport.overrideString(overrides), "WINEDEBUG": logDetail.wineDebug(custom: bottle.settings.wineDebug)]) { $1 }
 
         let folder = file.deletingLastPathComponent()
         let working = try request.workingDirectory.map { try Self.realPath($0.path) } ?? folder
@@ -111,7 +116,7 @@ public struct LaunchPlan: Sendable, Hashable {
                 readable.append(directory)
             }
             process = ProcessSpec(executable: sandboxTool, arguments: arguments + ["--"] + command,
-                                  environment: environment, workingDirectory: working, log: nil, logsThroughPipe: true)
+                                  environment: environment, workingDirectory: working, log: nil)
             if !readable.isEmpty {
                 notes.append("In the sandbox, the program can read but not change \(readable.map(\.path).joined(separator: " and ")).")
             }

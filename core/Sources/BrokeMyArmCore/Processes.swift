@@ -17,17 +17,13 @@ public struct ProcessSpec: Hashable, Sendable {
     public var workingDirectory: URL
     /// Receives standard output and standard error, added to the end.
     public var log: URL?
-    /// Hand output to a helper that writes the log. A sandboxed program needs this:
-    /// macOS doesn't let it use an open file outside the folders it may write to.
-    public var logsThroughPipe: Bool
 
-    public init(executable: URL, arguments: [String], environment: [String: String], workingDirectory: URL, log: URL?, logsThroughPipe: Bool = false) {
+    public init(executable: URL, arguments: [String], environment: [String: String], workingDirectory: URL, log: URL?) {
         self.executable = executable
         self.arguments = arguments
         self.environment = environment
         self.workingDirectory = workingDirectory
         self.log = log
-        self.logsThroughPipe = logsThroughPipe
     }
 }
 
@@ -70,28 +66,38 @@ public struct SystemProcessLauncher: ProcessLauncher {
         let process = Process()
         process.executableURL = spec.executable
         process.arguments = spec.arguments
-        process.environment = spec.environment
+        var environment = spec.environment
         process.currentDirectoryURL = spec.workingDirectory
         process.standardInput = FileHandle.nullDevice
         var output = FileHandle.nullDevice
         if let log = spec.log {
             let fd = open(log.path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0o600)
             guard fd >= 0 else { throw CoreError.fileProblem(action: "write to", path: log.path, reason: posixReason()) }
-            output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        }
-        if spec.log != nil && spec.logsThroughPipe {
             // A separate process rather than a task, so that the program can carry
-            // on when ours ends. It ends when everything has closed the pipe.
+            // on when ours ends. It ends when everything has closed the pipe. A
+            // sandboxed program couldn't use the file itself anyway: macOS keeps it
+            // from open files outside the folders it may write to.
             let pipe = Pipe()
             let writer = Process()
-            writer.executableURL = URL(filePath: "/bin/cat")
+            if let tool = LogWriterTool.url {
+                writer.executableURL = tool
+                let wineDebug = environment["WINEDEBUG"]
+                // Someone who asked for these messages wants to see them.
+                writer.arguments = (wineDebug?.contains("loaddll") == false ? ["--hide-modules"] : []) + [log.path]
+                if let wineDebug { environment["WINEDEBUG"] = LogWriterTool.addChannels(to: wineDebug) }
+                close(fd)
+            } else {
+                // Only when someone built just a part of the package. Nothing limits the log then.
+                writer.executableURL = URL(filePath: "/bin/cat")
+                writer.standardOutput = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            }
             writer.environment = [:]
             writer.standardInput = pipe.fileHandleForReading
-            writer.standardOutput = output
             writer.standardError = FileHandle.nullDevice
             try writer.run()
             output = pipe.fileHandleForWriting
         }
+        process.environment = environment
         process.standardOutput = output
         process.standardError = output
         let launched = SystemProcess(process)

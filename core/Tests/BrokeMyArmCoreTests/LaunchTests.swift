@@ -214,10 +214,10 @@ struct LaunchTests {
 struct SystemProcessTests {
     let directory = TemporaryDirectory()
 
-    private func launch(_ script: String, throughPipe: Bool = false) throws -> any LaunchedProcess {
+    private func launch(_ script: String) throws -> any LaunchedProcess {
         try SystemProcessLauncher().launch(ProcessSpec(
             executable: URL(filePath: "/bin/sh"), arguments: ["-c", script], environment: ["GREETING": "hello"],
-            workingDirectory: directory.url, log: directory.path("log"), logsThroughPipe: throughPipe))
+            workingDirectory: directory.url, log: directory.path("log")))
     }
 
     @Test func exitCodesAndSignals() async throws {
@@ -230,10 +230,9 @@ struct SystemProcessTests {
         #expect(ProcessIdentity(pid: sleeper.processIdentifier) == nil)
     }
 
-    @Test(arguments: [false, true])
-    func outputReachesTheFollower(throughPipe: Bool) async throws {
+    @Test func outputReachesTheFollower() async throws {
         try directory.file("log", Data("header\n".utf8))
-        let process = try launch("echo $GREETING; sleep 0.3; pwd >&2; env | wc -l", throughPipe: throughPipe)
+        let process = try launch("echo $GREETING; sleep 0.3; pwd >&2; env | wc -l")
         let ended = Task { await process.waitForExit() }
         let done = DoneFlag()
         Task { _ = await ended.value; await done.set() }
@@ -242,6 +241,8 @@ struct SystemProcessTests {
         let lines = String(decoding: output, as: UTF8.self).split(separator: "\n")
         #expect(lines.first == "hello")
         #expect(lines.dropFirst().first.map(String.init) == directory.url.path)
+        // The log itself also has the times, so the helper was there to write it.
+        #expect(try String(contentsOf: directory.path("log"), encoding: .utf8).contains("] hello\n"))
     }
 
     @Test func lockIsExclusive() async throws {

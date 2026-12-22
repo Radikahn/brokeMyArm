@@ -53,7 +53,7 @@ New bottles use the latest engine built from source, if there is one (`built` in
 ```sh
 swift test --package-path core         # the library, without Wine
 core/integration-test.sh "$engine"     # bma with a real engine
-core/logs-test.sh "$engine"            # what runs in a bottle, with a real engine
+core/logs-test.sh "$engine"            # what runs in a bottle and what it logs, with a real engine
 tools/test-turn core/mcp-test.sh "$engine"   # bma mcp with a real engine and a small window
 ```
 
@@ -84,12 +84,17 @@ advice.assessments                                  // every method, with its .p
 let running = try await workspace.runner.launch(
     LaunchRequest(program: exe.path, method: .method(.dxmt)), in: bottle.id)
 running.state                                       // observable: .running, then .ended(status)
-for await text in running.output() { }              // the log as it's written
+for await text in running.output() { }              // what it prints
 try await workspace.runner.stop(bottle.id)          // force quits the whole bottle
 
 // What runs, whatever started it
 let programs = workspace.bottles.processes(in: bottle.id).filter { !$0.isPartOfWindows }
 try await workspace.runner.quit(programs[0], in: bottle.id)     // one program, not the bottle
+
+// Logs, in pieces
+let reader = LogReader(workspace.runner.logs(bottle.id)[0])
+let latest = reader.read(.earlier, limit: 200, matching: LogFilter(severity: .warning, program: "game.exe"))
+let new = reader.read(.later, from: latest.end)     // later, for what was added
 
 // Games
 let scan = try await GameScan.scan(folder)          // .best, .candidates, .suggestedName
@@ -114,6 +119,8 @@ report.isProblem                                    // then show .title, .messag
 | `BottleProcess` | A Windows program that is running |
 | `BottleFolder`, `FolderNote` | A folder that a bottle sees as a drive, its state, and what to know before using one |
 | `LauncherRecipe`, `LauncherLibrary`, `LauncherGame` | Install and open a game launcher, list its games and start one, from `recipes/*/launcher.json` |
+| `LogFile`, `LogReader`, `LogFilter` | Find logs, and read them from any position in either direction |
+| `LogDetail` | How much Wine logs, for a bottle or a single run |
 | `RunReport` | Say in plain words why a program ended, and what to try |
 | `ActivityMonitor` | Observable list of running bottles and the programs in them, including ones started with `bma` |
 | `AssistantStore`, `Approval` | What assistants may do, and their questions for the person |
@@ -125,6 +132,7 @@ Things to know when you build on it:
 - **A program ending isn't the bottle stopping.** A launcher can exit while its game runs. `RunningProgram` follows the program you started, and `ActivityMonitor` follows the bottle.
 - **Programs outlive the app.** After a restart, `ActivityMonitor` shows what is still running, but there is no `RunningProgram` for it. `ProgramRunner.logs` still has its log.
 - **`BottleStore.processes` asks macOS, not Wine**, so it starts nothing and also sees what a launcher started. It takes about 2 milliseconds of processor time, and 5 more for each program it hasn't seen before. Call it off the main thread, or read `ActivityMonitor.processes`. The path comes from the file that the program has mapped, because its command line can claim anything. A hostile program can still hide itself or change what's shown, so never decide what's safe by it.
+- **A log page can be empty although there is more**, because a call looks through 4 MB at most. Go on from `start` or `end` until `isAtStart` or `isAtEnd`.
 - **Creating a bottle is slow**, about 13 seconds on an M6. Cancel the task to stop it. Nothing is left behind.
 - **In a Windows desktop the exit status is always 0**, even after a crash. `RunReport` goes by the log.
 - **An installation outlives the app.** `installation` in `bottle.json` marks a bottle whose installer runs, or has ended without anyone picking the game. `finishInstallation` removes it.
@@ -270,6 +278,15 @@ A mistake in the file is an error that names the problem, and so is a setting th
 - **APFS works best.** On exFAT and FAT, macOS adds files whose names start with `._`, and Windows programs see them. FAT can't hold files of 4 GB or more. Disks with the Windows format NTFS are read-only on a Mac: games on them can be played, but not installed or updated.
 
 Wine also gives letters of its own to removable disks, such as USB sticks. Those come and go with the disk, and programs see them as removable.
+
+## Logs
+
+A small program, `bma-log`, writes each log (`Sources/LogWriting`). It runs beside the Windows programs, so they carry on when the app quits, and it ends when they do. It has to be in the same folder as `bma` or the app.
+
+- **Programs don't wait for the disk.** One thread only empties the pipe that they print to, and another writes. When programs print faster than 4 MB a second for long, some of it is left out, and the log says how much. The same happens when the disk is full.
+- **A log takes up to about 16 MB:** the first 4 MB, and the latest 8 to 12 MB in parts beside it. All logs of a bottle together stay near 100 MB. The oldest go first, 20 are kept at most, and a log that is being written stays.
+- **Each line says when it was written and by which program:** `2026-12-22 03:06:07.123 [game.exe] 0020:0024:err:module:...`. Wine puts the number of the process in its messages (`+pid`) and names the files that it loads (`+loaddll`), which is how `bma-log` knows the program. It doesn't keep those messages. What a program prints itself has no number, so when a bottle runs several programs, it says `[]`.
+- **`logDetail` in `bottle.json`** is `normal` or `detailed`. `bma run --detailed-log` and `bma game play --detailed-log` do it for one run. For Wine's own channels there is still `wineDebug`.
 
 ## Recipes
 

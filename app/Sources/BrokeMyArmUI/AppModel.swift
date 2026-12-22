@@ -142,10 +142,9 @@ public final class AppModel {
 
     public func state(of entry: GameEntry) -> GameState {
         if starting.contains(entry.id) { return .starting }
-        let activity = monitor.activity(entry.bottle.id)
-        guard activity.isRunning else { return .stopped }
+        guard monitor.activity(entry.bottle.id).isRunning else { return .stopped }
         if stopping.contains(entry.bottle.id) { return .stopping }
-        return workspace.runner.isRunning(entry.game, in: entry.bottle.id, activity: activity, processes: monitor.processes[entry.bottle.id] ?? []) ? .running : .bottleBusy
+        return monitor.games[entry.bottle.id]?.contains(entry.game.id) == true ? .running : .bottleBusy
     }
 
     public var selectedGame: GameEntry? {

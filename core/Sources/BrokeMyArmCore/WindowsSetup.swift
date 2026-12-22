@@ -58,7 +58,7 @@ struct WindowsSetup {
     private func start(_ command: [String]) async throws -> ExitStatus {
         let spec = if let sandboxTool {
             ProcessSpec(executable: sandboxTool, arguments: ["--engine", engine.directory.path, "--run-dir", paths.data.path, "--"] + command,
-                        environment: environment, workingDirectory: paths.data, log: log, logsThroughPipe: true)
+                        environment: environment, workingDirectory: paths.data, log: log)
         } else {
             ProcessSpec(executable: engine.wine, arguments: command, environment: environment, workingDirectory: paths.data, log: log)
         }

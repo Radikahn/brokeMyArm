@@ -20,7 +20,7 @@ work=$(mktemp -d "$out/.build.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 new="$work/BrokeMyArm.app"
 mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources"
-cp "$binaries/BrokeMyArm" "$new/Contents/MacOS/"
+cp "$binaries/BrokeMyArm" "$binaries/bma-log" "$new/Contents/MacOS/"
 # The command-line tool, for `bma mcp`. Beside the app's program, so that it finds the
 # app's resources as its own.
 cp "$bma" "$new/Contents/MacOS/"
@@ -37,6 +37,7 @@ iconutil -c icns -o "$new/Contents/Resources/AppIcon.icns" "$work/AppIcon.iconse
 plutil -lint -s "$new/Contents/Info.plist"
 # Signed for this Mac only, without a developer account.
 codesign --force --sign - --identifier org.brokemyarm.bma "$new/Contents/MacOS/bma"
+codesign --force --sign - "$new/Contents/MacOS/bma-log"
 codesign --force --sign - "$new"
 codesign --verify --strict "$new"
 

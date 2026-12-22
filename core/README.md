@@ -41,6 +41,12 @@ $bma folder list "My launcher"                         # free space, and whether
 $bma run "My launcher" 'D:\MyGame\game.exe'
 $bma folder move "My launcher" D /Volumes/New/Library  # after you moved the folder yourself
 $bma folder remove "My launcher" D                     # the folder and its files stay
+
+$bma launcher list                                    # Steam, the EA app and their official pages
+$bma launcher install steam ~/Downloads/SteamSetup.exe --games-folder ~/Games/Steam
+$bma launcher games "Steam"                           # its games, downloads and what runs
+$bma launcher play "Steam" "Tiny Orbit"
+$bma launcher quit "Steam" --game "Tiny Orbit"        # without --game, asks the launcher to end
 ```
 
 New bottles use the latest engine built from source, if there is one (`built` in its `engine.json`, or else the date of its folder), and otherwise the ready-made one with the newest Wine. `bottle create --engine` picks another. For a game, `game add` and the app pick by program instead: an engine whose `engine.json` lists `"fixes": ["wow64-mode-switch"]` comes first for a 32-bit one, because the others crash 32-bit programs at random, and then Wine 8.16, which is the one that has been seen to run a 32-bit game well. The newest ready-made engine can't show DirectX 10 and 11 games in a window. `$bma engines` lists each engine's limits.
@@ -367,6 +373,10 @@ let library = try await workspace.bottles.launcherLibrary(steam, in: bottle)   /
 try await workspace.runner.play(library.games[0].id, withLauncherIn: bottle)
 try await workspace.runner.quitLauncher(in: bottle)                // false if the launcher can't be asked
 ```
+
+`launcherStatus(of:recipe:)` puts it all together for a screen: whether it's installed and running, its games and downloads, and which of them run. A game counts as running when a program runs from its folder. `quitGame` ends one game and leaves the launcher running.
+
+The app, `bma launcher` and the MCP tools `install_launcher`, `open_launcher`, `quit_launcher` and `play_game` use these.
 
 The list of games is the launcher's own, read each time from its files. Nothing about them is saved in the bottle's settings.
 

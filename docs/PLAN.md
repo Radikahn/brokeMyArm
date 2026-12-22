@@ -81,9 +81,11 @@ Directories appear when they have something in them.
 ### Left over from phase one
 
 - Nobody has clicked through the app: menus, shortcuts, dialogs, drag and drop and VoiceOver are untested.
-- The app can't rename, duplicate or delete a bottle. `bma` can.
+- No real installer or launcher has been run through the app or `bma`, only small test installers of our own.
+- The app can't rename or duplicate a bottle, and deletes one only together with the last game in it. `bma` can do all three.
 - Most Wanted's speed in a race and in windows of other sizes hasn't been measured.
 - `engine/window-test` hasn't run on the final engine with the display on. It passed on a build of the same source.
+- `tools/game-test` doesn't measure speed over time, send input, record sound or test full screen.
 - Under `tools/game-test`, a program in a Wine desktop starts about 10 seconds late, because the harness waits for a signal that comes too late. Keys sent into Wine during such a run with the screen locked didn't reach the game, and we don't know why.
 
 ### Before the repo goes public

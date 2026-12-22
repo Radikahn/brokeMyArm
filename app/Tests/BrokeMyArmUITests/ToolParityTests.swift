@@ -1,0 +1,97 @@
+import BrokeMyArmMCP
+import Foundation
+import Testing
+
+/// Everything a person can do in the app, an assistant can do with a tool. These
+/// tests read the app's source, so a new feature without a tool fails them.
+///
+/// If one fails: add a tool (see core/README.md, "Tools for assistants") and name it
+/// here, or say why no tool is needed.
+struct ToolParityTests {
+    enum Reach {
+        case tool(String)
+        case none(String)
+    }
+
+    /// The public functions of `AppModel`, which is how the app changes anything.
+    static let model: [String: Reach] = [
+        "add": .tool("add_game"), "advice": .tool("get_game"), "cancel": .tool("cancel_job"), "cancelInstallation": .tool("delete_bottle"),
+        "changeEngine": .tool("change_engine"), "create": .tool("create_bottle"), "deleteBottle": .tool("delete_bottle"),
+        "duplicate": .tool("duplicate_bottle"), "engine": .tool("get_game"), "findInstalled": .tool("get_bottle"),
+        "finishInstallation": .tool("finish_installation"), "follow": .tool("get_game"), "install": .tool("install_game"),
+        "installation": .tool("get_bottle"), "isAlone": .tool("remove_game"), "isBottleRunning": .tool("list_library"),
+        "isInstalling": .tool("list_library"), "loadDetails": .tool("get_game"), "play": .tool("play_game"), "recipe": .tool("get_game"),
+        "reloadEngines": .tool("list_library"), "remove": .tool("remove_game"), "rename": .tool("update_bottle"),
+        "repeatInstaller": .tool("run_installer"), "run": .tool("run_program"), "setGameSetting": .tool("update_game"),
+        "setSandboxed": .tool("set_sandbox"), "show": .tool("show_in_app"), "startAdding": .tool("add_game"), "state": .tool("list_library"),
+        "stop": .tool("stop_bottle"), "update": .tool("update_game"), "updateBottle": .tool("update_bottle"),
+        "adoptRunningGames": .none("The app's own bookkeeping when it starts."),
+        "answer": .none("Only the person answers an assistant's question."),
+        "cancelAdditions": .none("For quitting the app."),
+        "dismissReport": .none("Closes a message in the window."),
+        "entry": .none("Looks up a game for a view."),
+        "finishSaving": .none("Waits for the app's own saves."),
+        "freeName": .none("Suggests a name in a sheet. The tools refuse a taken one."),
+        "nameProblem": .none("Checks a name as it's typed. The tools give the same error."),
+        "refresh": .none("Tools read the disk each time."),
+        "retry": .none("The same tool can be called again."),
+        "setAssistants": .none("Only the person decides what assistants may do."),
+        "start": .none("The app's own refreshing."),
+    ]
+
+    /// What views and models call in `core/` themselves, without `AppModel`.
+    static let core: [String: Reach] = [
+        "activity": .tool("list_library"), "addGame": .tool("add_game"), "all": .tool("list_library"), "changeEngine": .tool("change_engine"),
+        "create": .tool("create_bottle"), "delete": .tool("delete_bottle"), "duplicate": .tool("duplicate_bottle"), "estimate": .tool("add_game"),
+        "finishInstallation": .tool("finish_installation"), "forgetGame": .tool("remove_game"), "gameSettings": .tool("get_game"),
+        "install": .tool("install_game"), "installedPrograms": .tool("get_bottle"), "isRunning": .tool("list_library"),
+        "launch": .tool("play_game"), "launchInstaller": .tool("run_installer"), "list": .tool("list_library"), "logs": .tool("read_log"),
+        "recipe": .tool("get_game"), "rename": .tool("update_bottle"), "setSandboxed": .tool("set_sandbox"), "size": .tool("get_bottle"),
+        "stop": .tool("stop_bottle"),
+        "answer": .none("Only the person answers."), "pending": .none("The questions that the person answers."),
+        "save": .none("Only the person decides what assistants may do."), "settings": .none("The app's settings for assistants."),
+    ]
+
+    @Test func everythingTheModelDoes() throws {
+        var found: Set<String> = []
+        for source in try sources() {
+            // Only what is inside `AppModel` or an extension of it.
+            var depth = 0, inside = false
+            for line in source.split(separator: "\n", omittingEmptySubsequences: false) {
+                if !inside && line.contains(/^(public )?(final class|extension) AppModel\b/) { inside = true }
+                guard inside else { continue }
+                if depth == 1, let match = line.firstMatch(of: /^\s*public (?:nonisolated )?func (\w+)/) { found.insert(String(match.1)) }
+                depth += line.count { $0 == "{" } - line.count { $0 == "}" }
+                if depth == 0 && line.contains("}") { inside = false }
+            }
+        }
+        check(found, against: Self.model, "AppModel")
+    }
+
+    @Test func everythingTheViewsAskTheCore() throws {
+        var found: Set<String> = []
+        for source in try sources() {
+            let calls = /\b(?:store|runner|assistants|workspace\.(?:bottles|runner|engines|recipes))\.(\w+)\(/.wordBoundaryKind(.simple)
+            for match in source.matches(of: calls) { found.insert(String(match.1)) }
+        }
+        check(found, against: Self.core, "the core")
+    }
+
+    private func check(_ found: Set<String>, against known: [String: Reach], _ place: String) {
+        #expect(found.count > 10, "The source wasn't read")
+        for name in found.sorted() where known[name] == nil {
+            Issue.record("\"\(name)\" of \(place) has no tool. Add one and name it in ToolParityTests, or say there why none is needed.")
+        }
+        let tools = Set(Tool.all.map(\.name))
+        for (name, reach) in known {
+            if !found.contains(name) { Issue.record("\"\(name)\" of \(place) is gone. Remove it from ToolParityTests.") }
+            if case .tool(let tool) = reach, !tools.contains(tool) { Issue.record("There is no tool \"\(tool)\", which \"\(name)\" needs.") }
+        }
+    }
+
+    private func sources() throws -> [String] {
+        let folder = URL(filePath: #filePath).appending(path: "../../../Sources/BrokeMyArmUI").standardizedFileURL
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter { $0.pathExtension == "swift" }
+        return try files.map { try String(contentsOf: $0, encoding: .utf8) }
+    }
+}

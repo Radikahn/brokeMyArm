@@ -4,6 +4,9 @@ extension Tool {
         library,
         games,
         bottles,
+        bottleManagement,
+        adding,
+        app,
         logs,
         jobs,
     ].flatMap { $0 }

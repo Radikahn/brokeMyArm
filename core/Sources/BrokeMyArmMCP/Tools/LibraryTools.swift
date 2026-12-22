@@ -51,12 +51,16 @@ extension Tool {
     private static let listLibrary = Tool(
         "list_library", title: "List games and bottles", .reads,
         """
-        Lists every bottle with the games in it, what is running, and bottles whose settings are damaged. Start here: the other tools take the names or ids from this list. \
-        get_game and get_bottle have the details.
+        Lists every bottle with the games in it, what is running, the installed engines, and bottles whose settings are damaged. Start here: the other tools take the names or ids \
+        from this list. get_game and get_bottle have the details.
         """
     ) { call in
         let listing = try call.workspace.bottles.list()
+        let processes = call.workspace.bottles.processes(in: listing.bottles.map(\.id))
         return .fields([
+            "engines": .array(call.workspace.engines.all().map { engine in
+                ["id": .string(engine.id), "runs": .strings(engine.bitness.sorted().map(\.description))]
+            }),
             "bottles": .array(listing.bottles.map { bottle in
                 let activity = call.workspace.bottles.activity(bottle.id)
                 var program: String?
@@ -68,7 +72,7 @@ extension Tool {
                     "games": .array(bottle.settings.games.map { game in
                         .fields([
                             "id": .string(game.id.uuidString), "name": .name(game.name),
-                            "state": call.isRunning(FoundGame(bottle: bottle, game: game)) ? "running" : "stopped",
+                            "state": call.workspace.runner.isRunning(game, in: bottle.id, activity: activity, processes: processes[bottle.id] ?? []) ? "running" : "stopped",
                             "last_played": game.lastPlayed.map(JSON.date),
                         ])
                     }),

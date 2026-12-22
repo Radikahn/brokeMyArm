@@ -17,7 +17,9 @@ let package = Package(
         .executableTarget(name: "click-through", dependencies: ["AppSamples", "BrokeMyArmUI"]),
         // Plays a game through the models with a real engine. See app/play-check.sh.
         .executableTarget(name: "play-check", dependencies: ["BrokeMyArmUI", .product(name: "BrokeMyArmCore", package: "core")]),
-        .testTarget(name: "BrokeMyArmUITests", dependencies: ["BrokeMyArmUI", .product(name: "BrokeMyArmTestSupport", package: "core")]),
+        .testTarget(name: "BrokeMyArmUITests", dependencies: [
+            "BrokeMyArmUI", .product(name: "BrokeMyArmTestSupport", package: "core"), .product(name: "BrokeMyArmMCP", package: "core"),
+        ]),
     ],
     swiftLanguageModes: [.v6]
 )

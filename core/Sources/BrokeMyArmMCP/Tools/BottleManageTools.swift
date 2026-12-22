@@ -90,10 +90,12 @@ extension Tool {
                 }
             }
             let settings = changed.settings
+            let dropped = settings.sandbox ? LaunchPlan.variablesTheSandboxDrops(settings.environment.keys) : []
             return .fields([
                 "bottle": .string(changed.id.description), "name": .name(changed.name), "method": .string(settings.graphicsMethod.text),
                 "environment": .object(settings.environment.mapValues(JSON.name)), "dll_overrides": .object(settings.dllOverrides.mapValues { .string($0.rawValue) }),
                 "wine_debug": .name(settings.wineDebug), "log_detail": .string(settings.logDetail.rawValue),
+                "warning": dropped.isEmpty ? nil : .string(PlainText.clean("Programs in the sandbox don't get \(dropped.joined(separator: ", ")). Only WINE*, DXMT_*, DXVK_*, MTL_*, MVK_*, LC_* and LANG reach them. set_sandbox with on false lets the others through; it asks the person itself, so just call it if the program needs them.", limit: 600)),
             ])
         }
     }

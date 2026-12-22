@@ -80,6 +80,7 @@ In a longer version that isn't in the repo, far calls and `iretq` passed too. Si
 | Most Wanted installer | Crashed before it copied any files | Installed the game |
 
 - The first 100 DirectX 8 runs on each engine shared the Mac with the runs on the other three. The second 100 also had 12 busy loops, one per core, except for the end of the unpatched Wine 11.23 runs, which we stopped early.
+- With one run at a time the crash is rarer. Wine 12.0-rc3 failed 3 of 40 runs without the fix, and 0 of 40 with it.
 - For Wine 11.23, the engine with the fix has the `wow64cpu.dll` from our Wine 12.0-rc3.
 - The installer's last step downloads DirectX, which the sandbox blocks. We stopped it there.
 

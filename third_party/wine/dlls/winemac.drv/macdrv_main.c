@@ -49,6 +49,8 @@ bool allow_software_rendering = false;
 bool allow_immovable_windows = true;
 bool use_confinement_cursor_clipping = true;
 bool cursor_clipping_locks_windows = true;
+bool present_desktop_windows = true;
+bool presented_full_screen = false;
 bool use_precise_scrolling = true;
 int gl_surface_mode = GL_SURFACE_IN_FRONT_OPAQUE;
 bool retina_enabled = false;
@@ -342,6 +344,14 @@ static void setup_options(void)
 
     if (!get_config_key(hkey, appkey, "CursorClippingLocksWindows", buffer, sizeof(buffer)))
         cursor_clipping_locks_windows = IS_OPTION_TRUE(buffer[0]);
+
+    /* In a Wine desktop, the window that fills it gets a Mac window of any size,
+       with its content scaled. See WineWindow -setPresented:fullScreen:. */
+    if (!get_config_key(hkey, appkey, "PresentDesktopWindows", buffer, sizeof(buffer)))
+        present_desktop_windows = IS_OPTION_TRUE(buffer[0]);
+
+    if (!get_config_key(hkey, appkey, "PresentedFullScreen", buffer, sizeof(buffer)))
+        presented_full_screen = IS_OPTION_TRUE(buffer[0]);
 
     if (!get_config_key(hkey, appkey, "UsePreciseScrolling", buffer, sizeof(buffer)))
         use_precise_scrolling = IS_OPTION_TRUE(buffer[0]);

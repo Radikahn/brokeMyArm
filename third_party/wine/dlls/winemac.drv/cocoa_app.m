@@ -1217,6 +1217,56 @@ static NSString* WineLocalizedString(unsigned int stringID)
         return clipCursorHandler.clippingCursor;
     }
 
+    /* Takes the rectangle Wine asked for, top-down and before retina scaling.
+       In a presented window, that is somewhere else on the screen. */
+    - (BOOL) clipCursorToWineRect:(CGRect)rect
+    {
+        BOOL clipping = FALSE;
+
+        haveWineCursorClipRect = !CGRectIsInfinite(rect);
+        wineCursorClipRect = rect;
+
+        if (!CGRectIsInfinite(rect))
+        {
+            WineWindow* window = [WineWindow presentedWindowForWineLocation:CGPointMake(CGRectGetMidX(rect), CGRectGetMidY(rect))];
+            NSRect nsrect;
+            NSScreen* screen;
+
+            if (window)
+            {
+                CGPoint topLeft = [window screenLocationFromWine:rect.origin];
+                CGPoint bottomRight = [window screenLocationFromWine:CGPointMake(CGRectGetMaxX(rect), CGRectGetMaxY(rect))];
+                rect = CGRectMake(topLeft.x, topLeft.y, bottomRight.x - topLeft.x, bottomRight.y - topLeft.y);
+            }
+
+            /* Convert the rectangle from top-down coords to bottom-up. */
+            nsrect = NSRectFromCGRect(rect);
+            [self flipRect:&nsrect];
+
+            for (screen in [NSScreen screens])
+            {
+                if (!NSContainsRect(nsrect, [screen frame]))
+                {
+                    clipping = TRUE;
+                    break;
+                }
+            }
+        }
+
+        if (clipping)
+            return [self startClippingCursor:rect];
+        else
+            return [self stopClippingCursor];
+    }
+
+    /* A presented window moved or changed size, so what Wine asked for is in
+       another place on the screen now. */
+    - (void) presentedWindowChanged:(WineWindow*)window
+    {
+        if (haveWineCursorClipRect && self.clippingCursor)
+            [self clipCursorToWineRect:wineCursorClipRect];
+    }
+
     - (BOOL) isKeyPressed:(uint16_t)keyCode
     {
         int bits = sizeof(pressedKeyCodes[0]) * 8;
@@ -1284,6 +1334,9 @@ static NSString* WineLocalizedString(unsigned int stringID)
             [windowsBeingDragged removeObject:window];
             eventType = WINDOW_DRAG_END;
         }
+
+        /* Wine is not told where the user puts a presented window. */
+        if (window.presented) return;
 
         event = macdrv_create_event(eventType, window);
         if (eventType == WINDOW_DRAG_BEGIN)
@@ -1396,6 +1449,7 @@ static NSString* WineLocalizedString(unsigned int stringID)
             {
                 if (self.clippingCursor)
                     [clipCursorHandler clipCursorLocation:&point];
+                point = [targetWindow wineLocationFromScreen:point clamp:targetWindow != mouseCaptureWindow];
                 point = cgpoint_win_from_mac(point);
                 x = floor(point.x);
                 y = floor(point.y);
@@ -1406,7 +1460,7 @@ static NSString* WineLocalizedString(unsigned int stringID)
             }
             else
             {
-                double scale = retina_on ? 2 : 1;
+                double scale = (retina_on ? 2 : 1) * [targetWindow wineUnitsPerScreenPoint];
 
                 /* Add event delta to accumulated delta error */
                 /* deltaY is already flipped */
@@ -1490,6 +1544,10 @@ static NSString* WineLocalizedString(unsigned int stringID)
                     NSPoint nspoint = [self flippedMouseLocation:NSPointFromCGPoint(pt)];
                     NSRect contentRect = [window contentRectForFrameRect:[window frame]];
                     process = NSMouseInRect(nspoint, contentRect, NO);
+                    /* The bars around the content of a presented window aren't part of it. */
+                    if (process && window.presented)
+                        process = NSPointInRect(NSPointFromCGPoint([window wineLocationFromScreen:pt clamp:NO]),
+                                                [window presentedWineRect]);
                     if (process && [window styleMask] & NSWindowStyleMaskResizable)
                     {
                         // Ignore clicks in the grow box (resize widget).
@@ -1531,7 +1589,7 @@ static NSString* WineLocalizedString(unsigned int stringID)
             {
                 unsigned int button = [theEvent buttonNumber], flags = MOUSEEVENTF_ABSOLUTE, data = 0;
                 unsigned long time_ms = [self ticksForEventTime:[theEvent timestamp]];
-                pt = cgpoint_win_from_mac(pt);
+                pt = cgpoint_win_from_mac([window wineLocationFromScreen:pt clamp:TRUE]);
 
                 if (pressed)
                 {
@@ -1634,7 +1692,7 @@ static NSString* WineLocalizedString(unsigned int stringID)
                 double x, y;
                 BOOL continuous = FALSE;
 
-                pt = cgpoint_win_from_mac(pt);
+                pt = cgpoint_win_from_mac([window wineLocationFromScreen:pt clamp:TRUE]);
 
                 if (CGEventGetIntegerValueField(cgevent, kCGScrollWheelEventIsContinuous))
                 {
@@ -2493,7 +2551,10 @@ int macdrv_get_cursor_position(CGPoint *pos)
 {
     OnMainThread(^{
         NSPoint location = [NSEvent mouseLocation];
+        WineWindow* window;
         location = [[WineApplicationController sharedController] flippedMouseLocation:location];
+        if ((window = [WineWindow presentedWindowForScreenLocation:NSPointToCGPoint(location)]))
+            location = NSPointFromCGPoint([window wineLocationFromScreen:NSPointToCGPoint(location) clamp:FALSE]);
         *pos = cgpoint_win_from_mac(NSPointToCGPoint(location));
     });
 
@@ -2511,7 +2572,10 @@ int macdrv_set_cursor_position(CGPoint pos)
     __block int ret;
 
     OnMainThread(^{
-        ret = [[WineApplicationController sharedController] setCursorPosition:cgpoint_mac_from_win(pos)];
+        CGPoint point = cgpoint_mac_from_win(pos);
+        WineWindow* window = [WineWindow presentedWindowForWineLocation:point];
+        if (window) point = [window screenLocationFromWine:point];
+        ret = [[WineApplicationController sharedController] setCursorPosition:point];
     });
 
     return ret;
@@ -2529,36 +2593,12 @@ int macdrv_clip_cursor(CGRect r)
     __block int ret;
 
     OnMainThread(^{
-        WineApplicationController* controller = [WineApplicationController sharedController];
-        BOOL clipping = FALSE;
         CGRect rect = r;
 
         if (!CGRectIsInfinite(rect))
             rect = cgrect_mac_from_win(rect);
 
-        if (!CGRectIsInfinite(rect))
-        {
-            NSRect nsrect = NSRectFromCGRect(rect);
-            NSScreen* screen;
-
-            /* Convert the rectangle from top-down coords to bottom-up. */
-            [controller flipRect:&nsrect];
-
-            clipping = FALSE;
-            for (screen in [NSScreen screens])
-            {
-                if (!NSContainsRect(nsrect, [screen frame]))
-                {
-                    clipping = TRUE;
-                    break;
-                }
-            }
-        }
-
-        if (clipping)
-            ret = [controller startClippingCursor:rect];
-        else
-            ret = [controller stopClippingCursor];
+        ret = [[WineApplicationController sharedController] clipCursorToWineRect:rect];
     });
 
     return ret;

@@ -86,9 +86,57 @@ static struct macdrv_window_features get_cocoa_window_features(struct macdrv_win
     struct macdrv_window_features wf = {0};
 
     if (ex_style & WS_EX_NOACTIVATE) wf.prevents_app_activation = TRUE;
+    if (data->presented)
+    {
+        /* The frame is the user's, whatever style the window has. */
+        wf.title_bar = wf.close_button = wf.minimize_button = wf.maximize_button = TRUE;
+        wf.resizable = wf.shadow = TRUE;
+        wf.presented = TRUE;
+        wf.presented_full_screen = presented_full_screen;
+        return wf;
+    }
     if (EqualRect(&data->rects.window, &data->rects.visible)) return wf;
 
     return get_window_features_for_style(style, ex_style, data->shaped);
+}
+
+
+/***********************************************************************
+ *              is_virtual_desktop
+ */
+static BOOL is_virtual_desktop(void)
+{
+    USEROBJECTFLAGS flags;
+    HDESK desktop = NtUserGetThreadDesktop(GetCurrentThreadId());
+
+    return NtUserGetObjectInformation(desktop, UOI_FLAGS, &flags, sizeof(flags), NULL) &&
+           (flags.dwFlags & DF_WINE_VIRTUAL_DESKTOP);
+}
+
+
+/***********************************************************************
+ *              should_present_window
+ *
+ * A game in a Wine desktop makes a window that fills it. Windows has no
+ * reason to know how large that is on the Mac, so the Mac window gets a frame
+ * of its own that the user can resize, and its content is scaled. A window
+ * stays that way while it has no caption, so that changing its size with the
+ * screen's doesn't take the frame away for a moment.
+ */
+static BOOL should_present_window(struct macdrv_win_data *data, BOOL fullscreen, DWORD style)
+{
+    DWORD ex_style;
+
+    if (!present_desktop_windows || !data->cocoa_window) return FALSE;
+    if (!(style & WS_VISIBLE) || (style & WS_MINIMIZE)) return data->presented;
+    if (!fullscreen && (!data->presented || (style & WS_CAPTION) == WS_CAPTION)) return FALSE;
+    if (data->shaped || data->layered || data->per_pixel_alpha) return FALSE;
+
+    ex_style = NtUserGetWindowLongW(data->hwnd, GWL_EXSTYLE);
+    if (ex_style & (WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) return FALSE;
+    if (NtUserGetWindowRelative(data->hwnd, GW_OWNER)) return FALSE;
+
+    return is_virtual_desktop();
 }
 
 
@@ -1664,6 +1712,14 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
           debugstr_window_rects(new_rects), new_style, swp_flags, surface);
 
     if (!data->cocoa_window) goto done;
+
+    /* The Mac window has to know before it gets the new frame. */
+    if (should_present_window(data, fullscreen, new_style) != data->presented)
+    {
+        data->presented = !data->presented;
+        TRACE("win %p/%p %s presented\n", hwnd, data->cocoa_window, data->presented ? "is" : "is no longer");
+        set_cocoa_window_properties(data);
+    }
 
     if (data->on_screen)
     {

@@ -263,6 +263,10 @@ static inline BOOL stage_manager_enabled(void)
 
     WineMetalView *_metalView;
     NSMutableDictionary<NSNumber*, CALayerHost*>* _caLayerHosts;
+
+    NSRect _availableFrame;
+    BOOL _applyingPresentation;
+    BOOL _boundsScaled;
 }
 
 @property (readonly, nonatomic) BOOL everHadGLContext;
@@ -277,6 +281,9 @@ static inline BOOL stage_manager_enabled(void)
     - (WineMetalView*) newMetalViewWithDevice:(id<MTLDevice>)device;
     - (void) addCALayerHostViewWithContextId:(CAContextID)contextId;
     - (void) removeCALayerHostView:(CAContextID)contextId;
+
+    - (void) applyPresentation;
+    - (BOOL) inPresentedWindow;
 
 @end
 
@@ -415,7 +422,9 @@ static inline BOOL stage_manager_enabled(void)
         if (window.closing)
             return;
 
-        layer.position = surfaceRect.origin;
+        /* The layer of a presented window is placed by -applyPresentation. */
+        if (!window.presented)
+            layer.position = surfaceRect.origin;
         layer.contents = _ioSurface;
         [window windowDidDrawContent];
 
@@ -432,6 +441,95 @@ static inline BOOL stage_manager_enabled(void)
     - (void) setSurfaceRect:(CGRect)rect
     {
         surfaceRect = rect;
+    }
+
+    /* The content view of a presented window doesn't fill the window. It keeps
+       the size Wine gave the window as its bounds, and takes the largest frame
+       of that shape that fits, in the middle. So everything in it is scaled,
+       and the window's background shows as bars where the shapes differ.
+       AppKit sizes a content view to its window whenever it likes, so every
+       frame it sets is taken as the room there is and replaced. */
+    - (void) applyPresentation
+    {
+        WineWindow* window = (WineWindow*)[self window];
+        BOOL scale;
+
+        if (_applyingPresentation || ![window isKindOfClass:[WineWindow class]] || [window contentView] != self)
+            return;
+
+        scale = window.presented && !NSIsEmptyRect(_availableFrame) &&
+                window.presentedContentSize.width > 0 && window.presentedContentSize.height > 0;
+        if (!scale && !_boundsScaled) return;
+
+        _applyingPresentation = TRUE;
+        if (scale)
+        {
+            NSSize size = window.presentedContentSize;
+            [super setFrame:[window presentedContentFrameInRect:_availableFrame]];
+            [super setBoundsSize:size];
+            [super setBoundsOrigin:NSZeroPoint];
+            _boundsScaled = TRUE;
+        }
+        else
+        {
+            [super setFrame:_availableFrame];
+            [super setBoundsSize:_availableFrame.size];
+            [super setBoundsOrigin:NSZeroPoint];
+            _boundsScaled = FALSE;
+        }
+        _applyingPresentation = FALSE;
+
+        [self setLayerRetinaProperties:retina_on];
+        [self updateGLContexts];
+        [self setNeedsDisplay:YES];
+    }
+
+    - (BOOL) inPresentedWindow
+    {
+        WineWindow* window = (WineWindow*)[self window];
+        return [window isKindOfClass:[WineWindow class]] && window.presented;
+    }
+
+    - (void) setFrame:(NSRect)frame
+    {
+        if (_applyingPresentation)
+        {
+            [super setFrame:frame];
+            return;
+        }
+        _availableFrame = frame;
+        if (_boundsScaled || [self inPresentedWindow])
+            [self applyPresentation];
+        if (!_boundsScaled)
+            [super setFrame:frame];
+    }
+
+    - (void) setFrameSize:(NSSize)size
+    {
+        if (_applyingPresentation)
+        {
+            [super setFrameSize:size];
+            return;
+        }
+        _availableFrame.size = size;
+        if (_boundsScaled || [self inPresentedWindow])
+            [self applyPresentation];
+        if (!_boundsScaled)
+            [super setFrameSize:size];
+    }
+
+    - (void) setFrameOrigin:(NSPoint)origin
+    {
+        if (_applyingPresentation)
+        {
+            [super setFrameOrigin:origin];
+            return;
+        }
+        _availableFrame.origin = origin;
+        if (_boundsScaled || [self inPresentedWindow])
+            [self applyPresentation];
+        if (!_boundsScaled)
+            [super setFrameOrigin:origin];
     }
 
     - (void) setIOSurface:(IOSurface*)surface
@@ -567,6 +665,8 @@ static inline BOOL stage_manager_enabled(void)
         if (_metalView) return _metalView;
 
         WineMetalView* view = [[WineMetalView alloc] initWithFrame:[self bounds] device:device];
+        if ([self inPresentedWindow])
+            view.layer.magnificationFilter = kCAFilterLinear;
         [view setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
         [self setAutoresizesSubviews:YES];
         [self addSubview:view positioned:NSWindowBelow relativeTo:nil];
@@ -586,7 +686,7 @@ static inline BOOL stage_manager_enabled(void)
 
         CALayerHost* host = [CALayerHost layer];
         [host setContextId:contextId];
-        host.magnificationFilter = kCAFilterNearest;
+        host.magnificationFilter = [self inPresentedWindow] ? kCAFilterLinear : kCAFilterNearest;
         host.contentsScale = retina_on ? 2.0 : 1.0;
         host.frame = self.layer.bounds;
         host.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
@@ -606,9 +706,30 @@ static inline BOOL stage_manager_enabled(void)
 
     - (void) setLayerRetinaProperties:(BOOL)mode
     {
+        /* A presented window is scaled by any factor, which looks uneven without
+           smoothing. That goes for all the content in it. */
+        WineWindow* window = (WineWindow*)[self window];
+        BOOL smooth = mode || [self inPresentedWindow];
+
         [self layer].contentsScale = mode ? 2.0 : 1.0;
-        [self layer].minificationFilter = mode ? kCAFilterLinear : kCAFilterNearest;
-        [self layer].magnificationFilter = mode ? kCAFilterLinear : kCAFilterNearest;
+        [self layer].minificationFilter = smooth ? kCAFilterLinear : kCAFilterNearest;
+        [self layer].magnificationFilter = smooth ? kCAFilterLinear : kCAFilterNearest;
+
+        if ([window isKindOfClass:[WineWindow class]] && [window contentView] == self)
+        {
+            NSString* filter = window.presented ? kCAFilterLinear : kCAFilterNearest;
+
+            for (NSView* view in [self subviews])
+            {
+                for (NSView* inner in [view subviews])
+                {
+                    if ([inner isKindOfClass:[WineMetalView class]])
+                        inner.layer.magnificationFilter = filter;
+                }
+            }
+            for (CALayerHost* host in [_caLayerHosts allValues])
+                host.magnificationFilter = filter;
+        }
     }
 
     - (void) setRetinaMode:(BOOL)mode
@@ -884,6 +1005,7 @@ static inline BOOL stage_manager_enabled(void)
     @synthesize usePerPixelAlpha;
     @synthesize ime_update, commandDone;
     @synthesize contentViewMaskLayer;
+    @synthesize presented;
 
     + (WineWindow*) createWindowWithFeatures:(const struct macdrv_window_features*)wf
                                  windowFrame:(NSRect)window_frame
@@ -974,9 +1096,179 @@ static inline BOOL stage_manager_enabled(void)
         [super dealloc];
     }
 
+    /* A window that fills a Wine desktop is presented: it gets a title bar, the
+       user may give it any size or send it to full screen, and none of that
+       reaches Wine. Wine goes on believing in the frame it set, which is kept
+       in presentedWineRect, and the content view scales between the two. */
+    - (void) setPresented:(BOOL)newPresented fullScreen:(BOOL)wantsFullScreen
+    {
+        if (newPresented == presented) return;
+
+        if (newPresented)
+        {
+            NSRect rect = [self contentRectForFrameRect:self.wine_fractionalFrame];
+            [[WineApplicationController sharedController] flipRect:&rect];
+            presentedWineRect = rect;
+            presentedPlaced = FALSE;
+            presentedWantsFullScreen = wantsFullScreen;
+            presented = TRUE;
+            [self setBackgroundColor:[NSColor blackColor]];
+            [self setOpaque:YES];
+        }
+        else
+        {
+            presented = FALSE;
+            [self setBackgroundColor:[NSColor clearColor]];
+            [self setOpaque:NO];
+            drawnSinceShown = NO;
+        }
+
+        [(WineContentView*)[self contentView] applyPresentation];
+        [self adjustFeaturesForState];
+        [[WineApplicationController sharedController] presentedWindowChanged:self];
+
+        /* Back to the frame Wine believes in. */
+        if (!presented && !([self styleMask] & NSWindowStyleMaskFullScreen))
+            [self setFrameFromWine:presentedWineRect];
+    }
+
+    - (NSSize) presentedContentSize
+    {
+        return presentedWineRect.size;
+    }
+
+    - (NSRect) presentedWineRect
+    {
+        return presentedWineRect;
+    }
+
+    - (NSRect) presentedContentFrameInRect:(NSRect)available
+    {
+        NSSize size = presentedWineRect.size;
+        CGFloat scale = MIN(NSWidth(available) / size.width, NSHeight(available) / size.height);
+        NSRect frame;
+
+        frame.size.width = size.width * scale;
+        frame.size.height = size.height * scale;
+        frame.origin.x = NSMinX(available) + (NSWidth(available) - frame.size.width) / 2;
+        frame.origin.y = NSMinY(available) + (NSHeight(available) - frame.size.height) / 2;
+        return [self backingAlignedRect:frame options:NSAlignAllEdgesNearest];
+    }
+
+    /* Where the content is on the screen, top-down. */
+    - (NSRect) presentedContentRectOnScreen
+    {
+        NSView* view = [self contentView];
+        NSRect rect = [self convertRectToScreen:[view convertRect:[view bounds] toView:nil]];
+        [[WineApplicationController sharedController] flipRect:&rect];
+        return rect;
+    }
+
+    /* Both of these take and return top-down points, before retina scaling. */
+    - (CGPoint) wineLocationFromScreen:(CGPoint)point clamp:(BOOL)clamp
+    {
+        NSRect onScreen;
+
+        if (!presented || NSIsEmptyRect(presentedWineRect)) return point;
+        onScreen = [self presentedContentRectOnScreen];
+        if (NSIsEmptyRect(onScreen)) return point;
+
+        point.x = NSMinX(presentedWineRect) + (point.x - NSMinX(onScreen)) * NSWidth(presentedWineRect) / NSWidth(onScreen);
+        point.y = NSMinY(presentedWineRect) + (point.y - NSMinY(onScreen)) * NSHeight(presentedWineRect) / NSHeight(onScreen);
+        if (clamp)
+        {
+            point.x = MAX(NSMinX(presentedWineRect), MIN(point.x, NSMaxX(presentedWineRect) - 1));
+            point.y = MAX(NSMinY(presentedWineRect), MIN(point.y, NSMaxY(presentedWineRect) - 1));
+        }
+        return point;
+    }
+
+    - (CGPoint) screenLocationFromWine:(CGPoint)point
+    {
+        NSRect onScreen;
+
+        if (!presented || NSIsEmptyRect(presentedWineRect)) return point;
+        onScreen = [self presentedContentRectOnScreen];
+        if (NSIsEmptyRect(onScreen)) return point;
+
+        point.x = NSMinX(onScreen) + (point.x - NSMinX(presentedWineRect)) * NSWidth(onScreen) / NSWidth(presentedWineRect);
+        point.y = NSMinY(onScreen) + (point.y - NSMinY(presentedWineRect)) * NSHeight(onScreen) / NSHeight(presentedWineRect);
+        return point;
+    }
+
+    - (CGFloat) wineUnitsPerScreenPoint
+    {
+        NSRect onScreen;
+
+        if (!presented || NSIsEmptyRect(presentedWineRect)) return 1;
+        onScreen = [self presentedContentRectOnScreen];
+        if (NSIsEmptyRect(onScreen)) return 1;
+        return NSWidth(presentedWineRect) / NSWidth(onScreen);
+    }
+
+    /* Our presented windows, with the one in front first. */
+    + (NSArray*) presentedWindows
+    {
+        NSMutableArray* windows = [NSMutableArray array];
+        WineWindow* key = (WineWindow*)[NSApp keyWindow];
+
+        for (WineWindow* window in [NSApp windows])
+        {
+            if (![window isKindOfClass:[WineWindow class]] || !window->presented || ![window isVisible])
+                continue;
+            if (window == key)
+                [windows insertObject:window atIndex:0];
+            else
+                [windows addObject:window];
+        }
+        return windows;
+    }
+
+    /* The presented window that Wine believes to be at a point. */
+    + (WineWindow*) presentedWindowForWineLocation:(CGPoint)point
+    {
+        for (WineWindow* window in [self presentedWindows])
+        {
+            if (NSPointInRect(NSPointFromCGPoint(point), window->presentedWineRect))
+                return window;
+        }
+        return nil;
+    }
+
+    /* The presented window to convert a point on the screen with: none if the
+       point is over another window of ours, else the one in front. */
+    + (WineWindow*) presentedWindowForScreenLocation:(CGPoint)point
+    {
+        WineApplicationController* controller = [WineApplicationController sharedController];
+        NSPoint flipped = [controller flippedMouseLocation:NSPointFromCGPoint(point)];
+        NSInteger number = [NSWindow windowNumberAtPoint:flipped belowWindowWithWindowNumber:0];
+        WineWindow* under = (WineWindow*)[NSApp windowWithWindowNumber:number];
+
+        if ([under isKindOfClass:[WineWindow class]])
+            return under->presented ? under : nil;
+
+        return [[self presentedWindows] firstObject];
+    }
+
+    - (void) placePresentedWindow
+    {
+        NSScreen* screen = [self screen] ?: [[NSScreen screens] firstObject];
+        NSRect room = [self contentRectForFrameRect:[screen visibleFrame]];
+        NSSize size = presentedWineRect.size;
+        CGFloat scale = MIN(1, MIN(NSWidth(room) / size.width, NSHeight(room) / size.height));
+        NSRect content;
+
+        content.size.width = floor(size.width * scale);
+        content.size.height = floor(size.height * scale);
+        content.origin.x = floor(NSMidX(room) - content.size.width / 2);
+        content.origin.y = floor(NSMidY(room) - content.size.height / 2);
+        [self setFrame:[self frameRectForContentRect:content] display:YES];
+    }
+
     - (BOOL) preventResizing
     {
         BOOL preventForClipping = cursor_clipping_locks_windows && [[WineApplicationController sharedController] clippingCursor];
+        if (presented) return NO;
         return ([self styleMask] & NSWindowStyleMaskResizable) && (disabled || !resizable || preventForClipping);
     }
 
@@ -1003,7 +1295,13 @@ static inline BOOL stage_manager_enabled(void)
         if ([self collectionBehavior] & NSWindowCollectionBehaviorFullScreenPrimary)
             [[self standardWindowButton:NSWindowFullScreenButton] setEnabled:!self.disabled];
 
-        if ([self preventResizing])
+        if (presented)
+        {
+            /* The limits Windows sets are for the window it knows. */
+            [self setContentMinSize:NSMakeSize(160, 120)];
+            [self setContentMaxSize:NSMakeSize(FLT_MAX, FLT_MAX)];
+        }
+        else if ([self preventResizing])
         {
             NSSize size = [self contentRectForFrameRect:self.wine_fractionalFrame].size;
             [self setContentMinSize:size];
@@ -1024,7 +1322,7 @@ static inline BOOL stage_manager_enabled(void)
         NSUInteger style = [self styleMask];
 
         if (behavior & NSWindowCollectionBehaviorParticipatesInCycle &&
-            style & NSWindowStyleMaskResizable && !(style & NSWindowStyleMaskUtilityWindow) && !maximized &&
+            style & NSWindowStyleMaskResizable && !(style & NSWindowStyleMaskUtilityWindow) && (!maximized || presented) &&
             !(self.parentWindow || self.latentParentWindow))
         {
             behavior |= NSWindowCollectionBehaviorFullScreenPrimary;
@@ -1054,6 +1352,7 @@ static inline BOOL stage_manager_enabled(void)
         NSUInteger newStyle = style_mask_for_features(wf) | (currentStyle & ~usedStyles);
 
         self.preventsAppActivation = wf->prevents_app_activation;
+        [self setPresented:wf->presented fullScreen:wf->presented_full_screen];
 
         if (newStyle != currentStyle)
         {
@@ -1806,6 +2105,25 @@ static inline BOOL stage_manager_enabled(void)
 
     - (void) setFrameFromWine:(NSRect)contentRect
     {
+        if (presented)
+        {
+            /* Wine's frame only says what size the content has. */
+            [queue discardEventsMatchingMask:event_mask_for_type(WINDOW_FRAME_CHANGED)
+                                   forWindow:self];
+            if (!NSIsEmptyRect(contentRect))
+            {
+                presentedWineRect = contentRect;
+                if (!presentedPlaced)
+                {
+                    presentedPlaced = TRUE;
+                    [self placePresentedWindow];
+                }
+                [(WineContentView*)[self contentView] applyPresentation];
+                [[WineApplicationController sharedController] presentedWindowChanged:self];
+            }
+            return;
+        }
+
         /* Origin is (left, top) in a top-down space.  Need to convert it to
            (left, bottom) in a bottom-up space. */
         [[WineApplicationController sharedController] flipRect:&contentRect];
@@ -1919,6 +2237,8 @@ static inline BOOL stage_manager_enabled(void)
 
     - (void) checkTransparency
     {
+        if (presented) return;
+
         if (![self isOpaque] && !self.needsTransparency)
         {
             self.shapeChangedSinceLastDraw = TRUE;
@@ -2011,7 +2331,7 @@ static inline BOOL stage_manager_enabled(void)
     {
         savedContentMinSize = minSize;
         savedContentMaxSize = maxSize;
-        if (![self preventResizing])
+        if (![self preventResizing] && !presented)
         {
             [self setContentMinSize:minSize];
             [self setContentMaxSize:maxSize];
@@ -2043,6 +2363,9 @@ static inline BOOL stage_manager_enabled(void)
     {
         macdrv_event* event;
         NSUInteger style = self.styleMask;
+
+        /* Wine is not told where the user puts a presented window. */
+        if (presented) return;
 
         if (isFullscreen)
             style |= NSWindowStyleMaskFullScreen;
@@ -2422,7 +2745,10 @@ static inline BOOL stage_manager_enabled(void)
          */
         TRACE("win %p/%p\n", self.hwnd, self);
 
-        if (stage_manager_enabled())
+        /* Nor for a presented window, which may have a style that Windows
+         * wouldn't minimize.
+         */
+        if (stage_manager_enabled() || presented)
         {
             [super miniaturize:sender];
             return;
@@ -2439,7 +2765,7 @@ static inline BOOL stage_manager_enabled(void)
     {
         TRACE("win %p/%p\n", self.hwnd, self);
 
-        if (!self.disabled && !maximized)
+        if (presented || (!self.disabled && !maximized))
             [super toggleFullScreen:sender];
     }
 
@@ -2505,6 +2831,16 @@ static inline BOOL stage_manager_enabled(void)
         if (temp.height != FLT_MAX && temp.height != CGFLOAT_MAX)
             temp.height *= scale;
         self.contentMaxSize = temp;
+
+        if (presented)
+        {
+            presentedWineRect.origin.x *= scale;
+            presentedWineRect.origin.y *= scale;
+            presentedWineRect.size.width *= scale;
+            presentedWineRect.size.height *= scale;
+            [(WineContentView*)[self contentView] applyPresentation];
+            return;
+        }
 
         ignore_windowResize = TRUE;
         [self setFrameAndWineFrame:frame];
@@ -2653,6 +2989,8 @@ static inline BOOL stage_manager_enabled(void)
     {
         TRACE("win %p/%p size (%g,%g)\n", self.hwnd, self, proposedSize.width, proposedSize.height);
 
+        if (presented) return proposedSize;
+
         macdrv_query* query = macdrv_create_query();
         query->type = QUERY_MIN_MAX_INFO;
         query->window = [self retain];
@@ -2669,6 +3007,13 @@ static inline BOOL stage_manager_enabled(void)
 
     - (void)windowDidBecomeKey:(NSNotification *)notification
     {
+        if (presented && presentedWantsFullScreen)
+        {
+            presentedWantsFullScreen = FALSE;
+            if (!([self styleMask] & NSWindowStyleMaskFullScreen))
+                [self toggleFullScreen:nil];
+        }
+
         WineApplicationController* controller = [WineApplicationController sharedController];
         NSEvent* event = [controller lastFlagsChanged];
 
@@ -2716,7 +3061,7 @@ static inline BOOL stage_manager_enabled(void)
     {
         TRACE("win %p/%p\n", self.hwnd, self);
 
-        if (!maximized)
+        if (!maximized && !presented)
         {
             macdrv_event* event = macdrv_create_event(WINDOW_RESIZE_ENDED, self);
             [queue postEvent:event];
@@ -2807,6 +3152,15 @@ static inline BOOL stage_manager_enabled(void)
                 resizingFromTop = TRUE;
         }
 
+        if (presented)
+        {
+            [(WineContentView*)[self contentView] applyPresentation];
+            [[[self contentView] inputContext] invalidateCharacterCoordinates];
+            [[WineApplicationController sharedController] presentedWindowChanged:self];
+            [self updateFullscreen];
+            return;
+        }
+
         if (ignore_windowResize || exitingFullScreen) return;
 
         if ([self preventResizing])
@@ -2845,6 +3199,8 @@ static inline BOOL stage_manager_enabled(void)
     - (BOOL) windowShouldZoom:(NSWindow*)window toFrame:(NSRect)newFrame
     {
         TRACE("win %p/%p frame %s\n", self.hwnd, self, wine_dbgstr_cgrect(NSRectToCGRect(newFrame)));
+
+        if (presented) return YES;
 
         if (maximized)
         {
@@ -2909,6 +3265,8 @@ static inline BOOL stage_manager_enabled(void)
     {
         TRACE("win %p/%p size (%g,%g)\n", self.hwnd, self, frameSize.width, frameSize.height);
 
+        if (presented) return frameSize;
+
         if ([self inLiveResize])
         {
             if (maximized)
@@ -2952,7 +3310,9 @@ static inline BOOL stage_manager_enabled(void)
 
         [self endWindowDragging];
 
-        if (maximized)
+        if (presented)
+            ;
+        else if (maximized)
         {
             macdrv_event* event;
             NSRect frame = [self contentRectForFrameRect:self.frame];
@@ -2979,6 +3339,8 @@ static inline BOOL stage_manager_enabled(void)
         NSSize maxSize;
 
         TRACE("win %p/%p\n", self.hwnd, self);
+
+        if (presented) return proposedFrame;
 
         query = macdrv_create_query();
         query->type = QUERY_MIN_MAX_INFO;
@@ -3284,6 +3646,12 @@ void macdrv_get_cocoa_window_frame(WineWindow *window, CGRect* out_frame)
 {
     OnMainThread(^{
         NSRect frame;
+
+        if (window.presented)
+        {
+            *out_frame = cgrect_win_from_mac(NSRectToCGRect([window presentedWineRect]));
+            return;
+        }
 
         frame = [window contentRectForFrameRect:[window wine_fractionalFrame]];
         [[WineApplicationController sharedController] flipRect:&frame];

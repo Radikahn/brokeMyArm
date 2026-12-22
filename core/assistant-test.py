@@ -27,7 +27,7 @@ TASKS = {
 }
 # These open windows.
 WINDOWS = {
-    "full-screen": ("Add the game in {files}/Pocket Pinball, call it \"TEST do not play\", make its window 1920x1080 and start it in full screen.", True),
+    "full-screen": ("Add the game in {files}/Pocket Pinball, call it TEST Pinball, make its window 1920x1080 and start it in full screen.", True),
     "launcher": ("Install the Moonbase launcher from {files}/MoonbaseSetup.exe, put its games on my other disk in {disk} and start the first one.", True),
     "launcher-play": ("Start the first game in my Moonbase launcher. When it runs, quit the game but leave the launcher open.", True),
 }

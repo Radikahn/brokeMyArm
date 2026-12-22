@@ -101,13 +101,13 @@ extension Tool {
     private static let updateGame = Tool(
         "update_game", title: "Change a game's settings", .changes,
         """
-        Changes how a game starts, from its next start. Pass only what should change. change_engine changes the engine. Without the full sandbox, the person \
+        Changes a game's settings, which count from its next start. It doesn't start the game: if the person wants that too, call play_game next. Pass only what should change. change_engine changes the engine. Without the full sandbox, the person \
         is asked before the arguments or the program change.
         """,
         parameters: Parameter.game + [
             .text("method", "The graphics method, which turns DirectX into Metal. get_game says which ones suit the game.", choices: MethodChoice.allTexts),
             .text("window", "The size of the window the game runs in, such as 1280x720, or \"game\" to let the game open its own windows."),
-            .flag("full_screen", "Start that window in full screen. Only for a game with a window size. While it runs, the green button switches."),
+            .flag("full_screen", "Whether that window fills the screen. Only for a game with a window size. For \"start it in full screen\", set this, then call play_game."),
             .flag("frame_rate", "Show Metal's overlay with the frame rate on the game's picture. Only for a game that DXMT draws. The person reads it: you can't."),
             .texts("arguments", "All arguments for the program, one text each, such as [\"-windowed\"]. An empty list removes them."),
             .text("program", "Which program Play starts: a path from other_programs in get_game."),
@@ -162,7 +162,7 @@ extension Tool {
                 if let program { game.program = program }
                 if let name { game.name = name }
             }
-            var notes = call.isRunning(found) ? ["The game is running. The change counts from its next start."] : []
+            var notes = [call.isRunning(found) ? "The game is running. The change counts from its next start." : "Saved. The game isn't running: play_game starts it."]
             if fullScreen == true, let engine = try? call.workspace.engines.engine(found.bottle.settings.engine), !engine.showsDesktopsAtAnySize {
                 notes.append(Engine.windowCaution)
             }
@@ -174,7 +174,7 @@ extension Tool {
                 "name": .name(game.name), "program": .name(game.program), "arguments": .array(game.arguments.map(JSON.name)),
                 "method": .string(game.graphicsMethod.text), "window": .string(game.desktop?.description ?? "game"),
                 "full_screen": .bool(game.startsInFullScreen), "frame_rate": .bool(game.showsFrameRate),
-                "note": notes.isEmpty ? nil : .string(notes.joined(separator: " ")),
+                "note": .string(notes.joined(separator: " ")),
             ])
         }
         // Outside the full sandbox, these decide what gets at the person's files or the internet.

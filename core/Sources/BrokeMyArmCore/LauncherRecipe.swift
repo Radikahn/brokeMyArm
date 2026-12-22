@@ -78,6 +78,15 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
         /// What `{id}` has to be for a game, where that isn't the ID in the list. An ID
         /// may have a language at its end, such as `_enus`, that isn't in here.
         public let ids: [String: String]
+
+        init(format: Format, folder: String? = nil, registry: Registry? = nil, folderSetting: Setting? = nil, hidden: [String] = [], ids: [String: String] = [:]) {
+            self.format = format
+            self.folder = folder
+            self.registry = registry
+            self.folderSetting = folderSetting
+            self.hidden = hidden
+            self.ids = ids
+        }
     }
 
     public struct RegistryValue: Decodable, Hashable, Sendable {

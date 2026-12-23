@@ -82,7 +82,7 @@ for mode in "${modes[@]}"; do
     limited 1200 "$engine/bin/wine" "$work/bin/sync-$bits.exe" $only > "$work/out" 2> "$work/err" || status=$?
     show "$work/out" "$mode $bits"
     [ $status = 0 ] || report FAIL "$mode $bits: exit status $status"
-    if grep -E 'err:|msync' "$work/err" | grep -qvE 'winebth|winemenubuilder'; then report FAIL "$mode $bits: errors"; sort "$work/err" | uniq -c | sort -rn | head -5; fi
+    if [ -n "$(grep -E 'err:|msync' "$work/err" | grep -vE 'winebth|winemenubuilder')" ]; then report FAIL "$mode $bits: errors"; sort "$work/err" | uniq -c | sort -rn | head -5; fi
   done
   stop
 

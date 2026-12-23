@@ -2,6 +2,7 @@
 
 #include "thread.hpp"
 #include "util_win32_compat.h"
+#include <algorithm>
 #include <atomic>
 #include <queue>
 #include <unordered_map>
@@ -46,7 +47,10 @@ private:
 };
 
 template <typename Task> task_scheduler<Task>::task_scheduler() {
-  max_threads = dxmt::thread::hardware_concurrency() * 2;
+  // Metal compiles only about half as many pipelines at once as the Mac has cores.
+  // More workers just share that: of 24 new pipelines on an M6, each took 70 ms
+  // with 24 workers and 22 ms with 6, and the last one was ready at the same time.
+  max_threads = std::max(dxmt::thread::hardware_concurrency() / 2, 4u);
   workers_.reserve(max_threads);
   threads = 2;
 
@@ -79,7 +83,9 @@ void
 task_scheduler<Task>::worker_func() {
   struct task_trait<Task> task_trait;
   std::vector<Task> continuation_buffer;
-  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+  // Below the game's own threads. At the highest priority, 6 ms of a game's work
+  // took 7.7 ms while pipelines were compiled, and this way 6.5 ms.
+  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
   while (!destroyed.load()) {
     Task task;
     {

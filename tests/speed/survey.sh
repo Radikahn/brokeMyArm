@@ -39,7 +39,7 @@ step() { # NAME COMMAND...
 }
 speed() { local scene=$1; shift; step "$name" tools/speed-test run "$scene" --engine "$engine" "$@" --label "survey-$name" ${more[@]+"${more[@]}"}; }
 
-for scene in calls sync jobs x87 draw shaders start; do
+for scene in calls sync jobs x87 draw shaders burst start; do
   for bits in 32 64; do name=$scene-$bits; speed "$scene-$bits"; done
 done
 name=game-title;       speed mw-title

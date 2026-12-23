@@ -199,6 +199,10 @@ title screen on two engines and writes one table. It takes about an hour and a h
 quiet Mac. If the Mac gets busy it exits with 75. Start it again later, and it goes on from
 there.
 
+`tests/speed/pace.py ENGINE_DIR SET` measures how evenly frames appear: at each rate of the
+display (`rates`), beside a busy launcher (`launchers`), and in Game Mode (`game-mode`,
+which takes the focus). It takes no turn itself, so run it with `tools/test-turn --speed`.
+
 The numbers for frames come from Metal's own overlay, which is invisible here. It
 says how long each picture stayed on the display, not how fast the game could go. So
 at 60 Hz, frames take 16.7 ms, 33.3 ms and so on.

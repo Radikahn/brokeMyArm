@@ -5,6 +5,7 @@
   "page": "https://store.steampowered.com/about/",
   "installer": { "fileNames": ["SteamSetup.exe"] },
   "programs": ["C:\\Program Files (x86)\\Steam\\steam.exe"],
+  "ownPrograms": ["steam.exe", "steamservice.exe", "steamwebhelper.exe"],
   "playArguments": ["-applaunch", "{id}"],
   "quitArguments": ["-shutdown"],
   "worksInSandbox": true,

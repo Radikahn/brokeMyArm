@@ -111,6 +111,9 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
     public let installer: Installer
     /// Where the launcher's program is once it's installed. The first one that exists counts.
     public let programs: [String]
+    /// The file names of everything that belongs to the launcher itself, such as its
+    /// browser. While a game is in front, the engine runs these on the small cores.
+    public let ownPrograms: [String]
     /// For every start.
     public let arguments: [String]
     /// Starts a game, with `{id}` for the game's ID, `{urlID}` for the same with `%3A` and
@@ -136,7 +139,7 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
     public var howToMoveGames: String { "\(name) moves its games itself. " + (moveHelp ?? "Look for this in its settings, or in the settings of the game there.") }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case version, id, name, page, installer, programs, arguments, playArguments, quitArguments, library
+        case version, id, name, page, installer, programs, ownPrograms, arguments, playArguments, quitArguments, library
         case browserArguments, dllOverrides, environment, registry, moveHelp, worksInSandbox
     }
 
@@ -150,6 +153,7 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
         page = try c.decode(URL.self, forKey: .page)
         installer = try c.decode(Installer.self, forKey: .installer)
         programs = try c.decode([String].self, forKey: .programs)
+        ownPrograms = try c.decodeIfPresent([String].self, forKey: .ownPrograms) ?? []
         arguments = try c.decodeIfPresent([String].self, forKey: .arguments) ?? []
         playArguments = try c.decode([String].self, forKey: .playArguments)
         quitArguments = try c.decodeIfPresent([String].self, forKey: .quitArguments)
@@ -192,6 +196,9 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
         }
         for (program, switches) in browserArguments where program.contains(where: { "\\/".contains($0) }) || switches.contains(where: \.isNewline) {
             throw fail("browserArguments needs file names, and one line for each")
+        }
+        for program in ownPrograms where program.isEmpty || program.contains(where: { "\\/[]".contains($0) || $0.isNewline }) {
+            throw fail("ownPrograms needs file names, not \"\(program)\"")
         }
         for value in registry {
             guard Self.isRegistryKey(value.key) else { throw fail("\"\(value.key)\" isn't a registry key") }
@@ -244,6 +251,10 @@ public struct LauncherRecipe: Decodable, Hashable, Sendable, Identifiable {
         for (program, switches) in switches(browser).sorted(by: { $0.key < $1.key }) {
             let value = RegistryValue(key: #"HKEY_CURRENT_USER\Software\Wine\AppDefaults\"# + program, name: "BrowserArguments", data: .text(switches))
             values.append((value, isRemoved: switches.isEmpty))
+        }
+        for program in ownPrograms.sorted() {
+            let value = RegistryValue(key: #"HKEY_CURRENT_USER\Software\Wine\AppDefaults\"# + program, name: "StepsBack", data: .text("y"))
+            values.append((value, isRemoved: false))
         }
         guard !values.isEmpty else { return nil }
         func quoted(_ text: String) -> String { "\"" + text.replacing("\\", with: #"\\"#).replacing("\"", with: #"\""#) + "\"" }

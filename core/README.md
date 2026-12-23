@@ -388,6 +388,7 @@ A small program, `bma-log`, writes each log (`Sources/LogWriting`). It runs besi
 - **Programs don't wait for the disk.** One thread only empties the pipe that they print to, and another writes. When programs print faster than 4 MB a second for long, some of it is left out, and the log says how much. The same happens when the disk is full.
 - **A log takes up to about 16 MB:** the first 4 MB, and the latest 8 to 12 MB in parts beside it. All logs of a bottle together stay near 100 MB. The oldest go first, 20 are kept at most, and a log that is being written stays.
 - **Each line says when it was written and by which program:** `2026-12-22 03:06:07.123 [game.exe] 0020:0024:err:module:...`. Wine puts the number of the process in its messages (`+pid`) and names the files that it loads (`+loaddll`), which is how `bma-log` knows the program. It doesn't keep those messages. What a program prints itself has no number, so when a bottle runs several programs, it says `[]`.
+- **It also keeps the display on while a game is in front,** because macOS doesn't count a game controller as activity. It runs outside the sandbox, where programs may not ask for that themselves. It looks twice a minute which window is in front. The program counts as a game if a controller is connected or its window covers a whole display, so a settings window that someone leaves open doesn't keep the display on. A launcher (`ownPrograms` in its recipe) doesn't count, and neither does a locked Mac. `pmset -g assertions` shows it as "BrokeMyArm: a game is in front".
 - **`logDetail` in `bottle.json`** is `normal` or `detailed`. `bma run --detailed-log` and `bma game play --detailed-log` do it for one run. For Wine's own channels there is still `wineDebug`.
 
 ### What it costs
@@ -444,6 +445,7 @@ Changing a setting keeps every other byte of the file. It only works while the b
   "page": "https://moonbase.example/download",
   "installer": { "fileNames": ["MoonbaseSetup.exe"], "arguments": [] },
   "programs": ["C:\\Program Files (x86)\\Moonbase\\moonbase.exe"],
+  "ownPrograms": ["moonbase.exe", "moonweb.exe"],
   "arguments": [],
   "playArguments": ["-applaunch", "{id}"],
   "quitArguments": ["-shutdown"],
@@ -458,6 +460,7 @@ Changing a setting keeps every other byte of the file. It only works while the b
 - `id` is also the name of the recipe's folder. A bottle's `bottle.json` has it in `launcher`.
 - `page` is where a person downloads the installer. We never do that for them.
 - `programs` are the places where the launcher can be. The first one that exists counts.
+- `ownPrograms` are the file names of everything that belongs to the launcher itself, such as its browser. While a game is in front, engines with `launchers-step-back` run them on the small cores.
 - A file name in `installer` can have one `*` for a part that changes, such as a version.
 - `{id}` in `playArguments` is the ID that the launcher gives a game. `{urlID}` is the same for use in a link, and `{folder}` is the game's folder. If the launcher wants another ID than the one in its list, `library.ids` says which.
 - `library.format` is `steam`, `ea`, `epic` or `registry`. `folderSetting` names a file and a key in which the launcher writes down another folder for games.

@@ -21,17 +21,23 @@ public enum LogWriter {
         public init() {}
     }
 
-    /// `bma-log [--hide-modules] LOG`: writes standard input to LOG.
+    /// `bma-log [--hide-modules] [--display-on ENGINE [--except PROGRAM]...] LOG`: writes
+    /// standard input to LOG, and keeps the display on while a game of ENGINE is in front.
     public static func main(_ arguments: [String]) -> Int32 {
-        var options = Options(), arguments = arguments.dropFirst()
-        if arguments.first == "--hide-modules" {
-            options.hidesModules = true
+        var options = Options(), engine: String?, except: [String] = [], arguments = arguments.dropFirst()
+        while let option = arguments.first, arguments.count > 1 {
+            if option == "--hide-modules" { options.hidesModules = true }
+            else if option == "--display-on" { arguments = arguments.dropFirst(); engine = arguments.first }
+            else if option == "--except" { arguments = arguments.dropFirst(); except += arguments.prefix(1) }
+            else { break }
             arguments = arguments.dropFirst()
         }
         guard arguments.count == 1, let path = arguments.first else {
-            fputs("usage: bma-log [--hide-modules] LOG\nWrites standard input to a log for BrokeMyArm.\n", stderr)
+            fputs("usage: bma-log [--hide-modules] [--display-on ENGINE [--except PROGRAM]...] LOG\nWrites standard input to a log for BrokeMyArm, and keeps the display on while a game is in front.\n", stderr)
             return 64
         }
+        let display = engine.map { DisplayKeeper(engine: $0, except: except) }
+        display?.start()
         // Control-C in a Terminal reaches us too, but the program decides when it ends.
         signal(SIGINT, SIG_IGN)
         signal(SIGHUP, SIG_IGN)

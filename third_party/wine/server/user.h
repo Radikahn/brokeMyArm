@@ -203,6 +203,8 @@ extern client_ptr_t get_class_client_ptr( struct window_class *class );
 
 extern struct winstation *get_visible_winstation(void);
 extern struct desktop *get_input_desktop( struct winstation *winstation );
+extern timeout_t get_input_time( struct thread_input *input );
+extern void update_foreground_roles(void);
 extern int set_input_desktop( struct winstation *winstation, struct desktop *new_desktop );
 extern struct desktop *get_desktop_obj( struct process *process, obj_handle_t handle, unsigned int access );
 extern struct winstation *get_process_winstation( struct process *process, unsigned int access );

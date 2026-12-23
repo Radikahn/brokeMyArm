@@ -45,7 +45,8 @@ mkdir "$folder"
 "$cc/x86_64-w64-mingw32-clang" -O2 -mwindows -o "$folder/moongame.exe" "$root/tests/programs/front.c" -luser32
 cp "$folder/moongame.exe" "$folder/moonlauncher.exe"
 clang -O2 -Wno-deprecated-declarations -o "$work/to_front" "$root/tests/programs/to_front.m" -framework Cocoa -framework Carbon
-before=$("$work/to_front")
+read -r before name < <("$work/to_front")
+echo "      in front before the test: $name"
 
 failed=0
 check() { # name command...
@@ -57,8 +58,8 @@ not() { ! "$@"; }
 run() { # program role: with a log, as BrokeMyArm starts it
   "${start[@]}" "C:\\display\\$1" "$2" </dev/null 2>&1 | "$log" --display-on "$engine" --except moonlauncher.exe "$work/$2.log" &
   writer=$!
-  local pid=
-  for _ in $(seq 100); do pid=$(pgrep -f "display[^/]$1" | head -1) && [ -n "$pid" ] && break; sleep 0.2; done
+  pid=
+  for _ in $(seq 100); do pid=$(pgrep -f "^C:.display.$1" | head -1) && [ -n "$pid" ] && break; sleep 0.2; done
   sleep 3
   "$work/to_front" "$pid" > /dev/null || { echo "couldn't bring $1 to the front" >&2; exit 1; }
   # It looks twice a minute.
@@ -66,8 +67,10 @@ run() { # program role: with a log, as BrokeMyArm starts it
 }
 
 run moonlauncher.exe launcher; launcher_log=$writer
+echo "      in front now: $("$work/to_front") (the launcher is $pid)"
 check "the display may go off while a launcher is in front" not stays_on "$launcher_log"
 run moongame.exe game; game_log=$writer
+echo "      in front now: $("$work/to_front") (the game is $pid)"
 check "it stays on while a game is in front" stays_on "$game_log"
 pkill -f 'display[^/]moongame[.]exe'
 sleep 3

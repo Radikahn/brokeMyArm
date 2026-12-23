@@ -1,5 +1,5 @@
 // to_front [PID]: brings a program to the front, for tests that need a game there, and prints
-// which one was in front before. macOS lets a program in the background ask for this only
+// the ID and the name of the one that was in front before. macOS lets a program in the background ask for this only
 // through a function that it doesn't document, so nothing but tests may use it.
 #import <Cocoa/Cocoa.h>
 #include <dlfcn.h>
@@ -7,7 +7,8 @@
 int main(int argc, char **argv)
 {
     @autoreleasepool {
-        printf("%d\n", NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier);
+        NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
+        printf("%d %s\n", front.processIdentifier, front.localizedName.UTF8String ?: "");
         if (argc < 2) return 0;
         ProcessSerialNumber program;
         void *skylight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_NOW);

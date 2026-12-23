@@ -1139,6 +1139,7 @@ static DECLSPEC_NORETURN void pthread_exit_wrapper( int status )
     struct thread_data *data = get_thread_data();
     /* with msync, alert_fd is an msync object index, not a file descriptor */
     if (!do_msync()) close( data->alert_fd );
+    else if (data->alert_fd > 0) msync_close( data->alert_fd );  /* after its last wait ended */
     close( data->wait_fd[0] );
     close( data->wait_fd[1] );
     close( data->reply_fd );

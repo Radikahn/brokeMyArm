@@ -82,6 +82,10 @@ int get_inproc_sync_fd( struct inproc_sync *sync )
     return sync->fd;
 }
 
+void grab_inproc_sync( struct inproc_sync *sync, unsigned int pid )
+{
+}
+
 struct inproc_sync *create_inproc_internal_sync( int manual, int signaled )
 {
     struct ntsync_event_args args = {.signaled = signaled, .manual = manual};
@@ -264,6 +268,11 @@ int get_inproc_sync_fd( struct inproc_sync *sync )
     return -1;
 }
 
+void grab_inproc_sync( struct inproc_sync *sync, unsigned int pid )
+{
+    msync_grab_object( sync->msync, pid );
+}
+
 static struct inproc_sync *create_inproc_sync( enum inproc_sync_type type, int low, int high,
                                                enum msync_type msync_type )
 {
@@ -378,6 +387,10 @@ int get_inproc_device_fd(void)
 int get_inproc_sync_fd( struct inproc_sync *sync )
 {
     return -1;
+}
+
+void grab_inproc_sync( struct inproc_sync *sync, unsigned int pid )
+{
 }
 
 struct inproc_sync *create_inproc_internal_sync( int manual, int signaled )

@@ -374,6 +374,74 @@ static void terminated(void)
     limit(0);
 }
 
+/* A killed thread that had waited with APCs for several objects mustn't disturb the wait
+ * of another thread on an object that was created just after it. */
+static HANDLE never[2];
+static DWORD WINAPI alert_victim(void *started)
+{
+    InterlockedExchange(started, 1);
+    for (;;) WaitForMultipleObjectsEx(2, never, FALSE, INFINITE, TRUE);
+}
+static DWORD WINAPI alert_killer(void *killed_count)
+{
+    for (int i = 0; i < MOST_KILLED / 2 && !stop && !failed; i++) {
+        volatile LONG started = 0;
+        HANDLE thread = start(alert_victim, (void *)&started);
+        while (!started) Sleep(0);
+        Sleep(1);
+        /* So that it is slow to notice that it was killed. */
+        SetThreadPriority(thread, THREAD_PRIORITY_IDLE);
+        TerminateThread(thread, 0);
+        CloseHandle(thread);
+        InterlockedIncrement(killed_count);
+        Sleep(2);
+    }
+    return 0;
+}
+static DWORD WINAPI set_later(void *event)
+{
+    Sleep(2);
+    SetEvent(event);
+    return 0;
+}
+static DWORD WINAPI alert_wanter(void *arg)
+{
+    while (!stop && !failed) {
+        HANDLE two[2] = { CreateEventA(NULL, FALSE, FALSE, NULL), CreateEventA(NULL, FALSE, FALSE, NULL) };
+        int k = passed & 1;
+        if (!QueueUserWorkItem(set_later, two[k], WT_EXECUTELONGFUNCTION)) fail("no work item: %lu", GetLastError());
+        DWORD got = WaitForMultipleObjects(2, two, FALSE, 5000);
+        if (got != WAIT_OBJECT_0 + k) fail("a wait for two objects missed a set event (%#lx) after %ld waits", got, passed);
+        InterlockedIncrement(&passed);
+        CloseHandle(two[0]); CloseHandle(two[1]);
+    }
+    return 0;
+}
+static DWORD WINAPI busy(void *arg) { while (!stop) {} return 0; }
+static void alerts(void)
+{
+    enum { WANTERS = 8 };
+    HANDLE killer, wanters[WANTERS], spinners[64];
+    volatile LONG killed_count = 0;
+    SYSTEM_INFO info;
+    GetSystemInfo(&info);
+    int cores = info.dwNumberOfProcessors < 64 ? info.dwNumberOfProcessors : 64;
+    limit(90);
+    stop = 0; passed = 0;
+    for (int i = 0; i < 2; i++) never[i] = CreateEventA(NULL, TRUE, FALSE, NULL);
+    for (int i = 0; i < cores; i++) spinners[i] = start(busy, NULL);
+    killer = start(alert_killer, (void *)&killed_count);
+    for (int i = 0; i < WANTERS; i++) wanters[i] = start(alert_wanter, NULL);
+    for (double end = now_ms() + 10000; now_ms() < end && !failed; ) Sleep(50);
+    stop = 1;
+    finish(killer);
+    for (int i = 0; i < WANTERS; i++) finish(wanters[i]);
+    for (int i = 0; i < cores; i++) finish(spinners[i]);
+    if (!failed) ok("%ld waits for two objects beside %ld killed threads", passed, killed_count);
+    for (int i = 0; i < 2; i++) CloseHandle(never[i]);
+    limit(0);
+}
+
 /* --- How long waits with a limit take ----------------------------------------------- */
 
 static void limits(void)
@@ -608,7 +676,7 @@ int main(int argc, char **argv)
 {
     static const struct { const char *name; void (*run)(void); } tests[] = {
         { "put-back", put_back }, { "owned", owned }, { "abandoned", abandoned }, { "killed", killed }, { "objects", objects },
-        { "suspended", suspended }, { "terminated", terminated }, { "limits", limits }, { "processes", processes },
+        { "suspended", suspended }, { "terminated", terminated }, { "alerts", alerts }, { "limits", limits }, { "processes", processes },
     };
     int failures = 0;
     GetModuleFileNameA(NULL, program, sizeof program);

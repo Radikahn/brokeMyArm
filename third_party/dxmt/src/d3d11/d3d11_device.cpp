@@ -1278,7 +1278,10 @@ public:
   }
 
   HRESULT STDMETHODCALLTYPE SetMaximumFrameLatency(UINT MaxLatency) override {
-    cmd_queue_.SetMaxLatency(MaxLatency);
+    if (MaxLatency > DXGI_MAX_SWAP_CHAIN_BUFFERS)
+      return DXGI_ERROR_INVALID_CALL;
+    // 0 means the default. Taken literally, Present would wait for its own frame to finish.
+    cmd_queue_.SetMaxLatency(MaxLatency ? MaxLatency : kDefaultFrameLatency);
     return S_OK;
   }
 

@@ -25,6 +25,13 @@ ROOT = Path(__file__).resolve().parent.parent
 CACHES = {Path.home() / "Library/Caches/brokemyarm", Path(os.environ.get("BMA_CACHE") or "/nonexistent")}
 # How many processor cores everything else may use together.
 MOST_CORES = 1.5
+# Work at this priority or below stays on the Efficiency cores and hardly slows a game
+# down, so only a part of it counts. macOS does a lot of it by itself: for hours after an
+# engine build, ecosystemd looks at each program that ran in Rosetta.
+BACKGROUND, BACKGROUND_COUNTS = 4, 0.25
+# How long nobody may have used the keyboard or mouse. A speed test opens windows in
+# front of what somebody is doing, and what they do slows the test down.
+UNUSED_SECONDS = 300
 # What compiles. Not what waits for compilers, such as `swift test`: its tests have
 # time limits of their own, so they aren't stopped, and count as work on the Mac.
 BUILD_TOOLS = re.compile(
@@ -206,29 +213,36 @@ def output(*command):
 
 
 def processor_times():
-    """The Mac's processor ticks so far, and the seconds each process has used:
-    {(PID, name): seconds}."""
+    """The Mac's processor ticks so far, the seconds each process has used,
+    {(PID, name): seconds}, and which of them work in the background."""
     ticks, count = (ctypes.c_uint32 * 4)(), ctypes.c_uint32(4)
     libc.host_statistics(libc.mach_host_self(), 3, ticks, ctypes.byref(count))  # HOST_CPU_LOAD_INFO
-    used = {}
-    for line in output("ps", "-axo", "pid=,time=,comm=").splitlines():
-        pid, spent, *name = line.split(None, 2)
+    used, background = {}, set()
+    for line in output("ps", "-axo", "pid=,pri=,time=,comm=").splitlines():
+        pid, priority, spent, *name = line.split(None, 3)
         name = name[0] if name else "?"  # a program can start another without a name
         minutes, rest = spent.rsplit(":", 1)
         hours, _, minutes = minutes.rpartition(":")
-        # Not the path, which can name somebody's project.
-        used[int(pid), re.split(r"[/\\]", name)[-1]] = int(hours or 0) * 3600 + int(minutes) * 60 + float(rest)
-    return list(ticks), used
+        process = int(pid), re.split(r"[/\\]", name)[-1]  # not the path, which can name somebody's project
+        used[process] = int(hours or 0) * 3600 + int(minutes) * 60 + float(rest)
+        if int(priority) <= BACKGROUND:
+            background.add(process)
+    return list(ticks), used, background
 
 
 def cores_between(before, after):
     """How many cores were busy between two calls of `processor_times`, and how many
-    of them each process kept busy: {(PID, name): cores}."""
+    of them each process kept busy: {(PID, name): cores}. Counts only a part of what
+    was done in the background."""
     user, system, idle, low = ((b - a) % 2**32 for a, b in zip(before[0], after[0]))
     total = max(1, user + system + idle + low)
     seconds = total / os.sysconf("SC_CLK_TCK") / os.cpu_count()
     shares = {process: (spent - before[1].get(process, 0)) / seconds for process, spent in after[1].items()}
-    return os.cpu_count() * (user + system + low) / total, shares
+    busy = os.cpu_count() * (user + system + low) / total
+    for process in after[2]:
+        busy -= shares[process] * (1 - BACKGROUND_COUNTS)
+        shares[process] *= BACKGROUND_COUNTS
+    return max(0, busy), shares
 
 
 def by_program(shares):
@@ -241,6 +255,25 @@ def by_program(shares):
 def busiest(shares):
     most = sorted(by_program(shares).items(), key=lambda program: -program[1])[:3]
     return ", ".join(f"{name} {share:.1f}" for name, share in most if share >= 0.1) or "many short programs"
+
+
+def seconds_unused():
+    """How long ago somebody last used the keyboard, mouse or trackpad, also over
+    Screen Sharing. What a test types into its own Wine window doesn't count."""
+    graphics = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    since = graphics.CGEventSourceSecondsSinceLastEventType
+    since.argtypes, since.restype = [ctypes.c_int32, ctypes.c_uint32], ctypes.c_double
+    return since(1, 0xFFFFFFFF)  # kCGEventSourceStateHIDSystemState, kCGAnyInputEventType
+
+
+def disturbance(cores, others, seconds):
+    """What disturbed a test that took this long and ends now, or None. `cores` were
+    busy with `others`, which is {(PID, name): cores}."""
+    if cores > MOST_CORES:
+        return f"{cores:.1f} processor cores did something else ({busiest(others)})"
+    if seconds_unused() < seconds:
+        return "somebody used the keyboard or mouse"
+    return None
 
 
 def displays_asleep():
@@ -266,6 +299,9 @@ def turn_displays_on():
 def in_the_way():
     if screen_locked():
         yield "the screen is locked"
+    unused = seconds_unused()
+    if unused < UNUSED_SECONDS:
+        yield f"somebody used the keyboard or mouse {unused:.0f} seconds ago"
     if re.search(r"[.]5900 .*ESTABLISHED", output("netstat", "-anp", "tcp")):
         yield "somebody is watching over Screen Sharing"
     if output("notifyutil", "-g", "com.apple.system.thermalpressurelevel").split()[-1:] != ["0"]:

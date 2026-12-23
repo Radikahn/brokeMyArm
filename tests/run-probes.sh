@@ -41,6 +41,8 @@ src=$root/tests/probes
 "$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/priority-64.exe" "$src/probe_priority.c" -lwinmm
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/quit-32.exe" "$src/probe_quit.c" -ld3d11 -ld3dcompiler -luuid
 "$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/quit-64.exe" "$src/probe_quit.c" -ld3d11 -ld3dcompiler -luuid
+"$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/latency-32.exe" "$src/probe_latency.c" -ld3d11 -ldxgi -luuid
+"$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/latency-64.exe" "$src/probe_latency.c" -ld3d11 -ldxgi -luuid
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/sandbox-32.exe" "$src/probe_sandbox.c" -lws2_32
 
 # Without winedbg, a probe that crashes just ends, instead of opening a dialog.
@@ -117,6 +119,17 @@ for probe in quit-32 quit-64; do
   out=$(run_probe "$probe" 2>"$work/$probe.err") || status=$?
   if [ "$status" -ne 0 ] && [[ $(basename "$engine") == prebuilt-* ]]; then
     echo "KNOWN $probe: a program that quits while its shaders are compiled can hang or crash with this DXMT"
+  else
+    report "$probe" "$status" "$out"
+  fi
+done
+
+# DXMT 0.81 waited for each frame when a game asked for the default latency with a 0.
+for probe in latency-32 latency-64; do
+  status=0
+  out=$(run_probe "$probe" 2>"$work/$probe.err") || status=$?
+  if [ "$status" -ne 0 ] && ! grep -q '"default-frame-latency"' "$engine/engine.json" 2>/dev/null; then
+    echo "KNOWN $probe: some games run at half their speed with this DXMT, such as Need for Speed: Most Wanted"
   else
     report "$probe" "$status" "$out"
   fi

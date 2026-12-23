@@ -157,11 +157,11 @@ Measures how fast something runs on an engine, or compares two engines or settin
 It takes its own turns with `tools/test-turn --speed`, one for each run.
 
 ```sh
-tools/speed-test run sync-32 --engine OLD --engine NEW            # two engines take turns: old, new, new, old, ...
+tools/speed-test run sync-32 --engine OLD --engine NEW              # two engines take turns: old, new, new, old, ...
 tools/speed-test run mw-circles --engine DIR --set DXMT_CONFIG=...  # without and with a setting
 tools/speed-test run mw-circles --engine DIR --set size=1280x720    # also one of the game's own, such as Reverb=1
-tools/speed-test run mw-drive --engine DIR --cold                 # each run with empty shader caches
-tools/speed-test compare RESULT RESULT                            # two results from before
+tools/speed-test run mw-drive --engine DIR --cold                   # each run with empty shader caches
+tools/speed-test compare RESULT RESULT                              # two results from before
 ```
 
 | Scene | What it does |

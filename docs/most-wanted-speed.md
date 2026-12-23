@@ -36,7 +36,7 @@ The game asks for a frame latency of 0, which on Windows means the default, 3 fr
 | Latency 0 | 12% | 8% | 16% | 12% | 53% |
 | Latency 3 | 26% | 19% | 37% | 18% | 1% |
 
-"Game's own code" includes x87. The frames per second went from 22–28 to 54–59, the higher ones with a newer build of our engine. A latency of 1 or 2 did as well as 3, as far as single runs can tell. Our engines have this fix if `engine.json` lists `default-frame-latency`.
+"Game's own code" includes x87. The frames per second went from 22–28 to 54–59, the higher ones with a newer build of our engine. A latency of 1 or 2 did as well as 3, as far as single runs can tell. Our engines have this fix if `engine.json` lists `default-frame-latency`. With any other engine, `FrameLatency=3` in the game's settings does the same, and [the recipe](../recipes/nfs-most-wanted-2012/README.md#settings-and-why) sets it for new games.
 
 ## The first thread left 32-bit code for every constant
 

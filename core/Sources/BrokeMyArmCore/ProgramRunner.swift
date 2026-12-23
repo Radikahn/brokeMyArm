@@ -49,6 +49,9 @@ public struct ProgramRunner: Sendable {
         let log = try LogStore(bottle.paths).create(for: plan.program.name, header: header)
         var process = plan.process
         process.log = log.url
+        // macOS names a running program by its real path.
+        process.display = .init(engine: plan.engine.directory.resolvingSymlinksInPath(),
+                                except: bottle.settings.launcher.flatMap { recipes.launcher($0.recipe)?.ownPrograms } ?? [])
 
         // Record the session first, so that a crash here can't leave a program
         // running that nobody knows the mode of.

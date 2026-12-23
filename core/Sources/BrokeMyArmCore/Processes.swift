@@ -17,6 +17,14 @@ public struct ProcessSpec: Hashable, Sendable {
     public var workingDirectory: URL
     /// Receives standard output and standard error, added to the end.
     public var log: URL?
+    /// Keeps the display on while a game is in front. Needs a log, because `bma-log` does it.
+    public var display: DisplayUse?
+
+    public struct DisplayUse: Hashable, Sendable {
+        public var engine: URL
+        /// File names of programs that aren't games, such as a launcher's.
+        public var except: [String]
+    }
 
     public init(executable: URL, arguments: [String], environment: [String: String], workingDirectory: URL, log: URL?) {
         self.executable = executable
@@ -83,7 +91,8 @@ public struct SystemProcessLauncher: ProcessLauncher {
                 writer.executableURL = tool
                 let wineDebug = environment["WINEDEBUG"]
                 // Someone who asked for these messages wants to see them.
-                writer.arguments = (wineDebug?.contains("loaddll") == false ? ["--hide-modules"] : []) + [log.path]
+                let display = spec.display.map { ["--display-on", $0.engine.path] + $0.except.flatMap { ["--except", $0] } } ?? []
+                writer.arguments = (wineDebug?.contains("loaddll") == false ? ["--hide-modules"] : []) + display + [log.path]
                 if let wineDebug { environment["WINEDEBUG"] = LogWriterTool.addChannels(to: wineDebug) }
                 close(fd)
             } else {

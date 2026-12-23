@@ -243,6 +243,104 @@ static void killed(void)
     limit(0);
 }
 
+/* Many threads of one program want the same mutex and take it from each other while they
+ * are killed. As soon as they are gone, nobody may own it any more. */
+enum { CROWD = 24 };
+static const char *const crowd_ends[] = { "is killed", "exits", "ends all threads but one", "kills its threads" };
+static DWORD WINAPI crowd_run(void *mutex)
+{
+    for (;;) {
+        DWORD got = WaitForSingleObject(mutex, INFINITE);
+        if (got != WAIT_OBJECT_0 && got != WAIT_ABANDONED_0) return 1;
+        for (volatile int i = 0; i < 2000; i++) {}
+        ReleaseMutex(mutex);
+    }
+}
+/* 0 when the mutex can be had, and only the first owner hears that it was abandoned */
+static int crowd_left(HANDLE mutex)
+{
+    DWORD got = WaitForSingleObject(mutex, 3000);
+    if (got == WAIT_TIMEOUT) return 1;
+    if (got != WAIT_OBJECT_0 && got != WAIT_ABANDONED_0) return 2;
+    if (!ReleaseMutex(mutex) || ReleaseMutex(mutex)) return 3;
+    if (WaitForSingleObject(mutex, 3000) != WAIT_OBJECT_0) return 4;
+    ReleaseMutex(mutex);
+    return 0;
+}
+static int crowd(const char *name, int end)
+{
+    LONG (WINAPI *terminate)(HANDLE, LONG) = (void *)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtTerminateProcess");
+    char text[100];
+    HANDLE mutex, ready, threads[CROWD];
+    snprintf(text, sizeof text, "%s-c", name); mutex = OpenMutexA(SYNCHRONIZE | MUTEX_MODIFY_STATE, FALSE, text);
+    snprintf(text, sizeof text, "%s-r", name); ready = OpenEventA(EVENT_MODIFY_STATE, FALSE, text);
+    if (!mutex || !ready) return 9;
+    for (int i = 0; i < CROWD; i++) threads[i] = start(crowd_run, mutex);
+    Sleep(20);
+    SetEvent(ready);
+    if (end == 0) Sleep(INFINITE);
+    if (end == 1) ExitProcess(0);
+    if (end == 2) terminate(NULL, 0);  /* what ExitProcess does before it unloads the DLLs */
+    if (end == 3) for (int i = 0; i < CROWD; i++) TerminateThread(threads[i], 0);
+    TerminateProcess(GetCurrentProcess(), crowd_left(mutex));
+    return 9;
+}
+
+/* A thread that isn't killed takes the mutex too. What it owns must stay its own. */
+struct bystander { HANDLE mutex; volatile LONG stop; int taken, lost; };
+static DWORD WINAPI bystander_run(void *arg)
+{
+    struct bystander *b = arg;
+    while (!b->stop) {
+        DWORD got = WaitForSingleObject(b->mutex, 3000);
+        if (got != WAIT_OBJECT_0 && got != WAIT_ABANDONED_0) break;
+        b->taken++;
+        for (volatile int i = 0; i < 2000; i++) {}
+        if (!ReleaseMutex(b->mutex)) b->lost++;
+    }
+    return 0;
+}
+
+static void crowded(void)
+{
+    char name[60], text[100], arguments[100];
+    int rounds = 25;
+    limit(900);
+    for (int end = 0; end < 4; end++) {
+        int bad[5] = { 0 }, all = 0, taken = 0, lost = 0;
+        for (int round = 0; round < rounds; round++) {
+            struct bystander b = { 0 };
+            HANDLE mutex, ready, process, thread;
+            DWORD code = 0, left;
+            snprintf(name, sizeof name, "bma-crowd-%lu-%d-%d", GetCurrentProcessId(), end, round);
+            snprintf(text, sizeof text, "%s-c", name); mutex = CreateMutexA(NULL, FALSE, text);
+            snprintf(text, sizeof text, "%s-r", name); ready = CreateEventA(NULL, FALSE, FALSE, text);
+            snprintf(arguments, sizeof arguments, "crowd-%d %s", end, name);
+            if (!(process = child(arguments))) return;
+            if (WaitForSingleObject(ready, 20000)) { fail("the child didn't start"); return; }
+            b.mutex = mutex;
+            thread = start(bystander_run, &b);
+            Sleep(round % 5);
+            if (end == 0) TerminateProcess(process, 0);
+            if (WaitForSingleObject(process, 20000)) { fail("the child didn't end"); return; }
+            b.stop = 1;
+            finish(thread);
+            taken += b.taken;
+            lost += b.lost;
+            GetExitCodeProcess(process, &code);
+            if (!(left = code)) left = crowd_left(mutex);
+            if (left > 4) { fail("the child said %lu", left); return; }
+            if (left) { bad[left]++; all++; }
+            CloseHandle(process); CloseHandle(ready); CloseHandle(mutex);
+        }
+        if (all) fail("a program %s while %d threads want a mutex: %d of %d times it stayed with a dead one, wrong result %d, owned twice %d, not free the second time %d",
+                      crowd_ends[end], CROWD, bad[1], rounds, bad[2], bad[3], bad[4]);
+        if (lost) fail("a program %s: %d of %d times another program lost the mutex while it owned it", crowd_ends[end], lost, taken);
+        if (!all && !lost) ok("a program %s while %d threads want a mutex, %d times, another got it %d times", crowd_ends[end], CROWD, rounds, taken);
+    }
+    limit(0);
+}
+
 /* --- Tens of thousands of objects -------------------------------------------------- */
 
 enum { MANY = 60000 };
@@ -679,12 +777,14 @@ static void soak(int seconds)
 int main(int argc, char **argv)
 {
     static const struct { const char *name; void (*run)(void); } tests[] = {
-        { "put-back", put_back }, { "owned", owned }, { "abandoned", abandoned }, { "killed", killed }, { "objects", objects },
+        { "put-back", put_back }, { "owned", owned }, { "abandoned", abandoned }, { "killed", killed }, { "crowded", crowded },
+        { "objects", objects },
         { "suspended", suspended }, { "terminated", terminated }, { "alerts", alerts }, { "limits", limits }, { "processes", processes },
     };
     int failures = 0;
     GetModuleFileNameA(NULL, program, sizeof program);
     if (argc == 3 && !strcmp(argv[1], "hold")) return hold(argv[2]);
+    if (argc == 3 && !strncmp(argv[1], "crowd-", 6)) return crowd(argv[2], atoi(argv[1] + 6));
     if (argc == 3 && !strcmp(argv[1], "echo")) return echo(argv[2]);
     CloseHandle(start(watchdog, NULL));
     if (argc == 3 && !strcmp(argv[1], "soak")) { current = "soak"; soak(atoi(argv[2])); return failed; }

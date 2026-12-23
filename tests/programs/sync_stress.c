@@ -253,7 +253,11 @@ static void objects(void)
     unsigned seed = 7;
     int waits = 0;
     double begin = now_ms();
+    HANDLE semaphore = CreateSemaphoreA(NULL, 1, 5, NULL);
     limit(300);
+    if (ReleaseSemaphore(semaphore, -1, NULL) || ReleaseSemaphore(semaphore, 5, NULL)) fail("a semaphore took more than its limit, or less than nothing");
+    if (WaitForSingleObject(semaphore, 0) != WAIT_OBJECT_0 || WaitForSingleObject(semaphore, 0) != WAIT_TIMEOUT) fail("a refused release changed the semaphore");
+    CloseHandle(semaphore);
     for (int round = 0; round < 3; round++) {
         for (int i = 0; i < MANY; i++) {
             many[i] = i % 3 == 0 ? CreateEventA(NULL, FALSE, FALSE, NULL) : i % 3 == 1 ? CreateSemaphoreA(NULL, 0, 5, NULL) : CreateMutexA(NULL, TRUE, NULL);

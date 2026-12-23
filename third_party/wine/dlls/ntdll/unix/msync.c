@@ -862,7 +862,8 @@ NTSTATUS msync_release_semaphore_obj( int obj, ULONG count, ULONG *prev_count )
     do
     {
         current = semaphore->count;
-        if (count + current > semaphore->max)
+        /* not count + current, which a huge count would wrap around */
+        if (count > semaphore->max - current)
             return STATUS_SEMAPHORE_LIMIT_EXCEEDED;
 
     } while (__sync_val_compare_and_swap( &semaphore->count, current, count + current ) != current);

@@ -40,7 +40,7 @@ public struct SpeedVerdict: Hashable, Sendable {
             findings.append(report.processorShares.isEmpty
                 ? Finding(cause: .busyMac, what: "The recording was too short to tell whether other programs kept the Mac busy.",
                           advice: "Measure again and play a little longer.")
-                : Finding(cause: .busyMac, what: "Other programs kept the Mac busy, or it was too hot, so the game can probably run better than this.",
+                : Finding(cause: .busyMac, what: "Other programs kept the Mac busy, or it was too hot. That can make a game slower than it is.",
                           advice: "Quit what else runs, let the Mac cool down, and measure again."))
         }
         findings.append(Self.limit(report))

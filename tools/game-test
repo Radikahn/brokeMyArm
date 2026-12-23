@@ -7,6 +7,7 @@ of what it draws. See tests/README.md.
 """
 import argparse
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -47,9 +48,9 @@ def fail(message):
 
 
 def build():
-    """Compiles the launcher and hook DLL, once per version of their source."""
+    """Compiles the launcher and hook DLL, once per version of their source and of this."""
     sources = sorted(HARNESS.glob("*.[ch]"))
-    digest = hashlib.sha256()
+    digest = hashlib.sha256(inspect.getsource(build).encode())  # also what the commands below are
     for source in sources:
         digest.update(source.name.encode() + b"\0" + source.read_bytes() + b"\0")
     out = CACHE / "harness-build" / digest.hexdigest()[:16]
@@ -70,10 +71,16 @@ def build():
                 clang
                 + ["-shared", "-o", str(work / f"bma-hook{bits}.dll")]
                 + [str(HARNESS / name) for name in
-                   ("hook.c", "capture_d3d8.c", "capture_d3d9.c", "capture_dxgi.c")]
+                   ("hook.c", "keys.c", "silence.c", "capture_d3d8.c", "capture_d3d9.c", "capture_dxgi.c")]
                 + ["-ldxguid", "-luuid", "-lgdi32", "-luser32", "-lpsapi"],
                 check=True,
             )
+        # For --desktop. Without a console, which would get a window in the desktop.
+        subprocess.run(
+            [str(TOOLCHAIN / "i686-w64-mingw32-clang"), "-O2", "-Wall", "-mwindows",
+             "-o", str(work / "bma-launch-in-desktop.exe"), str(HARNESS / "launch.c"), "-lshell32"],
+            check=True,
+        )
         try:
             work.rename(out)
         except OSError:
@@ -167,7 +174,7 @@ def stragglers(engine, prefix):
             name = line[1:]
             in_engine = in_engine or name.startswith(f"{engine}/")
             in_run = in_run or any(name == f or name.startswith(f"{f}/") for f in folders)
-            server = server or name == f"{engine}/bin/wineserver"
+            server = server or (name.startswith(f"{engine}/") and name.endswith("/bin/wineserver"))
     return found
 
 
@@ -313,8 +320,11 @@ class Run:
                 f"picture {event.get('label')}: {event.get('api')} {event.get('step')} "
                 f"failed ({event.get('hr')})"
             )
+        elif event["event"] == "silenced" and event.get("hr") != "0x00000000":
+            self.warnings.append(f"could not silence process {event.get('pid')} ({event.get('hr')})")
         elif event["event"] == "start":
             self.started_at = time.monotonic()
+            print("started", flush=True)
             if not event.get("injected"):
                 self.warnings.append("could not load the hook DLL, so there will be no pictures")
 
@@ -416,12 +426,17 @@ class Run:
             config += [f"cwd={cwd}"] if cwd else []
             config += [f"limit_ms={int(options.time_limit * 1000)}"]
             config += [f"shot_ms={ms}" for ms in options.shots_ms]
+            config += [f"key={ms} {what} {key}" for ms, what, key in options.keys]
+            config += ["silent=1"] if options.silent else []
             write_new(self.session_fd, "config.txt", ("\n".join(config) + "\n").encode())
 
             command = [str(SANDBOX), "--engine", str(engine), "--run-dir", str(run_dir)]
             for d in reads:
                 command += ["--read", str(d)]
-            command += ["--", windows_path(self.session / "bma-launch64.exe")]
+            # Wine's desktop stays outside the harness, so only the program gets the hook.
+            command += (["--", "explorer", f"/desktop=TEST-do-not-play,{options.desktop}",
+                         windows_path(self.session / "bma-launch-in-desktop.exe")]
+                        if options.desktop else ["--", windows_path(self.session / "bma-launch64.exe")])
             env = self.environment()
             # Read what Wine prints, to say where a program crashed.
             watch = faults.Watch(engine, run_dir, self.out / "output.log", "seh" in self.wanted_debug)
@@ -584,6 +599,9 @@ class Run:
         if of("start_failed"):
             outcome["error"] = f"could not start: Windows error {of('start_failed')[0].get('error')}"
 
+        pressed = [e for e in of("key") if e.get("pressed") and e.get("in_front")]
+        if len(pressed) < len(self.options.keys):
+            self.warnings.append(f"only {len(pressed)} of {len(self.options.keys)} keys reached the program")
         missing = [ms for ms in self.options.shots_ms
                    if f"t{ms}ms" not in {p["label"] for p in self.pictures}]
         for ms in missing:
@@ -611,6 +629,8 @@ class Run:
                 }.values()),
             },
             "windows": [{k: v for k, v in e.items() if k != "event"} for e in of("window")],
+            "keys": [{k: v for k, v in e.items() if k != "event"} for e in of("key")],
+            "silenced": sorted(number(e.get("pid")) for e in of("silenced") if e.get("hr") == "0x00000000"),
             "pictures": self.pictures,
             "harness_faults": harness_faults,
             "warnings": self.warnings,
@@ -669,6 +689,20 @@ def seconds_list(text):
     return [int(round(float(part) * 1000)) for part in text.split(",") if part]
 
 
+def desktop_size(text):
+    if not re.fullmatch(r"\d{3,4}x\d{3,4}", text):
+        raise argparse.ArgumentTypeError(f"{text!r} isn't like 1280x720")
+    return text
+
+
+def key_step(text):
+    """22:tap:ENTER, or tap, down or up: what to press how many seconds after the start."""
+    match = re.fullmatch(r"([0-9.]+):(tap|down|up):([A-Za-z0-9]{1,15})", text)
+    if not match:
+        raise argparse.ArgumentTypeError(f"{text!r} isn't like 22:tap:ENTER")
+    return int(round(float(match[1]) * 1000)), match[2], match[3]
+
+
 def main():
     parser = argparse.ArgumentParser(prog="game-test", description=__doc__.split("\n")[0])
     commands = parser.add_subparsers(dest="action")
@@ -679,9 +713,15 @@ def main():
     run.add_argument("--run-dir", help="keep the Wine prefix here (default: a fresh one, deleted afterwards)")
     run.add_argument("--read", action="append", default=[], help="another directory the program may read")
     run.add_argument("--cwd", help="working directory inside Wine (default: the program's)")
+    run.add_argument("--desktop", type=desktop_size, metavar="WIDTHxHEIGHT",
+                     help="run it in a Wine desktop of this size, called TEST-do-not-play")
     run.add_argument("--shot-at", action="append", default=[], type=seconds_list, metavar="S[,S...]",
                      help="save a picture this many seconds after the program starts")
     run.add_argument("--stop-after-shots", action="store_true", help="end the run once those are saved")
+    run.add_argument("--key", action="append", default=[], type=key_step, metavar="S:tap|down|up:KEY", dest="keys",
+                     help="press a key this many seconds after the program starts, such as 22:tap:ENTER")
+    run.add_argument("--silent", action="store_true",
+                     help="play silence, but let the program have a sound device")
     run.add_argument("--time-limit", type=float, default=60, help="seconds the program may run (default 60)")
     run.add_argument("--boot-limit", type=float, default=180, help="seconds Wine may take to start it")
     run.add_argument("--renderer", choices=("gl", "vulkan"), help="renderer for Wine's built-in Direct3D")
@@ -708,6 +748,7 @@ def main():
         options.command = options.command[1:]
     if not options.command:
         parser.error("name a program after --")
+    options.keys.sort()
     options.shots_ms = sorted({ms for group in options.shot_at for ms in group})
     if options.engine is None:
         fetched = subprocess.run([str(ROOT / "tools/fetch-prebuilt-engine.sh")],

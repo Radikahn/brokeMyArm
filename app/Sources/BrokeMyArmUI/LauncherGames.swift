@@ -43,6 +43,14 @@ private struct LauncherGameCommands: View {
         case .starting, .stopping: EmptyView()
         }
         Divider()
+        if model.canMeasureSpeed(game, of: status) {
+            let key = SpeedKey(bottle: status.id, target: .launcherGame(game.id))
+            Button("Measure Speed Next Time") {
+                model.measureSpeed(key)
+                model.selection = .launcher(status.id)
+            }
+            .disabled(model.speed(key).step != .idle)
+        }
         Button("Show \(status.recipe.name)") { model.selection = .launcher(status.id) }
         // Only shows it. See `Finder`.
         Button("Show in Finder") { if let folder = status.bottle.macURL(windowsPath: game.folder) { Finder.reveal(folder) } }.disabled(!game.isInstalled)
@@ -82,12 +90,20 @@ struct LauncherGameRow: View {
             }
             .help(game.folder)
             Spacer(minLength: 12)
+            if model.canMeasureSpeed(game, of: status) {
+                Button("Measure Speed of \(game.name)", systemImage: "gauge.with.needle") { model.measureSpeed(key) }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless)
+                    .disabled(model.speed(key).step != .idle)
+                    .help("Measure how fast it runs the next time you press Play")
+            }
             GameWindowMenu(game: game, status: status, model: model)
             LauncherPlayButton(game: game, status: status, model: model)
         }
         .contentShape(Rectangle())
         .contextMenu { LauncherGameCommands(game: game, status: status, model: model) }
     }
+
+    private var key: SpeedKey { SpeedKey(bottle: status.id, target: .launcherGame(game.id)) }
 
     /// How big it is, and on which drive if that isn't the usual one.
     private var place: String? {

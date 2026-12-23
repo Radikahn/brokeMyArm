@@ -43,6 +43,9 @@ src=$root/tests/probes
 "$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/quit-64.exe" "$src/probe_quit.c" -ld3d11 -ld3dcompiler -luuid
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/latency-32.exe" "$src/probe_latency.c" -ld3d11 -ldxgi -luuid
 "$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/latency-64.exe" "$src/probe_latency.c" -ld3d11 -ldxgi -luuid
+"$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/modes-64.exe" "$src/probe_modes.c" -luser32
+"$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/update-32.exe" "$src/probe_update.c" -ld3d11 -ld3dcompiler -ldxguid -luuid
+"$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/update-64.exe" "$src/probe_update.c" -ld3d11 -ld3dcompiler -ldxguid -luuid
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/sandbox-32.exe" "$src/probe_sandbox.c" -lws2_32
 
 # Without winedbg, a probe that crashes just ends, instead of opening a dialog.
@@ -81,7 +84,7 @@ run_probe() { # name [seconds]
   return "$status"
 }
 
-for probe in d3d11-32 d3d11-64 d3d8-32; do
+for probe in d3d11-32 d3d11-64 update-32 update-64 d3d8-32; do
   status=0
   out=$(run_probe "$probe" 2>"$work/$probe.err") || status=$?
   # Wine 8.16 crashes before the probe can print anything. 64-bit is fine, so
@@ -134,6 +137,15 @@ for probe in latency-32 latency-64; do
     report "$probe" "$status" "$out"
   fi
 done
+
+# Without our change to Wine, games are offered all rates that a display has.
+status=0
+out=$(run_probe modes-64 60 2>"$work/modes-64.err") || status=$?
+if [ "$status" -ne 0 ] && ! grep -q '"even-display-rates"' "$engine/engine.json" 2>/dev/null; then
+  echo "KNOWN modes-64: games can choose a rate like 100 Hz with this Wine, on which 60 frames a second aren't even"
+else
+  report modes-64 "$status" "$out"
+fi
 
 # DXMT says why it can't open a window on stderr, so keep that and let it speak.
 for probe in d3d11-window-32 d3d11-window-64; do

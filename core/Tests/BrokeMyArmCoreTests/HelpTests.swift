@@ -13,7 +13,7 @@ struct HelpTests {
     }
 
     @Test(arguments: [
-        ("", "add-game"), ("  Mods ", "mods"), ("STEAM", "install-launcher"), ("full screen", "window"), ("fps", "graphics"), ("crash", "game-does-not-start"),
+        ("", "add-game"), ("  Mods ", "mods"), ("STEAM", "install-launcher"), ("full screen", "window"), ("fps", "slow"), ("lag", "slow"), ("flicker", "graphics"), ("crash", "game-does-not-start"),
         ("internet", "access"), ("backup", "saved-games"), ("move disk", "storage"), ("mcp", "assistants"), ("logs", "logs"),
     ])
     func search(text: String, first: String) {

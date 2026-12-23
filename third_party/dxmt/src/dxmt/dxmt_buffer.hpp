@@ -26,6 +26,7 @@
 #include "thread.hpp"
 #include "util_flags.hpp"
 #include "util_svector.hpp"
+#include <vector>
 
 namespace dxmt {
 
@@ -85,6 +86,49 @@ struct BufferView {
       suballocation_texel(suballocation_texel) {}
 };
 
+/**
+ * Pieces of memory that 32-bit code can write itself, for small buffers. They share a few MTLBuffers,
+ * because each of those needs memory pages of its own, and a 32-bit program has little room for them.
+ */
+class SmallBufferPool {
+public:
+  static constexpr uint32_t kSmallPiece = 0x400;
+  static constexpr uint32_t kLargePiece = 0x1000;
+
+  struct Piece {
+    WMT::Buffer buffer;
+    uint64_t gpu_address;
+    uint32_t offset;
+    uint32_t length;
+    void *memory;
+  };
+
+  SmallBufferPool(WMT::Device device) : device_(device) {}
+  ~SmallBufferPool();
+
+  void incRef();
+  void decRef();
+
+  /** the memory is zero */
+  Piece allocate(uint64_t length);
+  void recycle(const Piece &piece);
+
+private:
+  static constexpr uint32_t kBlockSize = 0x10000;
+
+  struct Block {
+    WMT::Reference<WMT::Buffer> buffer;
+    void *memory;
+  };
+
+  WMT::Device device_;
+  std::atomic<uint32_t> refcount_ = {0u};
+  dxmt::mutex mutex_;
+  std::vector<Block> blocks_;
+  std::vector<Piece> free_small_;
+  std::vector<Piece> free_large_;
+};
+
 class BufferAllocation final : public Allocation {
   friend class Buffer;
 
@@ -92,7 +136,12 @@ public:
 
   WMT::Buffer
   buffer() const {
-    return obj_;
+    return pool_ ? piece_.buffer : WMT::Buffer(obj_);
+  }
+
+  bool
+  fromPool() const noexcept {
+    return pool_ != nullptr;
   }
 
   Flags<BufferAllocationFlag>
@@ -122,7 +171,7 @@ public:
 
   uint64_t
   currentSuballocationOffset() const noexcept {
-    return current_suballocation_ * suballocation_size_;
+    return piece_.offset + current_suballocation_ * suballocation_size_;
   }
 
   uint64_t
@@ -152,6 +201,7 @@ private:
       WMT::Device device, const WMTBufferInfo &info, Flags<BufferAllocationFlag> flags, WMT::Heap heap,
       uint64_t heap_offset
   );
+  BufferAllocation(Rc<SmallBufferPool> &&pool, uint64_t length);
   void free();
 
   BufferAllocation(const BufferAllocation &) = delete;
@@ -169,6 +219,9 @@ private:
   uint32_t suballocation_count_ = 1;
 
   void * placed_buffer = nullptr;
+
+  Rc<SmallBufferPool> pool_;
+  SmallBufferPool::Piece piece_ = {};
 };
 
 class Buffer {
@@ -185,6 +238,9 @@ public:
 
   Rc<BufferAllocation> allocate(Flags<BufferAllocationFlag> flags);
   Rc<BufferAllocation> allocate(Flags<BufferAllocationFlag> flags, WMT::Heap heap, uint64_t heap_offset);
+
+  /** not for a buffer with views */
+  Rc<BufferAllocation> allocate(Rc<SmallBufferPool> pool);
 
   Rc<BufferAllocation> rename(Rc<BufferAllocation> &&newAllocation);
 

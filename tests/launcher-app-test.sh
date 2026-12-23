@@ -78,22 +78,24 @@ hdiutil create -size 100m -fs APFS -volname "$volume" -quiet "$work/disk.dmg"
 hdiutil attach -nobrowse -quiet "$work/disk.dmg"
 
 failed=0
+# "grep -q" reads from a variable here, not from a pipe: it stops at the first match, and
+# pipefail then calls it a failure when the program before it wanted to write more.
 check() { local name=$1; shift; if "$@"; then echo "PASS  $name"; else echo "FAIL  $name"; failed=1; fi; }
 limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 games() { limit 20 "$bma" launcher games "$bottle" 2>&1 || true; }
 wait_games() { # pattern [seconds]
-  for _ in $(seq $((${2:-30} * 2))); do games | grep -q -- "$1" && return; sleep 0.5; done
+  for _ in $(seq $((${2:-30} * 2))); do grep -q -- "$1" <<< "$(games)" && return; sleep 0.5; done
   return 1
 }
 moonbase='C:\Program Files (x86)\Moonbase\moonbase.exe'
 log() { cat "$BMA_BOTTLES"/*/data/prefix/drive_c/moonbase.log 2>/dev/null || true; }
-logged() { for _ in $(seq $((${2:-30} * 5))); do log | grep -qF "$1" && return; sleep 0.2; done; return 1; }
+logged() { for _ in $(seq $((${2:-30} * 5))); do grep -qF "$1" <<< "$(log)" && return; sleep 0.2; done; return 1; }
 
 check "bma installs the launcher with its games folder" \
   limit 90 "$bma" launcher install moonbase "$work/download/MoonbaseSetup.exe" --games-folder "$disk/Games" --engine "$(basename "$engine")" $no_sandbox
 check "the launcher runs" wait_games "Moonbase: running"
 if [ -z "$no_sandbox" ]; then
-  contained() { "$bma" bottle list | grep -q "running (sandbox, internet)"; }
+  contained() { grep -q "running (sandbox, internet)" <<< "$("$bma" bottle list)"; }
   check "it runs in the sandbox with internet" contained
 fi
 check "its browser draws" logged "page drawn from its own process: ok"

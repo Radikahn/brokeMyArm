@@ -201,6 +201,7 @@ public:
   std::uint64_t current_event_seq_id = 0;
   FrameStatisticsContainer statistics;
   ResourceInitializer initializer;
+  Rc<SmallBufferPool> small_buffers;
   CounterPool counter_pool;
 
   CommandQueue(WMT::Device device);

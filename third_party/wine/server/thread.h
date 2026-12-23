@@ -143,6 +143,7 @@ extern mach_port_t thread_get_inflight_mach_port( struct thread *thread, mach_po
 extern struct token *thread_get_impersonation_token( struct thread *thread );
 extern int get_effective_thread_priority( struct thread *thread );
 extern unsigned int set_thread_priority( struct thread *thread, int priority );
+extern void update_process_thread_priorities( struct process *process );
 extern unsigned int set_thread_base_priority( struct thread *thread, int base_priority );
 extern void set_thread_disable_boost( struct thread *thread, int disable_boost );
 extern int set_thread_affinity( struct thread *thread, affinity_t affinity );

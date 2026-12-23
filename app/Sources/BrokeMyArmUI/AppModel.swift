@@ -82,6 +82,12 @@ public final class AppModel {
     /// Questions from assistants that wait for this person, oldest first.
     public internal(set) var questions: [Approval] = []
     public internal(set) var assistantSettings = AssistantSettings()
+    /// How fast games ran, and which are to be measured. See `AppModel+Speed`.
+    var speeds: [SpeedKey: SpeedStatus] = [:]
+    /// What measures the Mac while a game is recorded. Tests replace it.
+    @ObservationIgnored var meter: any SystemMeter = MacMeter()
+    /// How long after a game's first picture nothing counts. Tests can't wait that long.
+    @ObservationIgnored var speedSkip = SpeedRecorder.Options().skip
 
     let monitor: ActivityMonitor
     /// What the log window shows. See `openLogs`.
@@ -282,7 +288,7 @@ public final class AppModel {
         await finishSaving()
         wasStopped.remove(ref.bottle)
         do {
-            let running = try await workspace.runner.launch(game: ref.game, in: ref.bottle)
+            let running = try await start(.game(ref.game), in: ref.bottle) { try await workspace.runner.launch(game: ref.game, in: ref.bottle) }
             await refresh()
             follow(running, ref, name: entry.name)
         } catch {

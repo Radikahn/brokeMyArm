@@ -352,6 +352,37 @@ static int desktop_close_handle( struct object *obj, struct process *process, ob
     return 1;
 }
 
+/* Find out whether a game or its launcher is in front. A game can have a desktop of its own, and
+ * each desktop has a program in front, so the one that came there last counts. Not a program of
+ * Windows itself: explorer is in front where no other program is. */
+void update_foreground_roles(void)
+{
+    struct winstation *winstation;
+    struct desktop *desktop;
+    timeout_t time, latest = 0;
+    int game = 0;
+
+    LIST_FOR_EACH_ENTRY( winstation, &winstation_list, struct winstation, entry )
+    {
+        LIST_FOR_EACH_ENTRY( desktop, &winstation->desktops, struct desktop, entry )
+        {
+            unsigned int error = get_error();
+            struct process *process = desktop->foreground_pid ? get_process_from_id( desktop->foreground_pid ) : NULL;
+
+            set_error( error );
+            if (!process) continue;
+            time = desktop->foreground_input ? get_input_time( desktop->foreground_input ) : 0;
+            if (!process->is_windows && time > latest)
+            {
+                latest = time;
+                game = !process->is_launcher;
+            }
+            release_object( process );
+        }
+    }
+    set_launchers_step_back( game );
+}
+
 static void desktop_destroy( struct object *obj )
 {
     struct desktop *desktop = (struct desktop *)obj;

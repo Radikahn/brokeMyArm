@@ -30,7 +30,8 @@ public:
     return name_->mappedMemory(name_suballocation_);
   }
 
-  DynamicBuffer(Buffer *buffer, Flags<BufferAllocationFlag> flags);
+  /** pool: where the memory comes from once the buffer has got new contents a few times */
+  DynamicBuffer(Buffer *buffer, Flags<BufferAllocationFlag> flags, Rc<SmallBufferPool> pool = nullptr);
 
   struct QueueEntry {
     Rc<BufferAllocation> allocation;
@@ -44,6 +45,8 @@ public:
 
 private:
   Flags<BufferAllocationFlag> flags_;
+  Rc<SmallBufferPool> pool_;
+  uint32_t allocations_before_pool_ = 8;
   std::atomic<uint32_t> refcount_ = {0u};
   std::queue<QueueEntry> fifo;
   dxmt::mutex mutex_;

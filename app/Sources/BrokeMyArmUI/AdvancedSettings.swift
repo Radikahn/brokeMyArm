@@ -46,6 +46,7 @@ struct AdvancedSettings: View {
             ForEach(LogDetail.allCases, id: \.self) { Text($0.title).tag($0) }
         }
         FootNote(text: settings.logDetail.explanation, isWarning: settings.logDetail == .detailed)
+        FastSyncSetting(bottle: bottle, model: model)
         if bottle.settings.sandbox { FootNote(text: "The sandbox only passes on variables that start with WINE, DXMT_, DXVK_, MTL_, MVK_ or LC_, and LANG and ROSETTA_ADVERTISE_AVX.") }
     }
 

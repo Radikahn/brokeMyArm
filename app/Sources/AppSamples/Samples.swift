@@ -50,7 +50,7 @@ public struct Samples {
 
     /// The same, for an app that hasn't noticed it yet.
     public func addEngineFiles() throws {
-        try TestWorkspace.addEngine("local-wine-12.1-fixed", manifest: #"{"manifestVersion": 1, "name": "Wine 12.1 with fixes", "windowsArchitectures": ["i386", "x86_64"], "graphicsMethods": ["dxmt", "wine"], "fixes": ["wow64-mode-switch"], "features": ["resizable-desktop"]}"#, in: test.directory)
+        try TestWorkspace.addEngine("local-wine-12.1-fixed", manifest: #"{"manifestVersion": 1, "name": "Wine 12.1 with fixes", "windowsArchitectures": ["i386", "x86_64"], "graphicsMethods": ["dxmt", "wine"], "fixes": ["wow64-mode-switch"], "features": ["resizable-desktop", "fast-sync"]}"#, in: test.directory)
     }
 
     /// An engine that shows launchers, and draws their pages both ways.
@@ -61,6 +61,16 @@ public struct Samples {
 
     public static var launcherIcons: [String: Data] {
         ["Moonbase": icon("moon.stars.fill", [.systemGray, .black]), "Lunar Drift": icon("sailboat.fill", [.systemMint, .systemBlue]), "Comet Chess": icon("crown.fill", [.systemYellow, .systemBrown])]
+    }
+
+    /// Keeps a measurement as one from playing would be: a minute at 40 frames a
+    /// second that the graphics chip held back, with two freezes.
+    public func measure(_ target: SpeedRecorder.Target, in bottle: Bottle.ID) async throws {
+        let intervals = [Double](repeating: 25, count: 2400) + [80, 90]
+        let line = "2026-12-22 12:00:10.000 wine[1:1] metal-HUD: \(intervals.count),1.0,1.0," + intervals.map { "\($0),23.0" }.joined(separator: ",")
+        guard let report = SpeedReport(program: "Game", engine: Self.newEngine, frames: FrameLog(line).frames[1] ?? [], width: 1920, height: 1080,
+                                       processorShares: ["game.exe": 0.7], isQuiet: true) else { return }
+        try await model.workspace.bottles.saveSpeedReport(report, of: target, in: bottle)
     }
 
     public func installer() throws -> URL { try test.directory.file("Disc/setup_marble_keep_1.4.exe", PEBuilder().build()) }

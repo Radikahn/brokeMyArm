@@ -10,10 +10,13 @@
 | `tests/launcher-app-test.sh ENGINE_DIR [--no-sandbox]` | The same pretend launcher through `bma`: installed with its games on a disk image, a game played and quit, the launcher quit. In the sandbox with internet, or with `--no-sandbox` without one |
 | `tests/connections-test.sh ENGINE_DIR` | That the list of network connections has the right ports, and that a program can offer hundreds of COM objects to others. Opens no window |
 | `tools/test-turn tests/sync-test.sh ENGINE_DIR [on\|off] [--soak SECONDS]` | That threads and programs that wait for each other never lose a wake-up, with [fast sync](../engine/README.md#fast-sync) and without it: programs and threads that are killed or suspended, tens of thousands of objects, two sandboxed prefixes at once. Opens no window |
+| `tools/test-turn tests/step-back-test.sh ENGINE_DIR [--sandbox]` | That a launcher steps back while a game is in front, and is back when it isn't. Also inside the sandbox with internet |
+| `tools/test-turn tests/display-test.sh ENGINE_DIR` | That the display stays on while a game is in front, but not for its launcher. Takes the focus, so it only runs when nobody has used the Mac for five minutes |
 | `tests/avx-test.sh ENGINE_DIR` | That a program sees AVX only if it's asked for, and keeps its values in those registers. Opens no window |
 | `engine/window-test/*.sh ENGINE_DIR` | What macOS shows of a window: scaling, pictures from another process, flashing. See [engine/README.md](../engine/README.md) |
 | `tests/quiet-mac-test.sh` | That our builds pause during a speed test and always go on afterwards, also when it gets killed. Needs no engine and opens no window |
 | `tests/speed-test-test.py` | That `tools/speed-test` tells a real difference from chance, and what disturbs a run. Needs no engine and opens no window |
+| `tests/speed/where.py check --engine ENGINE_DIR` | That `where.py`, below, is right about a program that knows its own answer. Opens no window |
 | `tests/capture-test.py ENGINE_DIR [NAME...]` | `tools/game-test` itself |
 | `tools/game-test run -- PROGRAM` | A program: did it start, what does it look like, did it exit cleanly |
 
@@ -197,6 +200,10 @@ title screen on two engines and writes one table. It takes about an hour and a h
 quiet Mac. If the Mac gets busy it exits with 75. Start it again later, and it goes on from
 there.
 
+`tests/speed/pace.py ENGINE_DIR SET` measures how evenly frames appear: at each rate of the
+display (`rates`), beside a busy launcher (`launchers`), and in Game Mode (`game-mode`,
+which takes the focus). It takes no turn itself, so run it with `tools/test-turn --speed`.
+
 The numbers for frames come from Metal's own overlay, which is invisible here. It
 says how long each picture stayed on the display, not how fast the game could go. So
 at 60 Hz, frames take 16.7 ms, 33.3 ms and so on.
@@ -204,3 +211,21 @@ at 60 Hz, frames take 16.7 ms, 33.3 ms and so on.
 Most Wanted needs the game in `$BMA_CACHE/games/nfs-most-wanted-2012`, which it only
 reads. It plays a copy in `$BMA_CACHE/speed-test`, silently, with the settings at the
 top of the script.
+
+## What a game's threads do
+
+`tests/speed/where.py` says what the threads of a 32-bit game do with their time:
+calculate with the old floating point unit (x87), run other code of the game, draw with
+DXMT, call Metal or Wine, or wait. For the threads that do the most, it names the
+functions and who called them.
+
+```sh
+tests/speed/where.py run mw-drive --engine DIR                   # one of the game's scenes of speed-test
+tests/speed/where.py run mw-circles --engine DIR --set Reverb=1  # with one of its settings
+tests/speed/where.py report FILE --engine DIR --program EXE      # a run from before
+```
+
+200 times a second, it stops each busy thread for about 0.1 ms and notes the address it's
+at. It doesn't need a quiet Mac: the shares are good to a few percent. The
+frames per second that it prints are only a hint then.
+[docs/most-wanted-speed.md](../docs/most-wanted-speed.md) has what it found.

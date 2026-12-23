@@ -13,6 +13,17 @@
         { "value": "1", "label": "On" }
       ],
       "recommended": "0"
+    },
+    {
+      "section": "Display",
+      "key": "FrameLatency",
+      "label": "Work on several frames at once",
+      "explanation": "Without it, the game runs at half its speed on some engines.",
+      "values": [
+        { "value": "0", "label": "Off" },
+        { "value": "3", "label": "On" }
+      ],
+      "recommended": "3"
     }
   ]
 }

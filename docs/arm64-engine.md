@@ -6,7 +6,7 @@ Do the games run better on a Wine that is built for Apple silicon and translates
 
 | Question | Answer |
 |---|---|
-| Does Mach9 run in our sandbox? | Yes, but to keep compiled shaders it needs [a small addition](#shaders-that-werent-kept) |
+| Does Mach9 run in our sandbox? | Yes, but it can't [keep the shaders Metal compiled](#shaders-that-arent-kept) |
 | Does Need for Speed Most Wanted (2012) start, load a save, drive, save, quit and start again? | Yes |
 | Does its sound come in time with Reverberation on? | Yes on Mach9. On our engine three quarters of it was a repeat |
 | Is it faster? | Not measured |
@@ -45,11 +45,13 @@ PASS  sandbox
 
 Hot Pursuit Remastered mixes all of its sound in a thread with the lowest of these. On upstream Wine that made its sound repeat and the game stutter, so expect the same on Mach9. We haven't started that game on it.
 
-## Shaders that weren't kept
+## Shaders that aren't kept
 
-Metal keeps the shaders it has compiled in a folder for the whole user account, unless a program asks for another one. Our DXMT asks for one in the bottle. Mach9's DXMT doesn't, and our sandbox doesn't let it write to the shared folder. So it runs, but compiles these shaders again at each start.
+Metal keeps the shaders it has compiled in a folder for the whole user account, unless a program asks for another one. Our DXMT asks for one in the bottle, through a change of ours. With Mach9, no compiled shaders turn up in the bottle, and our sandbox doesn't let it write to the shared folder. So it runs, but Metal compiles these shaders again at each start. DXMT's own list of shaders is kept.
 
-macOS gives a process a folder of its own in there if `DIRHELPER_USER_DIR_SUFFIX` names one. On the branch `arm64-engine-measure`, `sandboxed-wine` does that for ARM64 engines, and makes this folder a link into the bottle. The program may then read that one link, and still can't write anything outside its bottle. The runs of Most Wanted below were made without this.
+Two ways around this from the outside failed. macOS ignores `DIRHELPER_USER_DIR_SUFFIX`, which would give the program a folder of its own, for programs signed the way Mach9 is. A link from its folder in the shared one into the bottle works for a small test program with such a signature, but Mach9 only left an empty `com.apple.metalfe` there. We don't know where it wants to put the rest. The way that should work is to build Mach9's DXMT with our change.
+
+So Mach9's warm runs in a speed comparison carry this work, and ours don't. That can make its first seconds and its longest frames look worse than they would be outside the sandbox.
 
 ## Most Wanted
 
@@ -100,11 +102,29 @@ What this doesn't show:
 
 Mach9 lacks what we added to our Wine: windows of any size, pictures of other processes' windows (launchers need them), switches for launchers' browsers, and full speed for threads with a low priority. Its `explorer.exe` is an ARM64 program, so a DLL for x86-64 can't be loaded into it: our test harness has to be started inside the desktop.
 
+## An ARM64 engine of our own
+
+Not started. What it would take, going by what Mach9 consists of:
+
+- **An Apple developer account, and a permission from Apple.** Mach9's program carries `com.apple.developer.cross-architecture-support`, and a provisioning profile from Apple that allows it. That ties it to one account and one bundle ID. It also has `custom-x18-abi-toggle`, `allow-jit`, `disable-executable-page-protection` and `disable-library-validation`, and is notarized. Whether Apple gives an open source project this permission is the first thing to find out, because without it the rest is no use.
+- **Builds that only we can sign.** Any change breaks the signature, so people who build the engine themselves need their own account.
+- **Wine built for ARM64,** with its Windows part for ARM64 and 32-bit x86. Upstream Wine has this for macOS 27.
+- **FEX,** as two libraries: one for 32-bit programs (`libwow64fex`) and one for 64-bit ones (`libarm64ecfex`), each with a part outside Windows.
+- **DXMT and the video libraries built for ARM64.**
+- **Our own changes on top:** thread priorities, windows of any size, pictures of other processes' windows, switches for launchers' browsers, and the folder for compiled shaders. `wow64-mode-switch` isn't needed: `wow64-switch-32` passes without it.
+- **A new way for the test harness into `explorer.exe`,** which is an ARM64 program there.
+- **macOS 27** for everyone who uses it. Our present engine has to stay for older versions.
+
 ## Still to measure
 
-On a quiet Mac, against our engine, with `tools/speed-test`:
+On a quiet Mac, with one command that needs nobody watching:
 
-- all small programs
-- Most Wanted's drive, first run and warm: average, slowest 1% of frames, longest frame
+```sh
+tests/speed/compare-engines "$our_engine" "$mach9"
+```
+
+It measures, and writes into one table:
+
+- all small programs of `tools/speed-test`, and `jobs`, a program with threads like Hot Pursuit's
+- Most Wanted in circles and on its drive, first run and warm: average, slowest 1% of frames, longest frame
 - memory, and the time from start to first picture
-- a 64-bit program with threads like Hot Pursuit's

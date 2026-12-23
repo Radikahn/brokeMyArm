@@ -130,7 +130,8 @@ public struct ProgramRunner: Sendable {
             // Programs in the bottle may have changed its Windows files, which this
             // runs. So it needs the sandbox whenever they did.
             if bottle.settings.sandbox && sandboxTool == nil { throw CoreError.sandboxToolMissing }
-            try await WindowsSetup(engine: engine, paths: scratch, runtime: runtime, sandboxTool: bottle.settings.sandbox ? sandboxTool : nil).run(.update)
+            try await WindowsSetup(engine: engine, paths: scratch, runtime: runtime, sandboxTool: bottle.settings.sandbox ? sandboxTool : nil,
+                                   usesFastSync: bottle.settings.usesFastSync).run(.update)
             progress(.finishing)
             // From here on it can't be cancelled: the swap is a single step.
             guard renameatx_np(handle.fd, "data", scratchHandle.fd, "data", UInt32(RENAME_SWAP)) == 0 else {

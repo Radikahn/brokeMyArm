@@ -109,7 +109,7 @@ The code is CrossOver's, by Marc-Aurel Zent, which Alexander Theißen fitted int
 - A killed thread no longer disturbs the wait of another one. It was still registered on its own alert object when that object's place went to a new one, which then stopped telling the server that somebody waited for it. Each program now holds a reference to it, as to every other object.
 - `ReleaseSemaphore` with a negative count fails, as on Windows, instead of taking from the semaphore.
 
-`WINEMSYNC=0` turns it off. Wine's server reads that when it starts, so it counts for all programs of the prefix until the last one has ended. `WINEDEBUG=+sync` shows a program's side, `wineserver -d` the server's. The server registers the service `wine-<device>-<inode>-msync`, named after the prefix's folder, and a program that can't find it ends at once. The sandbox allows only the program's own.
+It's a setting of each bottle, under Advanced in the app, `bma bottle fast-sync NAME off` and `fast_sync` of `update_bottle`. It's on unless someone turned it off, and BrokeMyArm sets `WINEMSYNC=0` for every program of a bottle that has it off. `WINEMSYNC=0` turns it off. Wine's server reads that when it starts, so it counts for all programs of the prefix until the last one has ended. `WINEDEBUG=+sync` shows a program's side, `wineserver -d` the server's. The server registers the service `wine-<device>-<inode>-msync`, named after the prefix's folder, and a program that can't find it ends at once. The sandbox allows only the program's own.
 
 What's different from Windows, and from Wine without it:
 

@@ -120,7 +120,7 @@ public struct BottleStore: Sendable {
             let data = try scratch.handle.open("data")
             for folder in ["prefix", "home", "tmp"] { try data.makeDirectory(folder) }
             progress(.installingWindows)
-            try await WindowsSetup(engine: engine, paths: scratch.paths, runtime: runtime).run(.create)
+            try await WindowsSetup(engine: engine, paths: scratch.paths, runtime: runtime, usesFastSync: settings.usesFastSync).run(.create)
             try fill(scratch.paths)
             progress(.finishing)
         }

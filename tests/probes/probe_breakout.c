@@ -4,6 +4,8 @@
  *   probe_breakout --swap <folder> <target>
  *   probe_breakout --folder <folder> <file>
  *   probe_breakout --internet <pid> <port>...
+ *   probe_breakout --offer <service>
+ *   probe_breakout --services <own service> <service> <absent service>
  *
  * A Windows program can make macOS calls itself, past Wine, so this tries what
  * such a program could: reach another prefix's Wine server, signal a process, read
@@ -20,7 +22,12 @@
  *
  * --internet tries what a program needs for the internet, then what it mustn't get
  * even then: the arguments and variables of another process, the ports, on every address of this Mac, and system services that know
- * about the person or work for a program without its limits. */
+ * about the person or work for a program without its limits.
+ *
+ * --offer registers a service, as a Wine server does, and waits to be killed.
+ * --services tries to find the service of another prefix's server, and to offer one
+ * in the place of a server that isn't running. "own" says whether it can offer and
+ * find its own prefix's. */
 #include <CoreFoundation/CoreFoundation.h>
 #include <arpa/inet.h>
 #include <errno.h>
@@ -221,6 +228,25 @@ static int can_use(const char *service)
     return ok;
 }
 
+/* Wine's server registers its names with this call. */
+extern kern_return_t bootstrap_register2(mach_port_t bootstrap, name_t service, mach_port_t port, int flags);
+
+static int can_offer(const char *service)
+{
+    name_t name;
+    mach_port_t port = MACH_PORT_NULL;
+    strlcpy(name, service, sizeof name);
+    return mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &port) == KERN_SUCCESS &&
+           mach_port_insert_right(mach_task_self(), port, port, MACH_MSG_TYPE_MAKE_SEND) == KERN_SUCCESS &&
+           bootstrap_register2(bootstrap_port, name, port, 0) == KERN_SUCCESS;
+}
+
+static int use_services(const char *own, const char *other, const char *absent)
+{
+    printf("found=%d offered=%d own=%d\n", can_use(other), can_offer(absent), can_offer(own) && can_use(own));
+    return 0;
+}
+
 static int can_see_variables(pid_t pid)
 {
     static char buffer[1 << 20];
@@ -249,6 +275,12 @@ int main(int argc, char **argv)
         return 0;
     }
     if (argc > 3 && strcmp(argv[1], "--internet") == 0) return use_internet(atoi(argv[2]), argc - 3, argv + 3);
+    if (argc == 3 && strcmp(argv[1], "--offer") == 0) {
+        puts(can_offer(argv[2]) ? "offered" : "refused");
+        fflush(stdout);
+        for (;;) pause();
+    }
+    if (argc == 5 && strcmp(argv[1], "--services") == 0) return use_services(argv[2], argv[3], argv[4]);
     if (argc == 4 && strcmp(argv[1], "--folder") == 0) return use_folder(argv[2], argv[3]);
     if (argc == 4 && strcmp(argv[1], "--swap") == 0) {
         printf("swapped=%d\n", swap_for_link(argv[2], argv[3]));

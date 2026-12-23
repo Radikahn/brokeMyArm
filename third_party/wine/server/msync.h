@@ -22,12 +22,18 @@
 extern int do_msync(void);
 extern void msync_init_shm(void);
 extern void msync_init(void);
+extern void msync_init_thread( thread_id_t tid );
 extern void msync_process_exited( unsigned int pid );
 
 #ifdef __APPLE__
 
 /* slot indices have 28 bits; messages use the bits above as flags */
 #define MSYNC_MAX_SLOTS (1u << 28)
+
+/* In the shared memory for the threads, each thread has the word at its ID to
+ * sleep on. IDs are multiples of 4, and the word this far after it says that
+ * the thread is killed. dlls/ntdll/unix/msync.h has the same value. */
+#define MSYNC_TID_KILLED 1
 
 /* Operations on the clients' references, sent to the message thread with
  * the operation in msgh_id bits 8 and up, the low byte 0, and the process id

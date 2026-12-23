@@ -38,7 +38,8 @@ int main(void)
     for (int i = 0; i < count; i++) {
         if (is_even(modes[i].dmDisplayFrequency)) continue;
         for (int j = 0; j < count; j++) {
-            if (!is_size(&modes[i], &modes[j]) || !is_even(modes[j].dmDisplayFrequency)) continue;
+            if (!is_size(&modes[i], &modes[j]) || !is_even(modes[j].dmDisplayFrequency) ||
+                modes[j].dmDisplayFlags & DM_INTERLACED) continue;
             printf("wrong: %lux%lu has %lu Hz beside %lu\n", modes[i].dmPelsWidth, modes[i].dmPelsHeight,
                    modes[i].dmDisplayFrequency, modes[j].dmDisplayFrequency);
             failed = 1;

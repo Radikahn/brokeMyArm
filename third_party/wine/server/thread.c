@@ -534,6 +534,7 @@ struct thread *create_thread( int fd, struct process *process, const struct secu
         release_object( thread );
         return NULL;
     }
+    msync_init_thread( thread->id );
     if (!(thread->request_fd = create_anonymous_fd( &thread_fd_ops, fd, &thread->obj, 0 ))) goto error;
     if (!(thread->sync = create_internal_sync( 1, 0 ))) goto error;
     if (get_inproc_device_fd() >= 0 && !(thread->alert_sync = create_inproc_internal_sync( 1, 0 ))) goto error;
@@ -628,8 +629,8 @@ static void thread_destroy( struct object *obj )
 
     list_remove( &thread->entry );
     cleanup_thread( thread );
+    if (thread->id) free_thread_id( thread->process, thread->id );
     release_object( thread->process );
-    if (thread->id) free_ptid( thread->id );
     if (thread->token) release_object( thread->token );
     if (thread->alert_sync) release_object( thread->alert_sync );
     if (thread->sync) release_object( thread->sync );

@@ -16,10 +16,12 @@ Exits 0 if nothing failed, 1 if something did, and 2 if nothing failed but the
 known crash stopped a case from being checked. Nothing is retried.
 """
 import argparse
+import contextlib
 import json
 import os
 import runpy
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -204,87 +206,86 @@ def swapped_session(suite):
     check((run_dir / "moved/request").read_text() == "1", "the request didn't go to the harness's own folder")
 
 
-def fake_engine(base):
-    """An engine whose wineserver only writes down what it was asked."""
-    engine, calls = base / "engine", base / "calls"
-    (engine / "bin").mkdir(parents=True)
-    (engine / "bin/wineserver").write_text(f'#!/bin/sh\necho "$WINEPREFIX $*" >> "{calls}"\n')
-    (engine / "bin/wineserver").chmod(0o755)
-    return engine, calls
+@contextlib.contextmanager
+def fake_server(prefix):
+    """A process that has a prefix's lock file open, as its Wine server does."""
+    info = prefix.stat()
+    folder = Path(f"/private/tmp/.wine-{os.getuid()}/server-{info.st_dev:x}-{info.st_ino:x}")
+    folder.mkdir(mode=0o700, parents=True)
+    process = None
+    try:
+        process = subprocess.Popen(["/bin/sh", "-c", 'exec 3>"$0"; echo ready; exec sleep 100', str(folder / "lock")], stdout=subprocess.PIPE)
+        process.stdout.readline()
+        yield process, folder
+    finally:
+        if process:
+            process.kill()
+            process.wait()
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def already_dead(suite):
     game_test = load_game_test()
     base = Path(tempfile.mkdtemp(prefix="dead-", dir=suite.work)).resolve()
-    engine, calls = fake_engine(base)
     (base / "run").mkdir()
     prefix = game_test["Prefix"](base / "run")
     # Dead but not yet waited for, as when Wine exits just as it's being stopped.
     process = subprocess.Popen(["/usr/bin/true"], start_new_session=True)
     time.sleep(0.5)
     process.poll = lambda: None
-    game_test["stop_wine"](engine, prefix, process, gently=False)
-    check("-k" in calls.read_text(), "the cleanup didn't finish")
+    with fake_server(prefix.path) as (server, _):
+        game_test["stop_wine"](base / "engine", prefix, process, gently=False)
+        check(server.wait(5) == -signal.SIGTERM, "the cleanup didn't finish")
 
 
 def swapped_prefix(suite):
     game_test = load_game_test()
     base = Path(tempfile.mkdtemp(prefix="swap-", dir=suite.work)).resolve()
-    engine, calls = fake_engine(base)
-    victim = base / "victim"
-    victim.mkdir()
-    stop = game_test["stop_wine"]
+    engine, victim = base / "engine", base / "victim"
+    (victim / "prefix").mkdir(parents=True)
 
     def start(name):
         (base / name).mkdir()
         return game_test["Prefix"](base / name)
 
-    def check_left_alone(prefix, what):
-        _, intact = stop(engine, prefix, None, gently=True)
-        check(not intact and not calls.exists(),
-              f"{what}: wineserver was run: {calls.read_text() if calls.exists() else ''}")
+    def check_left_alone(prefix, server, what):
+        _, intact = game_test["stop_wine"](engine, prefix, None, gently=False)
+        time.sleep(0.5)
+        check(not intact and server.poll() is None, f"{what}: the other prefix's server was stopped")
 
     prefix = start("untouched")
-    check(stop(engine, prefix, None, gently=True)[1] and "-k" in calls.read_text(),
-          "wineserver wasn't run on an untouched prefix")
-    calls.unlink()
+    with fake_server(prefix.path) as (server, _):
+        check(game_test["stop_wine"](engine, prefix, None, gently=False)[1] and server.wait(5) == -signal.SIGTERM,
+              "the server of an untouched prefix wasn't stopped")
 
     # A link to another prefix, which has a Wine server of its own.
-    servers = Path(f"/private/tmp/.wine-{os.getuid()}")
-    servers.mkdir(mode=0o700, exist_ok=True)
-    info = victim.stat()
-    theirs = servers / f"server-{info.st_dev:x}-{info.st_ino:x}"
-    theirs.mkdir()
-    try:
+    with fake_server(victim) as (server, theirs):
         prefix = start("linked")
         prefix.path.rmdir()
         prefix.path.symlink_to(victim)
-        check_left_alone(prefix, "a linked prefix")
+        check_left_alone(prefix, server, "a linked prefix")
         game_test["remove_run_dir"](prefix, False)
         check(theirs.is_dir(), "the other prefix's server folder was deleted")
         check(victim.is_dir() and not prefix.run_dir.exists(), "the wrong folder was deleted")
-    finally:
-        if theirs.is_dir():
-            theirs.rmdir()
+
+        # A lock file in the server's folder that points at another server's.
+        prefix = start("lock")
+        prefix.server.mkdir()
+        try:
+            (prefix.server / "lock").symlink_to(theirs / "lock")
+            check_left_alone(prefix, server, "a linked lock file")
+        finally:
+            shutil.rmtree(prefix.server)
 
     # The run directory itself replaced by a link.
-    (victim / "prefix").mkdir()
-    prefix = start("whole")
-    prefix.path.rmdir()
-    prefix.run_dir.rmdir()
-    prefix.run_dir.symlink_to(victim)
-    check_left_alone(prefix, "a linked run directory")
-    game_test["remove_run_dir"](prefix, False)
-    check((victim / "prefix").is_dir(), "deleted through the link")
-
-    # A lock file in the server's folder that points at another server's.
-    prefix = start("lock")
-    prefix.server.mkdir()
-    try:
-        (prefix.server / "lock").symlink_to(victim / "lock")
-        check_left_alone(prefix, "a linked lock file")
-    finally:
-        shutil.rmtree(prefix.server)
+    with fake_server(victim / "prefix") as (server, _):
+        prefix = start("whole")
+        prefix.path.rmdir()
+        prefix.run_dir.rmdir()
+        prefix.run_dir.symlink_to(victim)
+        check_left_alone(prefix, server, "a linked run directory")
+        game_test["remove_run_dir"](prefix, False)
+        check((victim / "prefix").is_dir(), "deleted through the link")
 
 
 def linked_run_dir(suite):

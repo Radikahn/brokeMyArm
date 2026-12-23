@@ -2,9 +2,22 @@
 
 Need for Speed: Most Wanted (2012) is a 32-bit game with DirectX 11. On 22 December 2026 we looked at what its threads do, on an M6 with macOS 27.3 and Wine 12.0-rc3 with DXMT 0.81, at 1920×1080 with all details on.
 
-**It ran at half its speed because each frame waited for the one before it.** With that fixed in DXMT, a drive through the city holds 60 frames a second. Then the next biggest cost was how DXMT copied the game's constants. That's fixed too, though the last version of it hasn't run the game yet.
+**It ran at half its speed because each frame waited for the one before it.** With that fixed in DXMT, a drive through the city holds 60 frames a second. Then the next biggest cost was how DXMT copied the game's constants. That's fixed too.
 
-The Mac was in use during all of this. So the shares of time below are good to a few percent, and the frames per second are only hints.
+On a quiet Mac, with the owner's settings, three runs each:
+
+| Scene | Number | Before | After |
+|---|---|---|---|
+| Driving in circles | Frames a second | 30.9 | **60.0** |
+| | The slowest 1% took | 46.6 ms | **17.1 ms** |
+| | The longest frame | 52.8 ms | 25.0 ms |
+| A drive through the city | Frames a second | 41.2 | **60.0** |
+| | The slowest 1% took | 37.7 ms | **17.4 ms** |
+| | The longest frame | 55.6 ms | 33.3 ms |
+
+60 is the game's own limit. "After" also has [fast sync](../engine/README.md#fast-sync), without which the slowest 1% in circles take 25.1 ms.
+
+The Mac was in use while we looked for the reasons. So the shares of time below are good to a few percent, and the frames per second beside them are only hints.
 
 ## The three threads that matter
 
@@ -36,7 +49,7 @@ The game keeps its constants in about 750 small buffers and changes them with `U
 
 "Wine and waiting" is mostly the time until the next frame is due. So this made no frame shorter: the drive already held 60 frames a second. It leaves more room for a race.
 
-The runs after are from versions that gave the game's 32-bit memory 20 to 40 MB less room than before. The one in our source should need far less, but has only been measured with a test program so far, not with the game.
+The pool takes a little of the game's 32-bit memory. After one drive, 885 MB were in use and the biggest free piece had 1,058 MB. In two runs without it, 844 and 862 MB were in use, and the biggest pieces had 1,116 and 1,097 MB. So there's still plenty.
 
 ## What is left
 

@@ -25,6 +25,8 @@ public struct LaunchRequest: Sendable, Hashable {
     /// Have Metal's overlay write how long each frame takes into the log, for
     /// `SpeedRecorder`. The overlay stays invisible unless `showsFrameRate` shows it.
     public var recordsSpeed: Bool
+    /// Frames a second at most, if DXMT draws the program. Nil for no limit of ours.
+    public var frameRateLimit: Int?
     /// What to call that window. Nil for the program's name.
     public var title: String?
     /// Nil for the bottle's setting.
@@ -52,6 +54,7 @@ public struct LaunchRequest: Sendable, Hashable {
     public init(_ game: Game) {
         self.init(program: game.program, arguments: game.arguments, method: game.graphicsMethod, forceMethod: true, desktop: game.desktop,
                   isFullScreen: game.startsInFullScreen, showsFrameRate: game.showsFrameRate, title: game.name)
+        frameRateLimit = game.frameRateLimit
     }
 }
 
@@ -89,6 +92,7 @@ public struct LaunchPlan: Sendable, Hashable {
             .merging(method.environment) { $1 }
             .merging(request.showsFrameRate && method.canShowFrameRate ? [GraphicsMethod.frameRateVariable: "1"] : [:]) { $1 }
             .merging(bottle.settings.environment) { $1 }
+            .merging(method.id == .dxmt ? request.frameRateLimit.map { FrameRateLimit.environment($0, bottle: bottle.settings.environment) } ?? [:] : [:]) { $1 }
             // After the bottle's own, which mustn't stop a recording that was asked for.
             .merging(request.recordsSpeed ? FrameLog.recording(showsOverlay: request.showsFrameRate && method.canShowFrameRate) : [:]) { $1 }
             .merging(["WINEDLLOVERRIDES": WineSupport.overrideString(overrides), "WINEDEBUG": logDetail.wineDebug(custom: bottle.settings.wineDebug)]) { $1 }

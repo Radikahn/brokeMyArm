@@ -79,6 +79,32 @@ struct LaunchTests {
         #expect(try hud(settings).variable == "0" && hud(settings).problem?.contains("MTL_HUD_ENABLED=0") == true)
     }
 
+    @Test func frameRateLimit() async throws {
+        let bottle = try await store.create(name: "A", sandbox: .off)
+        let program = try test.program()
+        var game = Game(name: "G", program: program)
+        func limit(_ settings: BottleSettings? = nil) throws -> (variable: String?, problem: String?) {
+            var request = LaunchRequest(game)
+            request.program = program
+            let plan = try runner.plan(request, in: bottle.id)
+            let advice = MethodAdvice(program: plan.program, engine: plan.engine)
+            return (plan.process.environment["DXMT_CONFIG"], advice.frameRateLimitProblem(game, in: settings ?? bottle.settings))
+        }
+        #expect(try limit() == (nil, nil))
+        game.frameRateLimit = 60
+        #expect(try limit() == ("d3d11.preferredMaxFrameRate=60;", nil))
+        // Only DXMT reads it.
+        game.graphicsMethod = .method(.wine)
+        #expect(try limit().variable == nil && limit().problem?.contains("DXMT") == true)
+        game.graphicsMethod = .automatic
+        // What someone wrote for DXMT stays, and a later line of it counts.
+        var settings = try await store.updateSettings(bottle.id) { $0.environment = ["DXMT_CONFIG": "dxgi.customVendorId=10de;"] }.settings
+        #expect(try limit(settings) == ("d3d11.preferredMaxFrameRate=60;dxgi.customVendorId=10de;", nil))
+        settings = try await store.updateSettings(bottle.id) { $0.environment = ["DXMT_CONFIG": "d3d11.preferredMaxFrameRate=40;"] }.settings
+        #expect(try limit(settings).variable == "d3d11.preferredMaxFrameRate=60;d3d11.preferredMaxFrameRate=40;")
+        #expect(try limit(settings).problem?.contains("DXMT_CONFIG") == true)
+    }
+
     @Test func settingsWinOverTheMethod() async throws {
         let bottle = try await store.create(name: "A", sandbox: .off)
         _ = try await store.updateSettings(bottle.id) {

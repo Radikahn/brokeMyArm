@@ -4,7 +4,7 @@
 #
 #   tools/test-turn tests/display-test.sh ENGINE_DIR
 #
-# Opens small windows for about three minutes, so take a turn for it. They run in the sandbox
+# Opens small windows for about four minutes, so take a turn for it. They run in the sandbox
 # that lets programs use the internet, where they can't keep the display on themselves:
 # bma-log does it, and "pmset -g assertions" shows it. The Mac has to be unlocked. The app
 # that was in front comes back at the end.
@@ -55,8 +55,8 @@ check() { # name command...
 }
 stays_on() { pmset -g assertions | grep -q "pid $1(bma-log).*BrokeMyArm: a game is in front"; }
 not() { ! "$@"; }
-run() { # program role: with a log, as BrokeMyArm starts it
-  "${start[@]}" "C:\\display\\$1" "$2" </dev/null 2>&1 | "$log" --display-on "$engine" --except moonlauncher.exe "$work/$2.log" &
+run() { # program role [full]: with a log, as BrokeMyArm starts it
+  "${start[@]}" "C:\\display\\$1" "${@:2}" </dev/null 2>&1 | "$log" --display-on "$engine" --except moonlauncher.exe "$work/$2.log" &
   writer=$!
   pid=
   for _ in $(seq 100); do pid=$(pgrep -f "^C:.display.$1" | head -1) && [ -n "$pid" ] && break; sleep 0.2; done
@@ -69,10 +69,19 @@ run() { # program role: with a log, as BrokeMyArm starts it
 run moonlauncher.exe launcher; launcher_log=$writer
 echo "      in front now: $("$work/to_front") (the launcher is $pid)"
 check "the display may go off while a launcher is in front" not stays_on "$launcher_log"
-run moongame.exe game; game_log=$writer
+controller=$(ioreg -r -c IOHIDDevice -d 1 -w0 | awk '/^\+-o/ { page = usage = 0 } /"PrimaryUsagePage" =/ { page = $NF } /"PrimaryUsage" =/ { usage = $NF }
+  page == 1 && (usage == 4 || usage == 5) { print "yes"; exit }')
+if [ -z "$controller" ]; then
+  run moongame.exe game
+  echo "      in front now: $("$work/to_front") (the program is $pid)"
+  check "it may go off for a small window without a controller" not stays_on "$writer"
+  pkill -f '^C:.display.moongame[.]exe'
+  sleep 3
+fi
+run moongame.exe game full; game_log=$writer
 echo "      in front now: $("$work/to_front") (the game is $pid)"
-check "it stays on while a game is in front" stays_on "$game_log"
-pkill -f 'display[^/]moongame[.]exe'
+check "it stays on while a game in full screen is in front" stays_on "$game_log"
+pkill -f '^C:.display.moongame[.]exe'
 sleep 3
 check "it may go off when the game has ended" not stays_on "$game_log"
 

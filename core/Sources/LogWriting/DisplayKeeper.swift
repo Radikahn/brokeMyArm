@@ -6,6 +6,11 @@ import IOKit.pwr_mgt
 /// Keeps the display on while a game is in front. macOS counts keys and the mouse as
 /// activity, but not a game controller, so the display would go dark during a game.
 ///
+/// A program counts as a game if a controller is connected or its window covers a whole
+/// display. A settings window that someone leaves open doesn't keep the display on. Neither
+/// does a game in a small window without a controller, but that one is played with keys.
+/// Wireless controllers turn themselves off after a while, and then this ends too.
+///
 /// `bma-log` does this, because it runs beside every program, however it was started, and
 /// outside the sandbox, where programs may not ask for it. It looks twice a minute, which
 /// is enough: the shortest time that macOS offers is one minute.
@@ -15,7 +20,7 @@ public final class DisplayKeeper: @unchecked Sendable { // Only its own queue us
         var pid: Int32
         /// 0 for normal windows. The menu bar, the Dock and full screen are above.
         var layer: Int
-        var width: Double, height: Double
+        var bounds: CGRect
     }
 
     private static let interval = 30
@@ -35,7 +40,7 @@ public final class DisplayKeeper: @unchecked Sendable { // Only its own queue us
 
     public func start() {
         timer.schedule(deadline: .now() + .seconds(5), repeating: .seconds(Self.interval), leeway: .seconds(5))
-        timer.setEventHandler { [self] in update(isGameInFront: !Self.isLocked && Self.isGameInFront(Self.windows(), isGame: isGame)) }
+        timer.setEventHandler { [self] in update(isGameInFront: !Self.isLocked && isGameInFront) }
         timer.resume()
     }
 
@@ -52,15 +57,23 @@ public final class DisplayKeeper: @unchecked Sendable { // Only its own queue us
         if old != kIOPMNullAssertionID { IOPMAssertionRelease(old) }
     }
 
-    /// - Parameter windows: From front to back.
-    static func isGameInFront(_ windows: [Window], isGame: (Int32) -> Bool?) -> Bool {
-        for window in windows where window.width >= 200 && window.height >= 200 {
-            // A game in full screen can be on any layer. Those of macOS itself don't count.
-            if let answer = isGame(window.pid) { return answer }
-            if window.layer == 0 { return false }
-        }
-        return false
+    private var isGameInFront: Bool {
+        guard let window = Self.gameInFront(Self.windows(), isGame: isGame) else { return false }
+        return Self.covers(window, displays: Self.displays()) || Self.hasController
     }
+
+    /// The window of the program in front, if that is one of ours and not a launcher's.
+    /// - Parameter windows: From front to back.
+    static func gameInFront(_ windows: [Window], isGame: (Int32) -> Bool?) -> Window? {
+        for window in windows where window.bounds.width >= 200 && window.bounds.height >= 200 {
+            // A game in full screen can be on any layer. Those of macOS itself don't count.
+            if let answer = isGame(window.pid) { return answer ? window : nil }
+            if window.layer == 0 { return nil }
+        }
+        return nil
+    }
+
+    static func covers(_ window: Window, displays: [CGRect]) -> Bool { displays.contains { window.bounds.contains($0) } }
 
     // MARK: Asking macOS
 
@@ -99,7 +112,36 @@ public final class DisplayKeeper: @unchecked Sendable { // Only its own queue us
             let window = unsafeBitCast(CFArrayGetValueAtIndex(list, index), to: CFDictionary.self)
             var bounds = CGRect.zero
             guard let value = value(window, kCGWindowBounds), CGRectMakeWithDictionaryRepresentation(unsafeBitCast(value, to: CFDictionary.self), &bounds) else { return nil }
-            return Window(pid: Int32(number(window, kCGWindowOwnerPID)), layer: number(window, kCGWindowLayer), width: bounds.width, height: bounds.height)
+            return Window(pid: Int32(number(window, kCGWindowOwnerPID)), layer: number(window, kCGWindowLayer), bounds: bounds)
+        }
+    }
+
+    private static func displays() -> [CGRect] {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16), count: UInt32 = 0
+        guard CGGetActiveDisplayList(16, &ids, &count) == .success else { return [] }
+        return ids.prefix(Int(count)).map(CGDisplayBounds)
+    }
+
+    /// A joystick (4) or gamepad (5). Wine finds them for the games in the same list.
+    private static var hasController: Bool { hasDevice(usage: 4) || hasDevice(usage: 5) }
+
+    /// Whether macOS lists an input device of this kind. This only reads the list. It doesn't
+    /// open the device, which could need a permission.
+    static func hasDevice(usage: Int) -> Bool {
+        guard let wanted = IOServiceMatching("IOHIDDevice") else { return false }
+        set(wanted, "PrimaryUsagePage" as CFString, 1)
+        set(wanted, "PrimaryUsage" as CFString, usage)
+        // This takes over the reference to `wanted`.
+        let device = IOServiceGetMatchingService(kIOMainPortDefault, wanted)
+        if device != 0 { IOObjectRelease(device) }
+        return device != 0
+    }
+
+    private static func set(_ dictionary: CFMutableDictionary, _ key: CFString, _ value: Int) {
+        var value = value
+        guard let number = CFNumberCreate(nil, .sInt64Type, &value) else { return }
+        withExtendedLifetime((key, number)) {
+            CFDictionarySetValue(dictionary, Unmanaged.passUnretained(key).toOpaque(), Unmanaged.passUnretained(number).toOpaque())
         }
     }
 

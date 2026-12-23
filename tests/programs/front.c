@@ -1,13 +1,16 @@
 /* A busy launcher and a game, for tests/step-back-test.sh.
  *
- *   front launcher   works about 40% of a processor core, as Steam's browser does, and
+ *   front launcher [X Y]
+ *                    works about 40% of a processor core, as Steam's browser does, and
  *                    writes once a second to C:\late.txt how late its 5 ms sleeps end
- *   front game       a window over the launcher's
+ *   front game [full]
+ *                    a window over the launcher's, or over the whole display
  *   front say WORD   tells them something: "launcher" and "game" bring that window to the
  *                    front, "end-game" and "end" close the game's window or both
  */
 #include <windows.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static UINT message;
@@ -81,8 +84,11 @@ int main(int argc, char **argv)
     WNDCLASSA class = {.lpfnWndProc = proc, .hInstance = GetModuleHandleA(NULL), .hbrBackground = (HBRUSH)(COLOR_WINDOW + 1),
                        .lpszClassName = is_game ? "front game" : "front launcher"};
     RegisterClassA(&class);
-    HWND window = CreateWindowA(class.lpszClassName, "TEST-do-not-play", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-                                is_game ? 100 : 140, is_game ? 100 : 140, is_game ? 480 : 320, is_game ? 360 : 200, 0, 0, class.hInstance, NULL);
+    BOOL full = is_game && argc > 2, moved = !is_game && argc > 3;
+    HWND window = CreateWindowA(class.lpszClassName, "TEST-do-not-play", (full ? WS_POPUP : WS_OVERLAPPEDWINDOW) | WS_VISIBLE,
+                                full ? 0 : is_game ? 100 : moved ? atoi(argv[2]) : 140, full ? 0 : is_game ? 100 : moved ? atoi(argv[3]) : 140,
+                                full ? GetSystemMetrics(SM_CXSCREEN) : is_game ? 480 : 320,
+                                full ? GetSystemMetrics(SM_CYSCREEN) : is_game ? 360 : 200, 0, 0, class.hInstance, NULL);
     SetForegroundWindow(window);
     if (!is_game) {
         HANDLE thread = CreateThread(NULL, 0, work, (void *)1, 0, NULL);

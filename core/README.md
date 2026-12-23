@@ -444,6 +444,7 @@ Changing a setting keeps every other byte of the file. It only works while the b
   "page": "https://moonbase.example/download",
   "installer": { "fileNames": ["MoonbaseSetup.exe"], "arguments": [] },
   "programs": ["C:\\Program Files (x86)\\Moonbase\\moonbase.exe"],
+  "ownPrograms": ["moonbase.exe", "moonweb.exe"],
   "arguments": [],
   "playArguments": ["-applaunch", "{id}"],
   "quitArguments": ["-shutdown"],
@@ -458,6 +459,7 @@ Changing a setting keeps every other byte of the file. It only works while the b
 - `id` is also the name of the recipe's folder. A bottle's `bottle.json` has it in `launcher`.
 - `page` is where a person downloads the installer. We never do that for them.
 - `programs` are the places where the launcher can be. The first one that exists counts.
+- `ownPrograms` are the file names of everything that belongs to the launcher itself, such as its browser. While a game is in front, engines with `launchers-step-back` run them on the small cores.
 - A file name in `installer` can have one `*` for a part that changes, such as a version.
 - `{id}` in `playArguments` is the ID that the launcher gives a game. `{urlID}` is the same for use in a link, and `{folder}` is the game's folder. If the launcher wants another ID than the one in its list, `library.ids` says which.
 - `library.format` is `steam`, `ea`, `epic` or `registry`. `folderSetting` names a file and a key in which the launcher writes down another folder for games.

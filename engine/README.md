@@ -109,7 +109,7 @@ Every engine has this file at its root, next to `bin/`:
   "hostArchitecture": "x86_64",
   "windowsArchitectures": ["i386", "x86_64"],
   "graphicsMethods": ["dxmt", "wine"],
-  "fixes": ["wow64-mode-switch", "desktop-output", "late-local-port", "many-com-servers", "low-priority-threads"],
+  "fixes": ["wow64-mode-switch", "desktop-output", "late-local-port", "many-com-servers", "low-priority-threads", "default-frame-latency"],
   "features": ["browser-arguments", "resizable-desktop", "cross-process-windows"]
 }
 ```
@@ -136,6 +136,7 @@ In this engine, DXMT's `d3d10core`, `d3d11` and `dxgi` DLLs replace Wine's. So `
 | `late-local-port` | With some network filters on the Mac, the list of connections shows local port 0, and Steam's window can't connect. See [docs/launchers.md](../docs/launchers.md#what-others-changed-in-wine-for-launchers) |
 | `many-com-servers` | A program hangs once more than 63 of its threads offer COM objects to others, which Steam does after many games. See the same place |
 | `low-priority-threads` | Threads that a program gives a low priority run on the Mac's slow cores and wake up late. Need for Speed: Hot Pursuit Remastered mixes its sound in one, so the sound repeats, the game stutters, and its sound settings freeze or crash it |
+| `default-frame-latency` | A game that asks DXMT for a frame latency of 0, which means the default, waits for each frame to be finished before it starts the next one. Need for Speed: Most Wanted does that, and ran at half its speed |
 
 | Feature | What it does |
 |---|---|

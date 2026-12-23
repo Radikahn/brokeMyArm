@@ -89,6 +89,7 @@ private:
 };
 
 constexpr uint32_t kCommandChunkCount = 32;
+constexpr uint32_t kDefaultFrameLatency = 3;
 
 class CommandQueue;
 
@@ -170,7 +171,7 @@ private:
   std::array<CommandChunk, kCommandChunkCount> chunks;
   uint64_t encoder_seq = 1;
   uint64_t frame_count = 0;
-  uint32_t max_latency_ = 3;
+  uint32_t max_latency_ = kDefaultFrameLatency;
 
   dxmt::thread encodeThread;
   dxmt::thread finishThread;

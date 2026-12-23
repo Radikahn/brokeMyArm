@@ -245,11 +245,7 @@ static NSString* WineLocalizedString(unsigned int stringID)
 
             if (!enable_app_nap)
             {
-                // Without NSActivityLatencyCritical, macOS 27 still slows a program down once
-                // other windows have covered it for a minute: its priority falls to the one for
-                // the small cores, and its timers end 10 to 30 ms late.
-                [[[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep |
-                                                                       NSActivityLatencyCritical
+                [[[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
                                                                 reason:@"Running Windows program"] retain]; // intentional leak
             }
 

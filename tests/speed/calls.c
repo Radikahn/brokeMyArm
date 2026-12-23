@@ -4,7 +4,6 @@
 #include "speed.h"
 
 typedef LONG(NTAPI *no_arguments)(void);
-typedef LONG(NTAPI *query_object)(HANDLE, int, void *, ULONG, ULONG *);
 
 static LONG NTAPI nothing(void) { return 0; }
 
@@ -22,7 +21,13 @@ static double nanoseconds(no_arguments volatile f)
 }
 
 static HANDLE event;
-static LONG NTAPI ask_server(void) { return ResetEvent(event) ? 0 : -1; }
+/* What a handle may be used for is something only Wine's server knows. Not anything
+ * with waiting: an engine with fast sync answers that without the server. */
+static LONG NTAPI ask_server(void)
+{
+    DWORD flags;
+    return GetHandleInformation(event, &flags) ? 0 : -1;
+}
 
 int main(void)
 {
@@ -32,7 +37,7 @@ int main(void)
     check(processor != NULL, "NtGetCurrentProcessorNumber");
     check(processor() >= 0 && processor() < 64, "the number of the processor");
     event = CreateEventW(NULL, TRUE, TRUE, NULL);
-    check(ask_server() == 0 && WaitForSingleObject(event, 0) == WAIT_TIMEOUT, "ResetEvent");
+    check(ask_server() == 0, "GetHandleInformation");
 
     double empty = nanoseconds(nothing), system = nanoseconds(processor), server = nanoseconds(ask_server);
     check(empty < system && system < server, "a call to the server has to take longest, and an empty one shortest");

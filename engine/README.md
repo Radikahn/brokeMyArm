@@ -133,7 +133,7 @@ Every engine has this file at its root, next to `bin/`:
   "hostArchitecture": "x86_64",
   "windowsArchitectures": ["i386", "x86_64"],
   "graphicsMethods": ["dxmt", "wine"],
-  "fixes": ["wow64-mode-switch", "desktop-output", "late-local-port", "many-com-servers", "low-priority-threads", "default-frame-latency"],
+  "fixes": ["wow64-mode-switch", "desktop-output", "late-local-port", "many-com-servers", "low-priority-threads", "default-frame-latency", "even-display-rates"],
   "features": ["browser-arguments", "resizable-desktop", "cross-process-windows", "fast-sync", "launchers-step-back"]
 }
 ```
@@ -161,6 +161,7 @@ In this engine, DXMT's `d3d10core`, `d3d11` and `dxgi` DLLs replace Wine's. So `
 | `many-com-servers` | A program hangs once more than 63 of its threads offer COM objects to others, which Steam does after many games. See the same place |
 | `low-priority-threads` | Threads that a program gives a low priority run on the Mac's slow cores and wake up late. Need for Speed: Hot Pursuit Remastered mixes its sound in one, so the sound repeats, the game stutters, and its sound settings freeze or crash it |
 | `default-frame-latency` | A game that asks DXMT for a frame latency of 0, which means the default, waits for each frame to be finished before it starts the next one. Need for Speed: Most Wanted does that, and ran at half its speed |
+| `even-display-rates` | A game is offered every rate that a display has, and Need for Speed: Hot Pursuit Remastered chose 100 Hz. There, a third of a game's 60 frames a second stay for half as long as the others. With it, only multiples of 60 are offered, and what divides the desktop's own rate evenly |
 
 | Feature | What it does |
 |---|---|

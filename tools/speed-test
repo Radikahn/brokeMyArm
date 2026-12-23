@@ -472,8 +472,12 @@ def measure(options):
         index = sides.index(side)
         print(f"speed-test: {side['name']}, {'warm-up' if number is None else f'run {number + 1} of {options.runs}'}", file=sys.stderr)
         out = folder / f"{index + 1}-{'warmup' if number is None else number + 1}"
-        answer = in_a_turn({"side": {k: side[k] for k in ("engine", "settings")}, "scene": options.scene,
-                            "cold": options.cold, "out": str(out)}, options.busy)
+        wanted = {"side": {k: side[k] for k in ("engine", "settings")}, "scene": options.scene, "cold": options.cold}
+        answer = in_a_turn(dict(wanted, out=str(out)), options.busy)
+        if "keys reached" in (answer.get("problem") or ""):
+            # Another window came to the front. Once more, or an unattended run has a hole.
+            print(f"  {answer['problem']}; trying once more", file=sys.stderr)
+            answer = in_a_turn(dict(wanted, out=f"{out}-again"), options.busy)
         if answer.get("problem") or answer.get("disturbed"):
             print(f"  {answer.get('problem') or answer['disturbed']}", file=sys.stderr)
         if number is not None:

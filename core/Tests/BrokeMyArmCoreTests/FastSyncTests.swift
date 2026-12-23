@@ -31,10 +31,10 @@ struct FastSyncTests {
         // Nothing is written for on, so that an app without the setting reads the bottle.
         let saved = { try String(contentsOf: bottle.paths.settings, encoding: .utf8) }
         #expect(try !saved().contains("fastSync"))
-        try await store.updateSettings(bottle.id) { $0.usesFastSync = false }
+        _ = try await store.updateSettings(bottle.id) { $0.usesFastSync = false }
         #expect(try saved().contains(#""fastSync" : false"#) || saved().contains(#""fastSync":false"#))
         #expect(try !store.bottle(bottle.id).settings.usesFastSync)
-        try await store.updateSettings(bottle.id) { $0.usesFastSync = true }
+        _ = try await store.updateSettings(bottle.id) { $0.usesFastSync = true }
         #expect(try store.bottle(bottle.id).settings.usesFastSync && !saved().contains("fastSync"))
     }
 
@@ -43,7 +43,7 @@ struct FastSyncTests {
         try giveFastSync(to: "engine-2")
         let ref = try await addGame()
         #expect(try plan(ref).process.environment["WINEMSYNC"] == nil)
-        try await store.updateSettings(ref.bottle) { $0.usesFastSync = false }
+        _ = try await store.updateSettings(ref.bottle) { $0.usesFastSync = false }
         #expect(try plan(ref).process.environment["WINEMSYNC"] == "0")
         // Windows' own setup starts Wine's server too.
         _ = try await runner.changeEngine(ref.bottle, to: "engine-2")
@@ -54,7 +54,7 @@ struct FastSyncTests {
     @Test func theSettingWinsOverAVariable() async throws {
         try giveFastSync(to: "engine-1")
         let ref = try await addGame()
-        try await store.updateSettings(ref.bottle) { $0.environment["WINEMSYNC"] = "0" }
+        _ = try await store.updateSettings(ref.bottle) { $0.environment["WINEMSYNC"] = "0" }
         let plan = try plan(ref)
         #expect(plan.process.environment["WINEMSYNC"] == nil)
         #expect(plan.notes.contains { $0.contains("WINEMSYNC") })
@@ -63,7 +63,7 @@ struct FastSyncTests {
     @Test func anEngineWithoutItIsLeftAlone() async throws {
         let ref = try await addGame()
         #expect(try !store.engines.engine("engine-1").hasFastSync)
-        try await store.updateSettings(ref.bottle) { $0.usesFastSync = false }
+        _ = try await store.updateSettings(ref.bottle) { $0.usesFastSync = false }
         #expect(try plan(ref).process.environment["WINEMSYNC"] == nil)
     }
 }

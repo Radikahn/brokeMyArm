@@ -73,7 +73,7 @@ extension ProgramRunner {
         if bottle.settings.sandbox && sandboxTool == nil { throw CoreError.sandboxToolMissing }
         try await WindowsSetup(engine: store.engines.engine(bottle.settings.engine), paths: bottle.paths, runtime: store.runtime,
                                sandboxTool: bottle.settings.sandbox ? sandboxTool : nil, sandbox: bottle.settings.sandboxLevel,
-                                   usesFastSync: bottle.settings.usesFastSync)
+                               usesFastSync: bottle.settings.usesFastSync)
             .importRegistry(bottle.paths.temporary.appending(path: name))
         try store.save(id) {
             $0.launcher?.windowPrograms = programs.isEmpty ? nil : programs.keys.sorted()

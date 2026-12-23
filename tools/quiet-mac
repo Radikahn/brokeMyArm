@@ -1,0 +1,345 @@
+#!/usr/bin/python3
+"""Says whether this Mac is quiet enough to measure speed, and pauses our own
+builds. `tools/test-turn --speed` uses both.
+
+    tools/quiet-mac check [--wake]
+                                  prints what's in the way; exits with 1 if anything is.
+                                  --wake turns the displays on if that's all that's missing
+    tools/quiet-mac pause PID     pauses our builds until PID is gone, prints the guard's PID
+    tools/quiet-mac resume        resumes builds that a killed guard left paused
+
+A build is ours if it runs in a worktree of this repository or in BMA_CACHE.
+"""
+import ctypes
+import fcntl
+import os
+import re
+import select
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CACHES = {Path.home() / "Library/Caches/brokemyarm", Path(os.environ.get("BMA_CACHE") or "/nonexistent")}
+# How many processor cores everything else may use together.
+MOST_CORES = 1.5
+# Work at this priority or below stays on the Efficiency cores and hardly slows a game
+# down, so only a part of it counts. macOS does a lot of it by itself: for hours after an
+# engine build, ecosystemd looks at each program that ran in Rosetta.
+BACKGROUND, BACKGROUND_COUNTS = 4, 0.25
+# How long nobody may have used the keyboard or mouse. A speed test opens windows in
+# front of what somebody is doing, and what they do slows the test down.
+UNUSED_SECONDS = 300
+# What compiles. Not what waits for compilers, such as `swift test`: its tests have
+# time limits of their own, so they aren't stopped, and count as work on the Mac.
+BUILD_TOOLS = re.compile(
+    r"(g|gnu)?make|ninja|cmake|(.*-)?clang(\+\+)?(-\d+)?|(.*[-.])?l?ld(64)?|llvm-.*|dsymutil|metal.*"
+    r"|swift-(build|frontend|driver)|swiftc|cargo|rustc|winegcc|winebuild|widl|wrc|wmc|makedep"
+)
+
+libc = ctypes.CDLL(None, use_errno=True)
+
+
+# ---- processes ----------------------------------------------------------------
+
+
+class BSDInfo(ctypes.Structure):  # proc_bsdinfo in <sys/proc_info.h>
+    _fields_ = [
+        ("flags", ctypes.c_uint32), ("status", ctypes.c_uint32), ("xstatus", ctypes.c_uint32),
+        ("pid", ctypes.c_uint32), ("ppid", ctypes.c_uint32), ("ids", ctypes.c_uint32 * 7),
+        ("comm", ctypes.c_char * 16), ("name", ctypes.c_char * 32), ("rest", ctypes.c_uint32 * 10),
+    ]
+
+
+STOPPED = 4  # SSTOP in <sys/proc.h>
+
+
+def processes():
+    """This user's processes: {pid: (parent, name, is stopped)}."""
+    pids = (ctypes.c_int * 16384)()
+    count = libc.proc_listpids(4, os.getuid(), pids, ctypes.sizeof(pids)) // 4  # PROC_UID_ONLY
+    found = {}
+    info = BSDInfo()
+    for pid in pids[:count]:
+        if pid and libc.proc_pidinfo(pid, 3, ctypes.c_uint64(0), ctypes.byref(info), ctypes.sizeof(info)) > 0:
+            name = (info.name or info.comm).decode(errors="replace")
+            found[pid] = (info.ppid, name, info.status == STOPPED)
+    return found
+
+
+def working_directory(pid):
+    paths = ctypes.create_string_buffer(2352)  # proc_vnodepathinfo; the first path is at 152
+    if libc.proc_pidinfo(pid, 9, ctypes.c_uint64(0), paths, 2352) <= 0:
+        return None
+    return Path(os.fsdecode(paths.raw[152:152 + 1024].split(b"\0", 1)[0]))
+
+
+def our_folders():
+    listed = subprocess.run(["git", "-C", str(ROOT), "worktree", "list", "--porcelain"],
+                            capture_output=True, text=True, check=True).stdout
+    trees = {Path(line[9:]) for line in listed.splitlines() if line.startswith("worktree ")}
+    return {folder.resolve() for folder in trees | CACHES}
+
+
+def is_inside(folder, folders):
+    return folder is not None and any(folder == each or each in folder.parents for each in folders)
+
+
+def running_builds(folders, spare):
+    """Our build tools and everything they started. Leaves out what's already
+    stopped, and `spare` with everything it started."""
+    found = processes()
+    children = {}
+    for pid, (parent, _, _) in found.items():
+        children.setdefault(parent, []).append(pid)
+
+    def tree(pid):
+        yield pid
+        for child in children.get(pid, []):
+            yield from tree(child)
+
+    spared = set(tree(spare)) | {os.getpid()}
+    builds = {}
+    for pid, (_, name, _) in found.items():
+        if BUILD_TOOLS.fullmatch(name) and pid not in spared and is_inside(working_directory(pid), folders):
+            builds.update(dict.fromkeys(tree(pid)))
+    return [pid for pid in builds if pid not in spared and not found[pid][2]]
+
+
+# ---- pausing builds -----------------------------------------------------------
+
+
+def record_path():
+    cache = subprocess.run(["getconf", "DARWIN_USER_CACHE_DIR"], capture_output=True, text=True, check=True)
+    return Path(cache.stdout.strip() + "brokemyarm-test-turn.paused")
+
+
+def send(pids, number):
+    for pid in pids:
+        try:
+            os.kill(pid, number)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
+def resume(record):
+    """Resumes every process in the record, whose lock the caller holds."""
+    record.seek(0)
+    send([int(line) for line in record.read().split()], signal.SIGCONT)
+    record.seek(0)
+    record.truncate()
+
+
+def pause(record, folders, spare):
+    for _ in range(20):
+        builds = running_builds(folders, spare)
+        if not builds:
+            return
+        # Before it stops them, so that whoever finds the record can resume them all.
+        record.seek(0, os.SEEK_END)
+        record.write("".join(f"{pid}\n" for pid in builds))
+        record.flush()
+        send(builds, signal.SIGSTOP)
+
+
+def guard(record, test, ready):
+    """Keeps our builds paused until the test is gone or someone ends the guard."""
+    # A signal ends the wait below instead of the guard.
+    wake, woken = os.pipe()
+    os.set_blocking(woken, False)
+    signal.set_wakeup_fd(woken)
+    for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(number, lambda *_: None)
+    try:
+        events = select.kqueue()
+        exits = select.kevent(test, select.KQ_FILTER_PROC, select.KQ_EV_ADD, select.KQ_NOTE_EXIT)
+        ends = select.kevent(wake, select.KQ_FILTER_READ, select.KQ_EV_ADD)
+        try:
+            events.control([exits, ends], 0)
+        except ProcessLookupError:
+            return
+        folders = our_folders()
+        pause(record, folders, test)
+        os.write(ready, b"1")
+        os.close(ready)
+        while not events.control(None, 1, 1):
+            pause(record, folders, test)  # also a build that starts during the test
+    finally:
+        resume(record)
+
+
+def start_guard(test):
+    # Opened here and locked in the guard: a killed guard loses the lock but not the record.
+    record = open(record_path(), "a+")
+    is_ready, ready = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        # Its own session, so that killing the test and all it started doesn't reach it.
+        os.setsid()
+        nothing = os.open(os.devnull, os.O_RDWR)
+        for descriptor in (0, 1, 2):
+            os.dup2(nothing, descriptor)
+        os.close(is_ready)
+        status = 1
+        try:
+            fcntl.flock(record, fcntl.LOCK_EX)  # an earlier guard may still be resuming
+            resume(record)
+            guard(record, test, ready)
+            status = 0
+        finally:
+            os._exit(status)
+    os.close(ready)
+    if not os.read(is_ready, 1):
+        sys.exit("quiet-mac: couldn't pause our builds")
+    print(pid)
+
+
+def resume_left_behind():
+    with open(record_path(), "a+") as record:
+        try:
+            fcntl.flock(record, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return  # a guard is at work
+        resume(record)
+
+
+# ---- is it quiet? -------------------------------------------------------------
+
+
+def output(*command):
+    return subprocess.run(command, capture_output=True, text=True).stdout
+
+
+def processor_times():
+    """The Mac's processor ticks so far, the seconds each process has used,
+    {(PID, name): seconds}, and which of them work in the background."""
+    ticks, count = (ctypes.c_uint32 * 4)(), ctypes.c_uint32(4)
+    libc.host_statistics(libc.mach_host_self(), 3, ticks, ctypes.byref(count))  # HOST_CPU_LOAD_INFO
+    used, background = {}, set()
+    for line in output("ps", "-axo", "pid=,pri=,time=,comm=").splitlines():
+        pid, priority, spent, *name = line.split(None, 3)
+        name = name[0] if name else "?"  # a program can start another without a name
+        minutes, rest = spent.rsplit(":", 1)
+        hours, _, minutes = minutes.rpartition(":")
+        process = int(pid), re.split(r"[/\\]", name)[-1]  # not the path, which can name somebody's project
+        used[process] = int(hours or 0) * 3600 + int(minutes) * 60 + float(rest)
+        if int(priority) <= BACKGROUND:
+            background.add(process)
+    return list(ticks), used, background
+
+
+def cores_between(before, after):
+    """How many cores were busy between two calls of `processor_times`, and how many
+    of them each process kept busy: {(PID, name): cores}. Counts only a part of what
+    was done in the background."""
+    user, system, idle, low = ((b - a) % 2**32 for a, b in zip(before[0], after[0]))
+    total = max(1, user + system + idle + low)
+    seconds = total / os.sysconf("SC_CLK_TCK") / os.cpu_count()
+    shares = {process: (spent - before[1].get(process, 0)) / seconds for process, spent in after[1].items()}
+    busy = os.cpu_count() * (user + system + low) / total
+    for process in after[2]:
+        busy -= shares[process] * (1 - BACKGROUND_COUNTS)
+        shares[process] *= BACKGROUND_COUNTS
+    return max(0, busy), shares
+
+
+def by_program(shares):
+    programs = {}
+    for (_, name), share in shares.items():
+        programs[name] = programs.get(name, 0) + share
+    return programs
+
+
+def busiest(shares):
+    most = sorted(by_program(shares).items(), key=lambda program: -program[1])[:3]
+    return ", ".join(f"{name} {share:.1f}" for name, share in most if share >= 0.1) or "many short programs"
+
+
+def seconds_unused():
+    """How long ago somebody last used the keyboard, mouse or trackpad, also over
+    Screen Sharing. What a test types into its own Wine window doesn't count."""
+    graphics = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    since = graphics.CGEventSourceSecondsSinceLastEventType
+    since.argtypes, since.restype = [ctypes.c_int32, ctypes.c_uint32], ctypes.c_double
+    return since(1, 0xFFFFFFFF)  # kCGEventSourceStateHIDSystemState, kCGAnyInputEventType
+
+
+def disturbance(cores, others, seconds):
+    """What disturbed a test that took this long and ends now, or None. `cores` were
+    busy with `others`, which is {(PID, name): cores}."""
+    if cores > MOST_CORES:
+        return f"{cores:.1f} processor cores did something else ({busiest(others)})"
+    if seconds_unused() < seconds:
+        return "somebody used the keyboard or mouse"
+    return None
+
+
+def displays_asleep():
+    graphics = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    displays, count = (ctypes.c_uint32 * 16)(), ctypes.c_uint32()
+    graphics.CGGetOnlineDisplayList(16, displays, ctypes.byref(count))
+    return count.value == 0 or any(graphics.CGDisplayIsAsleep(display) for display in displays[:count.value])
+
+
+def screen_locked():
+    session = output("ioreg", "-n", "Root", "-d1")
+    return '"IOConsoleLocked" = Yes' in session or '"CGSSessionScreenIsLocked"=Yes' in session
+
+
+def turn_displays_on():
+    output("caffeinate", "-u", "-t", "2")
+    for _ in range(20):
+        if not displays_asleep():
+            break
+        time.sleep(0.5)
+
+
+def in_the_way():
+    if screen_locked():
+        yield "the screen is locked"
+    unused = seconds_unused()
+    if unused < UNUSED_SECONDS:
+        yield f"somebody used the keyboard or mouse {unused:.0f} seconds ago"
+    if re.search(r"[.]5900 .*ESTABLISHED", output("netstat", "-anp", "tcp")):
+        yield "somebody is watching over Screen Sharing"
+    if output("notifyutil", "-g", "com.apple.system.thermalpressurelevel").split()[-1:] != ["0"]:
+        yield "the Mac is too hot"
+    if re.search(r"lowpowermode\s+1", output("pmset", "-g")):
+        yield "Low Power Mode is on"
+    before = processor_times()
+    time.sleep(3)
+    busy, shares = cores_between(before, processor_times())
+    if busy > MOST_CORES:
+        yield f"{busy:.1f} processor cores are busy ({busiest(shares)})"
+
+
+def reasons(wake):
+    found = list(in_the_way())
+    if displays_asleep():
+        if wake and not found:
+            turn_displays_on()
+            if screen_locked():  # turning them on can be what shows the lock screen
+                found.append("the screen is locked")
+        if displays_asleep():
+            found.append("a display is off")
+    return found
+
+
+def main(arguments):
+    if arguments in (["check"], ["check", "--wake"]):
+        found = reasons("--wake" in arguments)
+        print("\n".join(found) or "quiet")
+        sys.exit(1 if found else 0)
+    elif arguments[:1] == ["pause"] and len(arguments) == 2 and arguments[1].isdigit():
+        start_guard(int(arguments[1]))
+    elif arguments == ["resume"]:
+        resume_left_behind()
+    else:
+        print(__doc__.strip(), file=sys.stderr)
+        sys.exit(64)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

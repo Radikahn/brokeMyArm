@@ -314,3 +314,38 @@ public struct TestWorkspace: Sendable {
         try directory.file(name, builder.build()).path
     }
 }
+
+/// Processor time that goes up by itself, without looking at the Mac.
+public final class FakeMeter: SystemMeter {
+    private let started = Date.now
+    /// Cores that the whole Mac uses, and the programs' share of them by process ID.
+    public let busy: Double, programs: [Int32: Double]
+    public let isHot = false
+    public let refreshRate: Double? = 120
+
+    public init(busy: Double = 1.5, programs: [Int32: Double] = [:]) {
+        self.busy = busy
+        self.programs = programs
+    }
+
+    public func sample() -> ProcessorSample {
+        let elapsed = Date.now.timeIntervalSince(started)
+        return ProcessorSample(
+            taken: .now, processes: programs.mapValues { .init(path: "/engine/bin/wine", seconds: $0 * elapsed) }, busySeconds: busy * elapsed)
+    }
+
+    /// Lines of Metal's overlay, one for each of the next `count` tenths of a second,
+    /// written into a log as they come. Each has two frames of 50 ms.
+    public static func write(_ count: Int, frames log: URL, process: Int32) async throws {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        for number in 1...count {
+            let file = try FileHandle(forWritingTo: log)
+            try file.seekToEnd()
+            try file.write(contentsOf: Data("\(format.string(from: .now)) wine[\(process):1] metal-HUD: \(number * 2),1.0,1.0,50.00,4.00,50.00,6.00\n".utf8))
+            try file.close()
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
+}

@@ -65,6 +65,15 @@ $bma bottle engine "My game" prebuilt-wine-8.16-3shain-dxmt-0.81   # changes a b
 
 `install` runs [`tools/fetch-prebuilt-engine.sh`](../tools/fetch-prebuilt-engine.sh), the only place that knows where engines come from. It leaves nothing half done, also when it's cancelled or the program that runs it ends. Assistants have `list_engines`, `install_engine` and `remove_engine`, and the last two ask the person first.
 
+To see how fast a game runs, play it with `bma speed`:
+
+```sh
+$bma speed "My Game"                          # skips 30 s of loading, then records 60 s
+$bma speed "Tiny Orbit" --seconds 0           # until it closes; also a game that a launcher installed
+```
+
+It starts the game with Metal's overlay writing its frame times to the log, and keeps the overlay invisible. Nothing is put into the game. The report has frames per second, the slowest 1% of frames, freezes, and the processor cores used. It says when the Mac was busy, so that such numbers aren't compared. A launcher passes the setting on only to a game that it starts after it was opened this way, so quit it first. Only games that draw with Metal, such as with DXMT, can be recorded. Assistants have `measure_speed`.
+
 `bma help` lists the other commands. `bma run` exits with the program's exit code, or 125 if the program couldn't be started.
 
 | Variable | Default | Contents |

@@ -17,7 +17,8 @@ final class TestServer: Sendable {
     var store: BottleStore { test.bottles }
     var assistants: AssistantStore { test.workspace.assistants }
 
-    init(patience: Duration = .seconds(10), approvalLimit: Duration = .seconds(30), tools: [Tool] = Tool.all, recipe: String? = nil, launcher: String? = nil) async throws {
+    init(patience: Duration = .seconds(10), approvalLimit: Duration = .seconds(30), tools: [Tool] = Tool.all, recipe: String? = nil, launcher: String? = nil,
+         meter: any SystemMeter = FakeMeter(programs: [4242: 0.5])) async throws {
         let test = try TestWorkspace(engines: ["engine-1", "engine-2"], recipe: recipe, launcher: launcher), opened = Opened()
         try test.directory.file("installed/Tiny Orbit/orbit.exe", PEBuilder(imports: ["d3d11.dll"]).build())
         try test.directory.file("installed/Tiny Orbit/editor.exe", PEBuilder(imports: ["d3d9.dll"]).build())
@@ -27,7 +28,7 @@ final class TestServer: Sendable {
         new.engine = "engine-1"
         ref = try await test.bottles.addGame(new)
         let app = AppOpener { page in opened.pages.withLock { $0.append(page) } }
-        server = MCPServer(parts: ServerParts(workspace: test.workspace, app: app, patience: patience, approvalLimit: approvalLimit), tools: tools)
+        server = MCPServer(parts: ServerParts(workspace: test.workspace, app: app, patience: patience, approvalLimit: approvalLimit, meter: meter), tools: tools)
         self.test = test
         self.opened = opened
     }

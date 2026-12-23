@@ -3,15 +3,21 @@
 # turn: one at a time on this Mac, and never while the owner is playing.
 #
 #   tools/test-turn COMMAND [ARGS...]
+#   tools/test-turn --speed COMMAND [ARGS...]
 #   tools/test-turn --status
 #
 # Says what it's waiting for, then exits with the command's status. Put a time
 # limit inside the turn, so that waiting doesn't use it up:
 #
 #   tools/test-turn perl -e 'alarm shift; exec @ARGV' 300 tests/run-probes.sh "$engine"
+#
+# --speed is for measuring. Our own builds pause until the turn is over, and the
+# displays turn on and stay on. If somebody uses the Mac or other work keeps it busy,
+# it gives the turn back and tries again, for 15 minutes or BMA_QUIET_WAIT seconds.
+# Then it exits with 75 and doesn't run the command. See tools/quiet-mac.
 set -euo pipefail
 
-usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 
 # One place per user, also for tests that set BMA_CACHE or HOME to a scratch folder.
 turn=$(getconf DARWIN_USER_CACHE_DIR)brokemyarm-test-turn
@@ -22,9 +28,16 @@ holder() { cat "$turn.holder" 2>/dev/null || echo "another test"; }
 # outside a turn it's the owner's.
 owner_plays() { pgrep -qif '^([^ ]*/wine[^ /]* )?[A-Za-z]:(\\.*)?\\(NFS(11|13)[^\\ ]*[.]exe|steamapps\\common\\|EA Games\\)'; }
 
+quiet_mac=$(cd "$(dirname "$0")" && pwd -P)/quiet-mac
+# Builds that are still paused because someone killed a speed test and its guard.
+[ ! -s "$turn.paused" ] || "$quiet_mac" resume
+
 [ $# -gt 0 ] || usage
 exec 9>>"$turn.lock"
+speed=false
+what=$(printf '%s ' "$@" | cut -c1-150)
 case $1 in
+  --speed) speed=true; shift; [ $# -gt 0 ] || usage ;;
   --status)
     if ! lockf -s -t 0 9; then echo "taken by $(holder)"
     elif owner_plays; then echo "the owner is playing"
@@ -34,22 +47,53 @@ case $1 in
   -*) usage ;;
 esac
 
-if ! lockf -s -t 0 9; then
-  echo "test-turn: waiting for $(holder)" >&2
-  # Not lockf: when it waits for a descriptor, it keeps a processor core busy.
-  perl -MFcntl=:flock -e 'open my $lock, ">>&=", 9 or die "$!\n"; flock $lock, LOCK_EX or die "$!\n"'
-fi
-trap 'rm -f "$turn.holder"' EXIT
-echo "$(basename "$PWD"), since $(date +%H:%M): $(printf '%s ' "$@" | cut -c1-150)" > "$turn.holder"
+take_turn() {
+  if ! lockf -s -t 0 9; then
+    echo "test-turn: waiting for $(holder)" >&2
+    # Not lockf: when it waits for a descriptor, it keeps a processor core busy.
+    perl -MFcntl=:flock -e 'open my $lock, ">>&=", 9 or die "$!\n"; flock $lock, LOCK_EX or die "$!\n"'
+  fi
+  trap 'rm -f "$turn.holder"' EXIT
+  echo "$(basename "$PWD"), since $(date +%H:%M): $what" > "$turn.holder"
 
-if owner_plays; then
-  echo "test-turn: waiting for the owner to finish playing" >&2
-  # A minute of quiet, because people often start a game again right away.
-  quiet=0
-  while [ "$quiet" -lt 12 ]; do
-    if owner_plays; then quiet=0; else quiet=$((quiet + 1)); fi
-    sleep 5
+  if owner_plays; then
+    echo "test-turn: waiting for the owner to finish playing" >&2
+    # A minute of quiet, because people often start a game again right away.
+    quiet=0
+    while [ "$quiet" -lt 12 ]; do
+      if owner_plays; then quiet=0; else quiet=$((quiet + 1)); fi
+      sleep 5
+    done
+  fi
+}
+
+give_turn_back() {
+  kill "$guard" 2>/dev/null || true
+  rm -f "$turn.holder"
+  trap - EXIT
+  exec 9>&-
+  exec 9>>"$turn.lock"
+}
+
+take_turn
+if $speed; then
+  tries=$((${BMA_QUIET_WAIT:-900} / 30))
+  said=
+  # The guard pauses our builds until this script is gone, however it ends.
+  while guard=$("$quiet_mac" pause $$ 9>&-); ! reasons=$("$quiet_mac" check --wake 9>&-); do
+    give_turn_back
+    reasons=$(echo "$reasons" | paste -sd ';' - | sed 's/;/; /g')
+    if [ "$tries" -le 0 ]; then
+      echo "test-turn: the Mac isn't quiet, so this didn't run: $reasons" >&2
+      exit 75
+    fi
+    [ -n "$said" ] || echo "test-turn: waiting for a quiet Mac: $reasons" >&2
+    said=yes
+    tries=$((tries - 1))
+    sleep 30
+    take_turn
   done
+  caffeinate -d -w $$ 9>&- &
 fi
 
 # The command doesn't inherit the lock, so nothing it leaves behind can keep it.

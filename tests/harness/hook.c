@@ -11,6 +11,7 @@ static HMODULE self;
 static wchar_t session[BMA_PATH];
 static ULONGLONG start_ms;
 static DWORD depth_slot;
+static int silent;
 
 static ULONGLONG elapsed(void) { return GetTickCount64() - start_ms; }
 
@@ -164,7 +165,9 @@ static void CALLBACK on_dll(ULONG reason, const void *data, void *context)
 {
     (void)data;
     (void)context;
-    if (reason == 1) patch_modules(); /* loaded */
+    if (reason != 1) return; /* not loaded */
+    patch_modules();
+    if (silent) bma_silence(session);
 }
 
 /* ---- child processes ---------------------------------------------------- */
@@ -699,7 +702,9 @@ static DWORD WINAPI watch(void *unused)
     unsigned long last_request = 0;
     LONG reported = 0;
     for (unsigned tick = 0;; tick++) {
-        Sleep(100);
+        /* Keys are due to the millisecond, everything else can wait. */
+        ULONGLONG key = frames ? bma_next_key() : ~0ull, at = elapsed();
+        Sleep(key <= at ? 1 : key - at < 100 ? (DWORD)(key - at) : 100);
 
         if (!want.pending && next_shot < nshots && elapsed() >= shots[next_shot]) {
             char label[32];
@@ -729,6 +734,12 @@ static DWORD WINAPI watch(void *unused)
             if (now - want.since >= 10000) want.pending = 0;
         }
 
+        if (frames && bma_has_keys()) {
+            HWND w = NULL;
+            EnumWindows(largest_window, (LPARAM)&w);
+            if (w) bma_press_keys(session, w, elapsed());
+        }
+
         if (tick % 5 == 0) EnumWindows(report_window, 0);
         if (tick % 10 == 0 && frames != reported) {
             reported = frames;
@@ -755,8 +766,11 @@ static void read_settings(void)
     _snwprintf(path, BMA_PATH, L"%ls\\config.txt", session);
     f = _wfopen(path, L"rb");
     if (!f) return;
-    while (fgets(line, sizeof line, f))
+    while (fgets(line, sizeof line, f)) {
         if (!strncmp(line, "shot_ms=", 8) && nshots < MAX_SHOTS) shots[nshots++] = strtoull(line + 8, NULL, 10);
+        if (!strncmp(line, "key=", 4)) bma_add_key(line + 4);
+        if (!strncmp(line, "silent=1", 8)) silent = 1;
+    }
     fclose(f);
 }
 
@@ -795,6 +809,7 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, void *reserved)
     void *cookie;
     if (reg) reg(0, on_dll, NULL, &cookie);
     patch_modules();
+    if (silent) bma_silence(session);
 
     CloseHandle(CreateThread(NULL, 0, watch, NULL, 0, NULL));
     /* Our parent may be waiting for this. The handle stays open so that the

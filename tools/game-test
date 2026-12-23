@@ -95,14 +95,24 @@ def build():
 
 
 def wineserver(engine, prefix, *args, timeout=30):
-    env = dict(os.environ, WINEPREFIX=str(prefix))
-    try:
-        return subprocess.run(
-            [str(engine / "bin/wineserver"), *args],
-            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout,
-        ).returncode
-    except subprocess.TimeoutExpired:
-        return None
+    """What wineserver -k0, -k and -w do, without running it outside the sandbox."""
+    info = os.stat(prefix)
+    lock = f"/private/tmp/.wine-{os.getuid()}/server-{info.st_dev:x}-{info.st_ino:x}/lock"
+    def pids():
+        out = subprocess.run(["/usr/sbin/lsof", "-t", lock], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True).stdout
+        return [int(p) for p in out.split()]
+    if args == ("-k0",):
+        return 0 if pids() else 1
+    if args == ("-k",):
+        for pid in pids():
+            os.kill(pid, signal.SIGTERM)
+        return 0
+    end = time.monotonic() + timeout
+    while pids():
+        if time.monotonic() > end:
+            return None
+        time.sleep(0.2)
+    return 0
 
 
 def server_running(engine, prefix):

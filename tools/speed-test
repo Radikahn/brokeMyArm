@@ -70,7 +70,7 @@ SCENES = {
 }
 # Small programs from tests/speed, each as 32 and 64-bit, with what they need to link.
 DIRECT3D = ["-ld3d11", "-ldxgi", "-ld3dcompiler_47", "-luuid", "-lgdi32", "-luser32"]
-PROGRAMS = {"sync": [], "calls": [], "x87": [], "draw": DIRECT3D, "shaders": DIRECT3D, "start": DIRECT3D}
+PROGRAMS = {"jobs": ["-lwinmm"], "sync": [], "calls": [], "x87": [], "draw": DIRECT3D, "shaders": DIRECT3D, "start": DIRECT3D}
 SCENES.update({f"{name}-{bits}": {"program": name, "bits": bits} for name in PROGRAMS for bits in (32, 64)})
 
 
@@ -105,7 +105,7 @@ QUIET_WINE = dict(os.environ, WINEDEBUG="-all", WINEDLLOVERRIDES="mscoree,mshtml
 def make_prefix(engine, run):
     subprocess.run([str(ROOT / "tools/sandbox/sandboxed-wine"), "--engine", str(engine), "--run-dir", str(run), "--", "wineboot", "-u"],
                    env=QUIET_WINE, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    subprocess.run([str(engine / "bin/wineserver"), "-w"], env=dict(os.environ, WINEPREFIX=str(run / "prefix")))
+    load("game-test").wineserver(engine, run / "prefix", "-w")
 
 
 def install_most_wanted(engine):
@@ -154,6 +154,19 @@ def refresh_rate():
     return graphics.CGDisplayModeGetRefreshRate(mode) if mode else None
 
 
+class Usage(ctypes.Structure):
+    """rusage_info_v0"""
+    _fields_ = [("uuid", ctypes.c_uint8 * 16)] + [(name, ctypes.c_uint64) for name in (
+        "user", "system", "package_wakeups", "wakeups", "pageins", "wired", "resident", "footprint", "started", "ended")]
+
+
+def memory(pid):
+    """What Activity Monitor shows for a process, in MB."""
+    usage = Usage()
+    failed = ctypes.CDLL(None).proc_pid_rusage(pid, 0, ctypes.byref(usage))
+    return 0 if failed else usage.footprint / 1e6
+
+
 # Work that the game causes in programs of the Mac.
 HELPERS = {"WindowServer", "coreaudiod", "MTLCompilerService", "kernel_task"}
 
@@ -170,6 +183,8 @@ def sample(quiet, start, scene, game_test, engine, prefix, found):
     before = quiet.processor_times()
     wait_until((first + last) / 2)
     found["refreshRate"] = refresh_rate()
+    used = [memory(pid) for pid in ours - {os.getpid()}]
+    found["gameMB"], found["wineMB"] = max(used, default=0), sum(used)
     wait_until(last)
     busy, shares = quiet.cores_between(before, quiet.processor_times())
     game = {key: share for key, share in shares.items() if key[0] in ours or key[1] in HELPERS}
@@ -230,6 +245,7 @@ def run_most_wanted(side, scene_name, cold, out):
     answer = report_of(out / "output.log", facts)
     events = [json.loads(line) for line in (out / "events.log").read_text(errors="replace").splitlines() if '"first_present"' in line]
     return {"firstPictureMS": events[0].get("at_ms") if events else None, "report": answer.get("report"), "missingFrames": answer["missingFrames"], "otherCores": round(found["other"], 2),
+            "gameMB": found["gameMB"], "wineMB": found["wineMB"],
             "disturbed": found.get("disturbed"), "problem": "; ".join(problems) or None,
             "pictures": [picture["path"] for picture in details["pictures"]]}
 
@@ -283,12 +299,11 @@ def run_small(side, scene_name, cold, out):
         env=dict(QUIET_WINE, **dict(item.split("=", 1) for item in side["settings"])), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     status, text = ran.returncode, ran.stdout.decode(errors="replace")
     (out / "output.log").write_text(text)
-    server = [str(engine / "bin/wineserver")]
-    environment = dict(os.environ, WINEPREFIX=str(run / "prefix"))
     after = quiet.processor_times()
+    wineserver = load("game-test").wineserver
     if status:
-        subprocess.run([*server, "-k"], env=environment)
-    subprocess.run([*server, "-w"], env=environment)
+        wineserver(engine, run / "prefix", "-k")
+    wineserver(engine, run / "prefix", "-w")
     values = {name: [float(value), unit] for name, value, unit in re.findall(r"^speed: (\S+) (\S+) (\S+)\r?$", text, re.M)}
     for shown in re.findall(r"^first picture: ([0-9.]+)", text, re.M):
         values["start-to-first-picture"] = [float(shown) - began * 1000, "ms"]
@@ -331,6 +346,8 @@ NUMBERS = [
     ("graphics chip, ms", lambda r: r["report"]["gpuMS"], 2, False),
     ("the game, cores", lambda r: r["report"]["processorShares"].get(r["report"]["program"], 0), 2, False),
     ("start to picture, ms", lambda r: r["firstPictureMS"] or 0, 0, False),
+    ("memory of the game, MB", lambda r: r.get("gameMB") or 0, 0, False),
+    ("memory of all of Wine, MB", lambda r: r.get("wineMB") or 0, 0, False),
     ("wineserver, cores", lambda r: r["report"]["processorShares"].get("wineserver", 0), 2, False),
 ]
 

@@ -1,0 +1,90 @@
+#!/usr/bin/python3
+"""Measures everything on two engines, one thing after the other, with nobody watching,
+and writes one table. Takes about an hour and a half on a quiet Mac.
+
+    tests/speed/compare-engines ENGINE_DIR OTHER_ENGINE_DIR [ARGUMENTS FOR tools/speed-test...]
+
+If the Mac doesn't get quiet, or stops being quiet, it exits with 75. Start it again then:
+what is done is skipped. Results are in $BMA_CACHE/speed-results/ENGINE-and-OTHER, the table
+is table.md there, and is written after each step. "--busy --runs 1" tries it out, and
+BMA_STEPS="jobs-64|circles" leaves out steps whose names don't match.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.dont_write_bytecode = True
+loader = SourceFileLoader("speed_test", str(ROOT / "tools/speed-test"))
+speed_test = module_from_spec(spec_from_loader(loader.name, loader))
+loader.exec_module(speed_test)
+
+STEPS = [(f"{name}-{bits}", f"{name}-{bits}", []) for name in ("jobs", "sync", "calls", "x87", "draw", "shaders", "start") for bits in (32, 64)]
+STEPS += [("Most Wanted, circles, warm", "mw-circles", []), ("Most Wanted, drive, warm", "mw-drive", []),
+          ("Most Wanted, drive, first time", "mw-drive", ["--cold"])]
+
+
+def write_table(done, path, names):
+    lines = [f"| What | {names[0]} | {names[1]} | Difference |", "|---|---|---|---|"]
+    notes = []
+    for title, _, _ in STEPS:
+        if title not in done:
+            continue
+        sides = json.loads(Path(done[title]).read_text())["sides"]
+        runs = [[run for run in side["runs"] if speed_test.counts(run)] for side in sides]
+        for name, side, good in zip(names, sides, runs):
+            for run in side["runs"]:
+                if run not in good:
+                    notes.append(f"- {title}, {name}: a run doesn't count: {run.get('problem')}")
+                elif not speed_test.is_quiet(run):
+                    notes.append(f"- {title}, {name}: **the Mac wasn't quiet**: {run.get('disturbed') or 'started on a busy Mac'}")
+        if not all(runs):
+            lines.append(f"| {title} | {'' if runs[0] else 'failed'} | {'' if runs[1] else 'failed'} | |")
+            continue
+        for what, value, digits, more_is_better in speed_test.numbers(runs[0][0]):
+            columns = [[value(run) for run in side] for side in runs]
+            shown = [f"{sum(c) / len(c):.{digits}f} ({min(c):.{digits}f} to {max(c):.{digits}f})" for c in columns]
+            lines.append(f"| {title}: {what} | {shown[0]} | {shown[1]} | {speed_test.verdict(*columns, more_is_better)} |")
+    path.write_text("\n".join(lines + ["", "Average, and the lowest and highest run.", ""] + notes) + "\n")
+
+
+def main():
+    if len(sys.argv) < 3:
+        sys.exit(__doc__)
+    engines, more = [Path(p).resolve() for p in sys.argv[1:3]], sys.argv[3:]
+    names = [engine.name for engine in engines]
+    out = speed_test.RESULTS / (" and ".join(names) + (" busy" if "--busy" in more else "")).replace(" ", "-")
+    out.mkdir(parents=True, exist_ok=True)
+    state = out / "done.json"
+    done = json.loads(state.read_text()) if state.exists() else {}
+    failed = False
+    for title, scene, extra in STEPS:
+        if title in done or not re.search(os.environ.get("BMA_STEPS", ""), title):
+            continue
+        print(time.strftime("%H:%M"), title, file=sys.stderr, flush=True)
+        with open(out / "log.txt", "a") as log:
+            ran = subprocess.run([str(ROOT / "tools/speed-test"), "run", scene, "--engine", str(engines[0]), "--engine", str(engines[1]),
+                                  "--label", "engines", *extra, *more], stdout=subprocess.PIPE, stderr=log, universal_newlines=True)
+            log.write(ran.stdout)
+        if ran.returncode == 75:
+            print("The Mac isn't quiet. Start this again later.", file=sys.stderr)
+            sys.exit(75)
+        last = (ran.stdout.strip().splitlines() or [""])[-1]
+        if ran.returncode or not last.endswith(".json"):
+            print(f"  failed with status {ran.returncode}, see {out / 'log.txt'}", file=sys.stderr)
+            failed = True
+            continue
+        done[title] = last
+        state.write_text(json.dumps(done, indent=1))
+        write_table(done, out / "table.md", names)
+    print(out / "table.md")
+    sys.exit(failed)
+
+
+main()

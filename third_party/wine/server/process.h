@@ -68,6 +68,8 @@ struct process
     unsigned int         is_terminating:1;/* is process terminating? */
     unsigned int         is_launcher:1;   /* does it belong to a game launcher? */
     unsigned int         is_windows:1;    /* is it one of Windows' own programs? */
+    unsigned int         is_gone:1;       /* has its Unix process ended? */
+    unsigned int         kept_ids;        /* first of the thread ids to free when it has ended */
     data_size_t          imagelen;        /* length of image path in bytes */
     WCHAR               *image;           /* main exe image full path */
     struct job          *job;             /* job object associated with this process */
@@ -102,6 +104,7 @@ struct process
 
 extern unsigned int alloc_ptid( void *ptr );
 extern void free_ptid( unsigned int id );
+extern void free_thread_id( struct process *process, unsigned int id );
 extern void *get_ptid_entry( unsigned int id );
 extern struct process *create_process( int fd, struct process *parent, unsigned int flags,
                                        const struct startup_info_data *info,

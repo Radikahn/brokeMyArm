@@ -276,6 +276,19 @@ struct msync_wait
     int          count;
 };
 
+/* The objects of a wait, named in the thread data as long as it lasts, for
+ * msync_abort_thread(). A bit of taken says that this wait may have taken the
+ * mutex, if it belongs to the thread, and the one of abandoned that it was
+ * abandoned before. Both are set before the mutex is taken. */
+struct msync_take
+{
+    const int   *objs;
+    void        *objs_shm[MAXIMUM_WAIT_OBJECTS];
+    int          count;
+    ULONG64      taken;
+    ULONG64      abandoned;
+};
+
 static inline mach_msg_return_t server_register_wait( struct thread_data *data, const struct msync_wait *wait )
 {
     const int *objs = wait->objs;
@@ -547,10 +560,13 @@ static NTSTATUS msync_wait_multiple( const int *objs, void **objs_shm, const uns
     return STATUS_SUCCESS;
 }
 
+static void put_back_mutexes( const struct msync_take *take, int current_tid );
+
 /* called by abort_thread() for a thread that is killed */
 void msync_abort_thread( struct thread_data *data )
 {
     if (data->msync_wait) server_remove_wait( data, data->msync_wait );
+    if (data->msync_take) put_back_mutexes( data->msync_take, data->tid );
 }
 
 /* The server decides: it reads WINEMSYNC (see do_msync() in server/msync.c)
@@ -854,6 +870,52 @@ static inline BOOL signal_all( void *shm, unsigned int shm_idx )
     return TRUE;
 }
 
+/* Put back the mutexes that a wait of a killed thread has taken. The server
+ * may be doing the same, so only the one that changes the owner wakes others. */
+static void put_back_mutexes( const struct msync_take *take, int current_tid )
+{
+    int i;
+
+    for (i = 0; i < take->count; i++)
+    {
+        struct mutex *mutex = take->objs_shm[i];
+        int tid = current_tid, free = ~0;
+
+        if (mutex->msync_type != MSYNC_MUTEX) continue;
+        /* the wait never returned, so nobody has left the mutex abandoned */
+        if (((take->taken >> i) & 1) && !((take->abandoned >> i) & 1)) free = 0;
+        if (__atomic_compare_exchange_n( &mutex->tid, &tid, free, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ))
+            signal_all( mutex, take->objs[i] );
+    }
+}
+
+/* Take a mutex whose owner is tid, 0 or ~0 for an abandoned one.
+ *
+ * The server frees the mutexes of a thread when it kills it, but the thread
+ * runs on until its signal arrives, and freeing a mutex can wake just this
+ * thread. The server doesn't look again, so a killed thread must not keep one:
+ * the server first marks the thread and then looks at the mutexes, and we take
+ * the mutex first and then look at the mark, so one of the two always notices. */
+static inline BOOL take_mutex( struct msync_take *take, int i, int tid, int current_tid )
+{
+    struct mutex *mutex = take->objs_shm[i];
+    const ULONG64 bit = (ULONG64)1 << i;
+
+    if (tid) take->abandoned |= bit;
+    else take->abandoned &= ~bit;
+    take->taken |= bit;
+    __atomic_signal_fence( __ATOMIC_SEQ_CST );
+
+    if (!__atomic_compare_exchange_n( &mutex->tid, &tid, current_tid, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ))
+        return FALSE;
+
+    if (__atomic_load_n( shm_tid_map + current_tid + MSYNC_TID_KILLED, __ATOMIC_SEQ_CST ))
+        abort_thread( 0 );  /* puts it back */
+
+    mutex->count = 1;
+    return TRUE;
+}
+
 NTSTATUS msync_release_semaphore_obj( int obj, ULONG count, ULONG *prev_count )
 {
     struct semaphore *semaphore = get_shm( obj );
@@ -978,11 +1040,18 @@ NTSTATUS msync_release_mutex_obj( int obj, LONG *prev_count )
     /* the previous mutant count, as NtQueryMutant reports it */
     if (prev_count) *prev_count = 1 - mutex->count;
 
-    if (!--mutex->count)
+    if (mutex->count == 1)
     {
-        __atomic_store_n( &mutex->tid, 0, __ATOMIC_SEQ_CST );
+        int tid = GetCurrentThreadId();
+
+        /* When this thread has just been killed, the server has freed the mutex
+         * and it can belong to someone else by now. So don't touch the count,
+         * which means nothing in a free mutex. */
+        if (!__atomic_compare_exchange_n( &mutex->tid, &tid, 0, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ))
+            return STATUS_MUTANT_NOT_OWNED;
         signal_all( (void *)mutex, obj );
     }
+    else mutex->count--;
 
     return STATUS_SUCCESS;
 }
@@ -990,10 +1059,12 @@ NTSTATUS msync_release_mutex_obj( int obj, LONG *prev_count )
 NTSTATUS msync_query_mutex_obj( int obj, MUTANT_BASIC_INFORMATION *info )
 {
     struct mutex *mutex = get_shm( obj );
+    int tid = __atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST );
 
-    info->CurrentCount = 1 - mutex->count;
-    info->OwnedByCaller = (mutex->tid == GetCurrentThreadId());
-    info->AbandonedState = (mutex->tid == ~0);
+    /* the count of a free mutex can be left from its last owner */
+    info->CurrentCount = (tid && tid != ~0) ? 1 - mutex->count : 1;
+    info->OwnedByCaller = (tid == GetCurrentThreadId());
+    info->AbandonedState = (tid == ~0);
 
     return STATUS_SUCCESS;
 }
@@ -1020,13 +1091,11 @@ static NTSTATUS do_single_wait( int obj, void *obj_shm, int alert_obj, void *ale
     return status;
 }
 
-NTSTATUS msync_wait_objs( const DWORD count, const int *objs, BOOLEAN wait_any,
-                          int alert_obj, const LARGE_INTEGER *timeout )
+static NTSTATUS wait_objs( struct msync_take *take, const DWORD count, const int *objs, BOOLEAN wait_any,
+                           int alert_obj, const LARGE_INTEGER *timeout )
 {
-    static const LARGE_INTEGER zero = {0};
-
     int current_tid = 0;
-    void *objs_shm[MAXIMUM_WAIT_OBJECTS];
+    void **objs_shm = take->objs_shm;
     unsigned int pulse_seen[MAXIMUM_WAIT_OBJECTS];  /* the events' pulse words */
     int *alert_obj_shm = NULL;
     int single_wait = 0;
@@ -1068,6 +1137,8 @@ NTSTATUS msync_wait_objs( const DWORD count, const int *objs, BOOLEAN wait_any,
         if (is_event( objs_shm[i] ))
             pulse_seen[i] = __atomic_load_n( &((struct event *)objs_shm[i])->pulse, __ATOMIC_SEQ_CST );
     }
+    __atomic_signal_fence( __ATOMIC_SEQ_CST );
+    take->count = count;
 
     if (wait_any || count <= 1)
     {
@@ -1111,17 +1182,9 @@ NTSTATUS msync_wait_objs( const DWORD count, const int *objs, BOOLEAN wait_any,
                         return i;
                     }
 
-                    tid = 0;
-                    if (__atomic_compare_exchange_n(&mutex->tid, &tid, current_tid, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
-                    {
-                        mutex->count = 1;
-                        return i;
-                    }
-                    else if (tid == ~0 && __atomic_compare_exchange_n(&mutex->tid, &tid, current_tid, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
-                    {
-                        mutex->count = 1;
-                        return STATUS_ABANDONED_WAIT_0 + i;
-                    }
+                    tid = __atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST );
+                    if ((!tid || tid == ~0) && take_mutex( take, i, tid, current_tid ))
+                        return tid ? STATUS_ABANDONED_WAIT_0 + i : i;
 
                     break;
                 }
@@ -1203,12 +1266,10 @@ NTSTATUS msync_wait_objs( const DWORD count, const int *objs, BOOLEAN wait_any,
 
         while (1)
         {
+tryagain:
             /* the mutexes that this pass takes, and those of them that were
              * abandoned, one bit for each object */
-            ULONG64 taken, abandoned;
-
-tryagain:
-            taken = abandoned = 0;
+            take->taken = take->abandoned = 0;
 
             /* First step: try to wait on each object in sequence. */
 
@@ -1282,11 +1343,8 @@ tryagain:
                         break;
                     if (tid && tid != ~0)
                         goto tooslow;
-                    if (__sync_val_compare_and_swap( &mutex->tid, tid, current_tid ) != tid)
+                    if (!take_mutex( take, i, tid, current_tid ))
                         goto tooslow;
-                    taken |= (ULONG64)1 << i;
-                    if (tid == ~0)
-                        abandoned |= (ULONG64)1 << i;
                     break;
                 }
                 case MSYNC_SEMAPHORE:
@@ -1319,18 +1377,18 @@ tryagain:
                 }
             }
 
-            /* If we got here, we successfully waited on every object.
-             * Make sure to let ourselves know that we grabbed the mutexes. */
+            /* If we got here, we successfully waited on every object. Count
+             * the wait for the mutexes that the thread owned before it. */
             for (i = 0; i < count; i++)
             {
-                if (((struct mutex *)objs_shm[i])->msync_type == MSYNC_MUTEX)
+                if (((struct mutex *)objs_shm[i])->msync_type == MSYNC_MUTEX && !((take->taken >> i) & 1))
                 {
                     struct mutex *mutex = (struct mutex *)objs_shm[i];
                     mutex->count++;
                 }
             }
 
-            if (abandoned) return STATUS_ABANDONED;
+            if (take->abandoned) return STATUS_ABANDONED;
 
             return STATUS_SUCCESS;
 
@@ -1345,11 +1403,13 @@ tooslow:
                 case MSYNC_MUTEX:
                 {
                     struct mutex *mutex = (struct mutex *)objs_shm[i];
+                    int tid = current_tid;
 
                     /* one that the thread owned before the wait stays its own */
-                    if (!((taken >> i) & 1)) break;
-                    __atomic_store_n( &mutex->tid, ((abandoned >> i) & 1) ? ~0 : 0, __ATOMIC_SEQ_CST );
-                    signal_all( mutex, objs[i] );
+                    if (!((take->taken >> i) & 1)) break;
+                    if (__atomic_compare_exchange_n( &mutex->tid, &tid, ((take->abandoned >> i) & 1) ? ~0 : 0,
+                                                     0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ))
+                        signal_all( mutex, objs[i] );
                     break;
                 }
                 case MSYNC_SEMAPHORE:
@@ -1378,15 +1438,46 @@ tooslow:
     assert(0);  /* shouldn't reach here... */
 
 userapc:
-    /* We have to make a server call anyway to get the APC to execute, so just
-     * delegate down to server_wait(). */
-    ret = server_wait( NULL, 0, SELECT_INTERRUPTIBLE | SELECT_ALERTABLE, &zero );
+    return STATUS_USER_APC;
+}
 
-    /* This can happen if we received a system APC, and the APC fd was woken up
-     * before we got SIGUSR1. poll() doesn't return EINTR in that case. The
-     * right thing to do seems to be to return STATUS_USER_APC anyway. */
-    if (ret == STATUS_TIMEOUT) ret = STATUS_USER_APC;
-    return ret;
+NTSTATUS msync_wait_objs( const DWORD count, const int *objs, BOOLEAN wait_any,
+                          int alert_obj, const LARGE_INTEGER *timeout )
+{
+    static const LARGE_INTEGER zero = {0};
+    struct thread_data *data = get_thread_data();
+    struct msync_take take;
+    LARGE_INTEGER end;
+    NTSTATUS status;
+
+    /* A fault on the program's memory leaves the system call at once, and the
+     * thread data would go on naming our stack. So nothing between the two
+     * changes to msync_take touches such memory. */
+    if (timeout) end = *timeout;
+
+    take.objs = objs;
+    take.count = 0;
+    take.taken = take.abandoned = 0;
+    __atomic_signal_fence( __ATOMIC_SEQ_CST );
+    data->msync_take = &take;
+    __atomic_signal_fence( __ATOMIC_SEQ_CST );
+    status = wait_objs( &take, count, objs, wait_any, alert_obj, timeout ? &end : NULL );
+    __atomic_signal_fence( __ATOMIC_SEQ_CST );
+    data->msync_take = NULL;
+    __atomic_signal_fence( __ATOMIC_SEQ_CST );
+
+    if (status == STATUS_USER_APC)
+    {
+        /* We have to make a server call anyway to get the APC to execute, so just
+         * delegate down to server_wait(). */
+        status = server_wait( NULL, 0, SELECT_INTERRUPTIBLE | SELECT_ALERTABLE, &zero );
+
+        /* This can happen if we received a system APC, and the APC fd was woken up
+         * before we got SIGUSR1. poll() doesn't return EINTR in that case. The
+         * right thing to do seems to be to return STATUS_USER_APC anyway. */
+        if (status == STATUS_TIMEOUT) status = STATUS_USER_APC;
+    }
+    return status;
 }
 
 #else /* __APPLE__ */

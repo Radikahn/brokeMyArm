@@ -29,6 +29,11 @@ extern void msync_abort_thread( struct thread_data *data );
 /* slot indices have 28 bits; messages use the bits above as flags */
 #define MSYNC_MAX_SLOTS (1u << 28)
 
+/* In the shared memory for the threads, each thread has the word at its ID to
+ * sleep on. IDs are multiples of 4, and the word this far after it says that
+ * the thread is killed. server/msync.h has the same value. */
+#define MSYNC_TID_KILLED 1
+
 /* Operations on the clients' references, sent to wineserver's message
  * thread with the operation in msgh_id bits 8 and up, the low byte 0, and
  * the process id and slot index as the body. server/msync.h has the same

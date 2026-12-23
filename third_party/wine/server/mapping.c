@@ -487,6 +487,7 @@ static int add_process_view( struct thread *thread, struct memory_view *view )
             process->imagelen = name.len;
         process->image_info = view->image;
         process->image_info.base = view->base;
+        init_process_role( process );
         list_add_head( &process->views, &view->entry );
         return 1;
     }

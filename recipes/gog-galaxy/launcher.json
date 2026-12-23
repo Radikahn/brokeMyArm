@@ -8,6 +8,7 @@
     "C:\\Program Files\\GOG Galaxy\\GalaxyClient.exe",
     "C:\\Program Files (x86)\\GOG Galaxy\\GalaxyClient.exe"
   ],
+  "ownPrograms": ["GalaxyClient.exe", "GalaxyClient Helper.exe", "GalaxyClientService.exe", "GalaxyCommunication.exe"],
   "playArguments": ["/command=runGame", "/gameId={id}", "/path={folder}"],
   "quitArguments": ["/command=shutdown"],
   "library": {

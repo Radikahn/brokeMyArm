@@ -8,6 +8,7 @@
     "C:\\Program Files\\Electronic Arts\\EA Desktop\\EA Desktop\\EALauncher.exe",
     "C:\\Program Files\\Electronic Arts\\EA Desktop\\EA Desktop\\EADesktop.exe"
   ],
+  "ownPrograms": ["EABackgroundService.exe", "EACefSubProcess.exe", "EADesktop.exe", "EALauncher.exe", "EALocalHostSvc.exe"],
   "playArguments": ["origin2://game/launch?offerIds={id}&autoDownload=1"],
   "worksInSandbox": true,
   "library": {

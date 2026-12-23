@@ -66,6 +66,8 @@ struct process
     unsigned int         is_system:1;     /* is it a system process? */
     unsigned int         debug_children:1;/* also debug all child processes */
     unsigned int         is_terminating:1;/* is process terminating? */
+    unsigned int         is_launcher:1;   /* does it belong to a game launcher? */
+    unsigned int         is_windows:1;    /* is it one of Windows' own programs? */
     data_size_t          imagelen;        /* length of image path in bytes */
     WCHAR               *image;           /* main exe image full path */
     struct job          *job;             /* job object associated with this process */
@@ -125,6 +127,9 @@ extern void kill_console_processes( struct thread *renderer, int exit_code );
 extern void detach_debugged_processes( struct debug_obj *debug_obj, int exit_code );
 extern void enum_processes( int (*cb)(struct process*, void*), void *user);
 extern void set_process_base_priority( struct process *process, int base_priority );
+extern void init_process_role( struct process *process );
+extern void set_launchers_step_back( int step_back );
+extern int is_process_stepping_back( const struct process *process );
 
 /* console functions */
 extern struct thread *console_get_renderer( struct console *console );

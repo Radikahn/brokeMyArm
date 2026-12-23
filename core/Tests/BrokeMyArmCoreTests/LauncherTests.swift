@@ -8,6 +8,7 @@ struct LauncherTests {
         {"version": 1, "id": "moonbase", "name": "Moonbase", "page": "https://moonbase.example/get",
          "installer": {"fileNames": ["MoonbaseSetup.exe"], "arguments": ["/start"]},
          "programs": ["C:\\\\Program Files\\\\Moonbase\\\\new.exe", "C:\\\\Program Files\\\\Moonbase\\\\moonbase.exe"],
+         "ownPrograms": ["moonbase.exe"],
          "arguments": ["-quiet"], "playArguments": ["-play", "moon://{id}"], "quitArguments": ["-shutdown"],
          "library": {"format": "steam", "folder": "C:\\\\Program Files\\\\Moonbase", "hidden": ["7"]},
          "browserArguments": {"moonweb.exe": "--one --two=\\"a b\\""},
@@ -51,6 +52,7 @@ struct LauncherTests {
         for file in files {
             let recipe = try LauncherRecipe(data: Data(contentsOf: file))
             #expect(recipe.id == file.deletingLastPathComponent().lastPathComponent)
+            #expect(recipe.programs.allSatisfy { path in recipe.ownPrograms.contains { path.lowercased().hasSuffix("\\" + $0.lowercased()) } })
         }
         let recipes = RecipeStore(directory: folder)
         #expect(recipes.launcher(installedBy: URL(filePath: "/x/SteamSetup (1).exe"))?.id == "steam")
@@ -62,6 +64,7 @@ struct LauncherTests {
     @Test(arguments: [
         ("\"version\": 1", "\"version\": 2"), ("https://moonbase.example/get", "http://moonbase.example"), ("\"id\": \"moonbase\"", "\"id\": \"../x\""),
         ("moon://{id}", "moon://"), ("\"arguments\": [\"-quiet\"]", "\"argumnets\": []"), ("moonweb.exe", "a\\\\moonweb.exe"),
+        ("[\"moonbase.exe\"]", "[\"a\\\\moonbase.exe\"]"),
         ("HKEY_CURRENT_USER\\\\Software\\\\Moonbase\", \"name\": \"Path", "HKEY_USERS\\\\x]\", \"name\": \"Path"), ("\"MOON\"", "\"WINEPREFIX\""),
         ("C:\\\\\\\\Program Files\\\\\\\\Moonbase\\\\\\\\new.exe".replacing("\\\\\\\\", with: "\\\\"), "D:\\\\new.exe"),
     ])
@@ -77,7 +80,8 @@ struct LauncherTests {
             "Windows Registry Editor Version 5.00", "",
             #"[HKEY_CURRENT_USER\Software\Moonbase]"#, #""Path"="C:\\Games""#, "",
             #"[HKEY_CURRENT_USER\Software\Moonbase]"#, #""Count"=dword:00000102"#, "",
-            #"[HKEY_CURRENT_USER\Software\Wine\AppDefaults\moonweb.exe]"#, #""BrowserArguments"="--one --two=\"a b\"""#, "", "",
+            #"[HKEY_CURRENT_USER\Software\Wine\AppDefaults\moonweb.exe]"#, #""BrowserArguments"="--one --two=\"a b\"""#, "",
+            #"[HKEY_CURRENT_USER\Software\Wine\AppDefaults\moonbase.exe]"#, #""StepsBack"="y""#, "", "",
         ].joined(separator: "\r\n"))
     }
 

@@ -8,6 +8,7 @@
     "C:\\Program Files (x86)\\Battle.net\\Battle.net.exe",
     "C:\\Program Files (x86)\\Battle.net\\Battle.net Launcher.exe"
   ],
+  "ownPrograms": ["Agent.exe", "Battle.net.exe", "Battle.net Helper.exe", "Battle.net Launcher.exe"],
   "playArguments": ["--exec=launch {id}"],
   "quitArguments": ["--exec=shutdown"],
   "library": {

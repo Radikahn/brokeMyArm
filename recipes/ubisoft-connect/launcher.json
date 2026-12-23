@@ -8,6 +8,7 @@
     "C:\\Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\UbisoftConnect.exe",
     "C:\\Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\upc.exe"
   ],
+  "ownPrograms": ["UbisoftConnect.exe", "upc.exe", "UplayWebCore.exe", "UplayService.exe"],
   "playArguments": ["uplay://launch/{id}/0"],
   "library": {
     "format": "registry",

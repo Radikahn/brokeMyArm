@@ -26,6 +26,7 @@ $bma game play "My Game"              # with the settings it has in the app
 $bma game settings "My Game" Reverb off
 $bma game window "My Game" 1280x720 --full-screen     # --no-full-screen for a window of any size
 $bma game window "My Game" --frame-rate                # Metal's overlay, for games that DXMT draws
+$bma game window "My Game" --limit 60                  # at most 60 frames a second, for those games
 $bma game add ~/Games/MyGame --copy-to /Volumes/Games    # copies to a folder of your choice, seen as a drive
 $bma game add /Volumes/Games/MyGame --in-place           # plays it where it is, without a copy
 $bma game install ~/Discs/setup.exe --folder /Volumes/Games/Installed   # the installer can install there

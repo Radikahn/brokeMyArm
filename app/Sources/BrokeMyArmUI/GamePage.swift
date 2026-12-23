@@ -161,6 +161,7 @@ public struct GamePage: View {
             }
             methods
             frameRate
+            frameRateLimit
         }
     }
 
@@ -192,6 +193,20 @@ public struct GamePage: View {
                         Text("Records the next time you play.")
                     }
                 }
+            }
+        }
+    }
+
+    /// Only where it can work, or to take it away again.
+    @ViewBuilder private var frameRateLimit: some View {
+        if let advice {
+            let problem = advice.frameRateLimitProblem(entry.game, in: entry.bottle.settings)
+            if problem == nil || entry.game.frameRateLimit != nil {
+                Picker("Frame rate limit", selection: Binding { entry.game.frameRateLimit } set: { new in model.update(entry.id) { $0.frameRateLimit = new } }) {
+                    Text("The Game's Own").tag(Int?.none)
+                    ForEach(Game.frameRateLimits, id: \.self) { Text("\($0) frames a second").tag(Int?.some($0)) }
+                }
+                if let problem { FootNote(text: problem, isWarning: true) }
             }
         }
     }

@@ -430,23 +430,27 @@ struct GameCommand: AsyncParsableCommand {
         @Argument(help: "The size the game sees, such as 1280x720, or \"game\".") var size: String?
         @Flag(inversion: .prefixedNo, help: "Start in full screen, or in a window.") var fullScreen: Bool?
         @Flag(inversion: .prefixedNo, help: "Show Metal's overlay with the frame rate. Only for a game that DXMT draws.") var frameRate: Bool?
+        @Option(help: "The most frames a second: 30, 60, 120, or \"game\" for no limit of ours. Only for a game that DXMT draws.") var limit: String?
         @Option(help: "The bottle it's in, when several games have this name.") var bottle: String?
 
         func validate() throws {
             if let size, size != "game", DesktopSize(size)?.isValid != true { throw ValidationError("\"\(size)\" isn't a size such as 1280x720, or \"game\".") }
+            let limits = ["game"] + Game.frameRateLimits.map(String.init)
+            if let limit, !limits.contains(limit) { throw ValidationError("--limit can be: \(limits.joined(separator: ", ")).") }
         }
 
         func run() async throws {
             let match = try GameCommand.find(game, bottle: bottle)
             var current = match.game
-            if size != nil || fullScreen != nil || frameRate != nil {
+            if size != nil || fullScreen != nil || frameRate != nil || limit != nil {
                 if fullScreen == true && (size.map { $0 == "game" } ?? (current.desktop == nil)) {
                     throw ValidationError("Full screen needs a window size, such as: bma game window \"\(current.name)\" 1280x720 --full-screen")
                 }
-                current = try await workspace.bottles.updateGame(current.id, in: match.bottle.id) { [size, fullScreen, frameRate] game in
+                current = try await workspace.bottles.updateGame(current.id, in: match.bottle.id) { [size, fullScreen, frameRate, limit] game in
                     if let size { game.desktop = DesktopSize(size) }
                     if let fullScreen { game.startsInFullScreen = fullScreen }
                     if let frameRate { game.showsFrameRate = frameRate }
+                    if let limit { game.frameRateLimit = Int(limit) }
                 }
             }
             let engine = try? workspace.engines.engine(match.bottle.settings.engine)
@@ -454,6 +458,11 @@ struct GameCommand: AsyncParsableCommand {
                 print("Frame rate: shown")
                 if let program = match.bottle.macURL(windowsPath: current.program).flatMap({ try? WindowsProgram(url: $0) }),
                    let problem = MethodAdvice(program: program, engine: engine).frameRateProblem(current, in: match.bottle.settings) { printError("Note: \(problem)") }
+            }
+            if let frameRateLimit = current.frameRateLimit {
+                print("Frame rate limit: \(frameRateLimit)")
+                if let program = match.bottle.macURL(windowsPath: current.program).flatMap({ try? WindowsProgram(url: $0) }),
+                   let problem = MethodAdvice(program: program, engine: engine).frameRateLimitProblem(current, in: match.bottle.settings) { printError("Note: \(problem)") }
             }
             guard let desktop = current.desktop else {
                 print("Window: decided by the game")

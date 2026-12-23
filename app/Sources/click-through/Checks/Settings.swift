@@ -62,9 +62,15 @@ let settingsChecks = [
         let game = game(app)
         try app.press("Show frame rate")
         try app.expect("the frame rate") { game()?.showsFrameRate == true }
+        try app.choose("30 frames a second", from: "Frame rate limit")
+        try app.expect("a limit") { game()?.frameRateLimit == 30 }
+        try app.choose("The Game's Own", from: "Frame rate limit")
+        try app.expect("no limit of ours") { game() != nil && game()?.frameRateLimit == nil }
         // With a method that can't show it, it says so and can still be turned off.
         try app.main { if let ref = app.model.selectedGame?.id { app.model.update(ref) { $0.graphicsMethod = .method(.wine) } } }
         try app.see("only shows in games that DXMT draws")
+        // A limit that isn't set isn't offered where it can't work.
+        try app.seeNo("Frame rate limit")
         try app.press("Show frame rate")
         try app.expect("no frame rate") { game()?.showsFrameRate == false }
         try app.seeNo("Show frame rate")

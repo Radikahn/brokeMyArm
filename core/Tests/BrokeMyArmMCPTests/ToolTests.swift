@@ -12,7 +12,7 @@ struct ToolTests {
         let id = try #require(bottle["games"]?.items?.first?["id"])
         let game = try await test.call("get_game", ["game": id])
         #expect(game["program"]?["type"] == "32-bit" && game["engine"] == "engine-1")
-        #expect(game["settings"] == ["program": #"C:\Games\Tiny Orbit\orbit.exe"#, "arguments": [], "method": "automatic", "window": "1280x720", "full_screen": false, "frame_rate": false])
+        #expect(game["settings"] == ["program": #"C:\Games\Tiny Orbit\orbit.exe"#, "arguments": [], "method": "automatic", "window": "1280x720", "full_screen": false, "frame_rate": false, "frame_rate_limit": "game"])
         #expect(game["other_programs"] == [#"C:\Games\Tiny Orbit\editor.exe"#])
         #expect(game["window_note"]?.text == Engine.windowCaution)
         try test.test.directory.file("engines/engine-1/engine.json", Data(#"{"manifestVersion": 1, "features": ["resizable-desktop"]}"#.utf8))
@@ -49,6 +49,19 @@ struct ToolTests {
         // Nothing else can be made to run this way.
         #expect(try await test.error("update_game", ["game": "Tiny Orbit", "program": #"C:\windows\regedit.exe"#]).contains("editor.exe"))
         #expect(try await test.error("update_game", ["game": "Tiny Orbit", "window": "big"]).contains("1280x720"))
+    }
+
+    @Test func frameRateLimit() async throws {
+        let test = try await TestServer()
+        #expect(try await test.call("update_game", ["game": "Tiny Orbit", "frame_rate_limit": "30"])["frame_rate_limit"] == "30")
+        #expect(try await test.call("get_game", ["game": "Tiny Orbit"])["settings"]?["frame_rate_limit"] == "30")
+        #expect(try test.store.game(test.ref.game, in: test.ref.bottle).frameRateLimit == 30)
+        let other = try await test.call("update_game", ["game": "Tiny Orbit", "frame_rate_limit": "60", "method": "wine"])
+        #expect(other["note"]?.text?.contains("only works in games that DXMT draws") == true)
+        // Nor can its frames be counted, so get_game doesn't offer to.
+        #expect(try await test.call("get_game", ["game": "Tiny Orbit"])["speed"]?.text?.contains("can't be measured") == true)
+        #expect(try await test.call("update_game", ["game": "Tiny Orbit", "frame_rate_limit": "game"])["frame_rate_limit"] == "game")
+        #expect(try await test.error("update_game", ["game": "Tiny Orbit", "frame_rate_limit": "45"]).contains("frame_rate_limit"))
     }
 
     @Test func frameRate() async throws {

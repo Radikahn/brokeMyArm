@@ -59,7 +59,10 @@ public struct SpeedVerdict: Hashable, Sendable {
     private static func limit(_ report: SpeedReport) -> Finding {
         // The frames of a game that a limit holds nearly all take exactly as long as it allows.
         let limits = [30, 60, 120] + [report.refreshRate?.rounded()].compactMap { $0.map(Int.init) }
-        if let limit = limits.first(where: { abs(report.medianMS * Double($0) / 1000 - 1) <= 0.02 && report.averageFPS >= 0.93 * Double($0) }) {
+        // Freezes are told apart, so what a limit holds is judged by the other frames.
+        let rest = report.seconds - (report.freezeSeconds ?? 0)
+        let betweenFreezes = report.freezeSeconds != nil && rest > 0 ? Double(report.frames - report.over50MS) / rest : report.averageFPS
+        if let limit = limits.first(where: { abs(report.medianMS * Double($0) / 1000 - 1) <= 0.02 && betweenFreezes >= 0.93 * Double($0) }) {
             return Finding(
                 cause: .nothing,
                 what: (report.over50MS > 0 ? "Apart from the freezes, nothing" : "Nothing") + " held it back: it kept to \(limit) frames a second, "

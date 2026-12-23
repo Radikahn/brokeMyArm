@@ -56,6 +56,8 @@ import Testing
         #expect(verdict.findings.map(\.cause) == [.nothing, .freezes])
         #expect(verdict.findings[0].what.hasPrefix("Apart from the freezes"))
         #expect(verdict.findings[1].what == "It froze 2 times, the longest for 0.7 seconds.")
+        // Long ones pull the average far below what the game does between them.
+        #expect(causes(try report(1000 / 60, freezes: [2500, 2500, 2500, 2500])) == [.nothing, .freezes])
     }
 
     @Test func keepsTheLastReportOfEachGameBesideTheBottle() async throws {

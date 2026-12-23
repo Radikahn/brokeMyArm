@@ -25,15 +25,32 @@ typedef struct {
 } Sample;
 
 static Thread threads[THREADS];
-static MODULEENTRY32 modules[MODULES];
-static int thread_count, module_count;
+static struct { DWORD start, size; } code[MODULES];
+static int thread_count, code_count;
 static HANDLE process;
 
-static int in_a_module(DWORD address)
+static int is_code(DWORD address)
 {
-    for (int i = 0; i < module_count; i++)
-        if (address - (DWORD)(DWORD_PTR)modules[i].modBaseAddr < modules[i].modBaseSize) return 1;
+    for (int i = 0; i < code_count; i++)
+        if (address - code[i].start < code[i].size) return 1;
     return 0;
+}
+
+/* The parts of a module that hold code, from its header. */
+static void find_code(DWORD base)
+{
+    static union { char bytes[4096]; IMAGE_DOS_HEADER dos; } header;
+    SIZE_T got;
+    if (!ReadProcessMemory(process, (void *)(DWORD_PTR)base, &header, sizeof header, &got)) return;
+    DWORD at = header.dos.e_lfanew;
+    if (header.dos.e_magic != IMAGE_DOS_SIGNATURE || at > sizeof header - sizeof(IMAGE_NT_HEADERS32)) return;
+    IMAGE_NT_HEADERS32 *nt = (void *)(header.bytes + at);
+    IMAGE_SECTION_HEADER *section = IMAGE_FIRST_SECTION(nt);
+    for (int i = 0; i < nt->FileHeader.NumberOfSections && code_count < MODULES; i++, section++) {
+        if ((char *)(section + 1) > header.bytes + sizeof header) return;
+        if (section->Characteristics & IMAGE_SCN_MEM_EXECUTE)
+            code[code_count].start = base + section->VirtualAddress, code[code_count++].size = section->Misc.VirtualSize;
+    }
 }
 
 static DWORD find(const char *name)
@@ -52,8 +69,8 @@ static void list_everything(DWORD pid)
     MODULEENTRY32 module = {.dwSize = sizeof module};
     HANDLE list = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
     check(list != INVALID_HANDLE_VALUE, "its modules can't be listed");
-    for (BOOL more = Module32First(list, &module); more && module_count < MODULES; more = Module32Next(list, &module)) {
-        modules[module_count++] = module;
+    for (BOOL more = Module32First(list, &module); more; more = Module32Next(list, &module)) {
+        find_code((DWORD)(DWORD_PTR)module.modBaseAddr);
         printf("module %08lx %08lx %s\n", (DWORD)(DWORD_PTR)module.modBaseAddr, module.modBaseSize, module.szModule);
     }
     CloseHandle(list);
@@ -124,7 +141,7 @@ int main(int argc, char **argv)
             Sample *sample = &samples[count++];
             *sample = (Sample){.round = round, .thread = threads[i].id, .eip = threads[i].eip};
             for (DWORD w = 0, n = 0; w < words && n < CALLERS; w++)
-                if (in_a_module(stack[w])) sample->callers[n++] = stack[w];
+                if (is_code(stack[w])) sample->callers[n++] = stack[w];
         }
         /* Not evenly, so that it doesn't keep step with the frames. */
         next += (0.5 + (double)rand() / RAND_MAX) / rate;

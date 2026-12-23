@@ -47,18 +47,26 @@ class Names:
 
     def __init__(self, engine, program):
         self.engine, self.program = engine, program
-        self.exports, self.code = {}, None
+        self.functions, self.code = {}, None
 
-    def export(self, module, offset):
-        """The nearest exported name before that place. Wine's DLLs have few others."""
-        if module not in self.exports:
+    def function(self, module, offset):
+        """The nearest name before that place: of a function in DXMT, where the file has
+        them all, and of an exported one in Wine's DLLs."""
+        if module not in self.functions:
             table = []
             file = self.engine / "lib/wine/i386-windows" / module
             if file.exists():
-                text = subprocess.run([tool("llvm-objdump"), "-p", str(file)], stdout=subprocess.PIPE, universal_newlines=True).stdout
-                table = sorted((int(rva, 16), name) for rva, name in re.findall(r"^ +\d+ +0x([0-9a-f]+)  (?:Zw)?(\S+)$", text, re.M))
-            self.exports[module] = table
-        table = self.exports[module]
+                def out(program, *options):
+                    return subprocess.run([tool(program), *options, str(file)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                          universal_newlines=True).stdout
+                header = out("llvm-objdump", "-p")
+                base = int(re.search(r"^ImageBase\s+([0-9a-f]+)", header, re.M)[1], 16)
+                table = [(int(at, 16) - base, name) for at, name in re.findall(r"^([0-9a-f]+) [Tt] (.*)$", subprocess.run(["c++filt", "-_"], input=out("llvm-nm"), stdout=subprocess.PIPE, universal_newlines=True).stdout, re.M)]
+                table += [(int(at, 16), name) for at, name in re.findall(r"^ +\d+ +0x([0-9a-f]+)  (\S+)$", header, re.M)]
+                # NtClose is also ZwClose, and _NtClose@4.
+                table = sorted((at, re.sub(r"^_?(Zw|Nt)(\w+)(@\d+)?$", r"Nt\2", name)) for at, name in table)
+            self.functions[module] = table
+        table = self.functions[module]
         at = bisect.bisect_right(table, (offset, "\x7f")) - 1
         return table[at][1] if at >= 0 else "?"
 
@@ -106,7 +114,7 @@ def read(text, names):
     for round_, thread, eip, *callers in samples:
         module, offset = place(eip)
         chain = [place(address) for address in callers]
-        what = f"{module}!{names.export(module, offset)}" if module and module != program else None
+        what = f"{module}!{names.function(module, offset)}" if module and module != program else None
         if module == program:
             kind = GAME_X87 if names.is_x87(offset) else GAME
             what = f"{program}+{offset & ~0x3FFF:x}"
@@ -119,7 +127,9 @@ def read(text, names):
         else:
             kind = WINE
         # The first of the bigger parts on the stack is the one that asked for it.
-        asked = next((name for name, _ in chain if name == program or name in GRAPHICS), None)
+        asked = next((name if name == program else f"{name}!{names.function(name, at)}" for name, at in chain
+                      if name == program or name in GRAPHICS and "atomic" not in names.function(name, at)
+                      and "contention" not in names.function(name, at)), None)
         threads[thread].append((round_, kind, what, offset, asked, chain))
     return program, threads, waits
 
@@ -147,7 +157,7 @@ def show(text, names, out=sys.stdout):
         places = collections.Counter((kind, what, asked) for _, kind, what, _, asked, _ in samples)
         for (kind, what, asked), count in places.most_common(25):
             if count >= len(samples) * 0.01:
-                print(f"  {count / len(samples) * 100:5.1f}%  {kind:<10}  {what or 'elsewhere'}" + (f", for {asked}" if asked and kind not in (GAME, GAME_X87) else ""), file=out)
+                print(f"  {count / len(samples) * 100:5.1f}%  {kind:<10}  {(what or 'elsewhere')[:110]}" + (f", for {asked[:110]}" if asked and kind not in (GAME, GAME_X87) else ""), file=out)
     return threads
 
 
@@ -202,7 +212,7 @@ def check(engine):
 def run_scene(options):
     engine = Path(options.engine).resolve()
     names = Names(engine, speed.OWNERS_GAME / "game/NFS13.exe")
-    label = f"where-{time.strftime('%H%M%S')}"
+    label = f"where-{options.label or time.strftime('%H%M%S')}"
     command = [str(ROOT / "tools/speed-test"), "run", options.scene, "--engine", str(engine), "--busy", "--runs", "1", "--label", label]
     for setting in options.settings:
         command += ["--set", setting]
@@ -237,6 +247,7 @@ def main():
     run.add_argument("scene", choices=[name for name in speed.SCENES if name.startswith("mw-")])
     run.add_argument("--set", action="append", default=[], type=speed.setting, dest="settings")
     run.add_argument("--seconds", type=int, default=50)
+    run.add_argument("--label")
     report = commands.add_parser("report")
     report.add_argument("file")
     report.add_argument("--program", required=True)

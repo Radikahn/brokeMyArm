@@ -12,6 +12,8 @@ struct WindowsSetup {
     /// The Wine server makes the connections and may outlive setup. Programs that
     /// join it have the internet only if it does.
     var sandbox = SandboxLevel.on
+    /// The bottle's setting.
+    var usesFastSync = true
     /// How long the Wine server may outlive setup before it's told to end.
     var patience = Duration.seconds(10)
 
@@ -65,6 +67,7 @@ struct WindowsSetup {
         environment["WINEDLLOVERRIDES"] = WineSupport.overrideString(overrides)
         // Also log each program that setup starts, which shows where it got stuck.
         environment["WINEDEBUG"] = BottleSettings.defaultWineDebug + ",+process"
+        WineSupport.setFastSync(usesFastSync, engine: engine, in: &environment)
         return environment
     }
 

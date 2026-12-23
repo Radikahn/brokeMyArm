@@ -92,6 +92,7 @@ public struct LaunchPlan: Sendable, Hashable {
             // After the bottle's own, which mustn't stop a recording that was asked for.
             .merging(request.recordsSpeed ? FrameLog.recording(showsOverlay: request.showsFrameRate && method.canShowFrameRate) : [:]) { $1 }
             .merging(["WINEDLLOVERRIDES": WineSupport.overrideString(overrides), "WINEDEBUG": logDetail.wineDebug(custom: bottle.settings.wineDebug)]) { $1 }
+        WineSupport.setFastSync(bottle.settings.usesFastSync, engine: engine, in: &environment)
 
         let folder = file.deletingLastPathComponent()
         let working = try request.workingDirectory.map { try Self.realPath($0.path) } ?? folder
@@ -119,6 +120,9 @@ public struct LaunchPlan: Sendable, Hashable {
         command += request.arguments
 
         var notes = drives.compactMap { folder, state in state.problem.map { "Drive \(folder.letter): (\(folder.path)): \($0)." } }
+        if engine.hasFastSync && bottle.settings.environment["WINEMSYNC"] != nil {
+            notes.append("WINEMSYNC among the bottle's variables has no effect. Use the Fast sync setting.")
+        }
         if request.desktop != nil && request.isFullScreen && !engine.showsDesktopsAtAnySize { notes.append(Engine.windowCaution) }
         let sandbox = request.isSandboxed ? .on : bottle.settings.sandboxLevel
         if sandbox.isSandboxed {

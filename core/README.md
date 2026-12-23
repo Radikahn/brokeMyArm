@@ -324,6 +324,8 @@ The folder's name is an ID, so renaming a bottle moves nothing and a name can ne
 
 A game needs an `id`, a `name` and a `program`. `desktop` is the size of the Wine desktop it runs in. Without one, the game opens its own windows.
 
+With an engine that has [fast sync](../engine/README.md#fast-sync), `"fastSync": false` turns it off for the bottle. It's on when the key is missing, and counts from the bottle's next start. `bma bottle fast-sync NAME off` and `fast_sync` of `update_bottle` set it.
+
 A mistake in the file is an error that names the problem, and so is a setting that doesn't exist. Files that are damaged or from a newer version are never overwritten. `dllOverrides` win over the graphics method's own, which is how a mod that replaces `d3d8.dll` or `d3d11.dll` gets loaded.
 
 ## Folders as drives

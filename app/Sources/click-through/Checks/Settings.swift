@@ -99,10 +99,27 @@ let settingsChecks = [
         try app.choose("Sandbox", from: "Access")
         try app.expect("the sandbox again") { bottle()?.sandboxLevel == .on }
     },
+    Check(name: "fast-sync", prepare: { samples in
+        try await samples.addFixedEngine()
+        let ref = try await samples.addAll()[1]
+        samples.model.updateBottle(ref.bottle) { $0.engine = "local-wine-12.1-fixed" }
+        await samples.model.finishSaving()
+        samples.model.selection = .game(ref)
+    }) { app in
+        let bottle = bottle(app)
+        try app.press("Advanced")
+        try app.seeNo(Engine.noFastSync)
+        try app.press("Fast sync")
+        try app.expect("fast sync off") { bottle()?.usesFastSync == false }
+        try app.press("Fast sync")
+        try app.expect("fast sync on again") { bottle()?.usesFastSync == true }
+    },
     Check(name: "advanced", prepare: { samples in samples.model.selection = .game(try await samples.addAll()[1]) }) { app in
         let bottle = bottle(app)
         try app.press("Advanced")
         try app.see("Mods often bring a DLL")
+        // The samples' engine doesn't have it, so it isn't offered.
+        try app.see(Engine.noFastSync)
         try app.checkLabels("the advanced settings")
         try app.isDisabled("Add DLL")
         try app.type("DInput8.dll", into: "DLL name", thenReturn: true)

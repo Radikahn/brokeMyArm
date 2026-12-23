@@ -114,7 +114,16 @@ public:
     structured = pDesc->MiscFlags & D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
     allow_raw_view = pDesc->MiscFlags & D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
     if (!(desc.BindFlags & kD3D11OutputBindFlags)) {
-      dynamic_ = new DynamicBuffer(buffer_.ptr(), flags);
+      Rc<SmallBufferPool> pool;
+#ifdef __i386__
+      // 32-bit code can't reach the memory of a default buffer, so it has to be left for every
+      // UpdateSubresource. Need for Speed: Most Wanted changes its constants that way, and spent
+      // a third of its main thread on it.
+      if (pDesc->Usage == D3D11_USAGE_DEFAULT && pDesc->ByteWidth <= SmallBufferPool::kLargePiece &&
+          !(pDesc->BindFlags & D3D11_BIND_SHADER_RESOURCE) && !m_parent->IsTraced())
+        pool = device->GetDXMTDevice().queue().small_buffers;
+#endif
+      dynamic_ = new DynamicBuffer(buffer_.ptr(), flags, std::move(pool));
     }
   }
 

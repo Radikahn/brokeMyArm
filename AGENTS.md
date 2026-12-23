@@ -18,12 +18,12 @@ BrokeMyArm is an open source macOS app for running Windows games and programs on
 ```sh
 git config core.hooksPath .githooks          # enforces the first three rules
 engine=$(tools/fetch-prebuilt-engine.sh)     # ready-made Wine + DXMT
-tests/run-probes.sh "$engine"                # six PASS lines and eight KNOWN ones
+tests/run-probes.sh "$engine"                # eight PASS lines and nine KNOWN ones
 ```
 
 If only `d3d8-32` fails, run it again: this engine can crash 32-bit programs at random, which is what `KNOWN wow64-switch-32` means (see [docs/feasibility.md](docs/feasibility.md)). Engines built from our source have a fix, listed in their `engine.json` as `wow64-mode-switch`.
 
-DXMT can't draw in a window with this ready-made engine. When you need it to, use the older Wine that DXMT's own CI uses (eight PASS and six KNOWN: it has the same random crash, and it can't run 32-bit DirectX 9 and older):
+DXMT can't draw in a window with this ready-made engine. When you need it to, use the older Wine that DXMT's own CI uses (ten PASS and seven KNOWN: it has the same random crash, and it can't run 32-bit DirectX 9 and older):
 
 ```sh
 engine=$(tools/fetch-prebuilt-engine.sh wine-8.16-3shain)

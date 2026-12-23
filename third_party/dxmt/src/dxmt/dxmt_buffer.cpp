@@ -29,6 +29,58 @@ namespace dxmt {
 
 std::atomic_uint64_t global_buffer_seq = {0};
 
+SmallBufferPool::~SmallBufferPool() {
+  for (auto &block : blocks_) {
+    block.buffer = nullptr;
+    wsi::aligned_free(block.memory);
+  }
+}
+
+void
+SmallBufferPool::incRef() {
+  refcount_.fetch_add(1u, std::memory_order_acquire);
+}
+
+void
+SmallBufferPool::decRef() {
+  if (refcount_.fetch_sub(1u, std::memory_order_release) == 1u)
+    delete this;
+}
+
+SmallBufferPool::Piece
+SmallBufferPool::allocate(uint64_t length) {
+  assert(length <= kLargePiece);
+  Piece piece;
+  {
+    std::lock_guard<dxmt::mutex> lock(mutex_);
+    auto piece_length = length <= kSmallPiece ? kSmallPiece : kLargePiece;
+    auto &free_pieces = length <= kSmallPiece ? free_small_ : free_large_;
+    if (free_pieces.empty()) {
+      auto memory = wsi::aligned_malloc(kBlockSize, DXMT_PAGE_SIZE);
+      WMTBufferInfo info;
+      info.memory.set(memory);
+      info.length = kBlockSize;
+      info.options = WMTResourceHazardTrackingModeUntracked | WMTResourceOptionCPUCacheModeWriteCombined |
+                     WMTResourceStorageModeShared;
+      auto &block = blocks_.emplace_back(Block{device_.newBuffer(info), memory});
+      for (uint32_t offset = 0; offset < kBlockSize; offset += piece_length)
+        free_pieces.push_back(
+            {block.buffer, info.gpu_address, offset, piece_length, reinterpret_cast<char *>(memory) + offset}
+        );
+    }
+    piece = free_pieces.back();
+    free_pieces.pop_back();
+  }
+  memset(piece.memory, 0, piece.length);
+  return piece;
+}
+
+void
+SmallBufferPool::recycle(const Piece &piece) {
+  std::lock_guard<dxmt::mutex> lock(mutex_);
+  (piece.length == kSmallPiece ? free_small_ : free_large_).push_back(piece);
+}
+
 BufferAllocation::BufferAllocation(WMT::Device device, const WMTBufferInfo &info, Flags<BufferAllocationFlag> flags) :
     info_(info),
     flags_(flags) {
@@ -70,8 +122,22 @@ BufferAllocation::BufferAllocation(
   mappedMemory_ = info_.memory.get_accessible_or_null();
 }
 
+BufferAllocation::BufferAllocation(Rc<SmallBufferPool> &&pool, uint64_t length) :
+    info_({}),
+    pool_(std::move(pool)) {
+  // as much as a buffer of its own has
+  suballocation_size_ = align(std::max(length, uint64_t(256)), 16);
+  piece_ = pool_->allocate(suballocation_size_);
+  suballocation_count_ = piece_.length / suballocation_size_;
+  fenceTrackers.resize(suballocation_count_);
+  gpuAddress_ = piece_.gpu_address;
+  mappedMemory_ = piece_.memory;
+}
+
 void
 BufferAllocation::free() {
+  if (pool_)
+    pool_->recycle(piece_);
   if (placed_buffer) {
     wsi::aligned_free(placed_buffer);
     placed_buffer = nullptr;
@@ -206,6 +272,12 @@ Buffer::allocate(Flags<BufferAllocationFlag> flags, WMT::Heap heap, uint64_t hea
   flags.set(BufferAllocationFlag::AllocatedOnHeap);
   return new BufferAllocation(device_, info, flags, heap, heap_offset);
 };
+
+Rc<BufferAllocation>
+Buffer::allocate(Rc<SmallBufferPool> pool) {
+  assert(!version_);
+  return new BufferAllocation(std::move(pool), length_);
+}
 
 Rc<BufferAllocation>
 Buffer::rename(Rc<BufferAllocation> &&newAllocation) {

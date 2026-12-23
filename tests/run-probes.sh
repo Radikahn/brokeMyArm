@@ -44,6 +44,8 @@ src=$root/tests/probes
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/latency-32.exe" "$src/probe_latency.c" -ld3d11 -ldxgi -luuid
 "$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/latency-64.exe" "$src/probe_latency.c" -ld3d11 -ldxgi -luuid
 "$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/modes-64.exe" "$src/probe_modes.c" -luser32
+"$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/update-32.exe" "$src/probe_update.c" -ld3d11 -ld3dcompiler -ldxguid -luuid
+"$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/update-64.exe" "$src/probe_update.c" -ld3d11 -ld3dcompiler -ldxguid -luuid
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/sandbox-32.exe" "$src/probe_sandbox.c" -lws2_32
 
 # Without winedbg, a probe that crashes just ends, instead of opening a dialog.
@@ -82,7 +84,7 @@ run_probe() { # name [seconds]
   return "$status"
 }
 
-for probe in d3d11-32 d3d11-64 d3d8-32; do
+for probe in d3d11-32 d3d11-64 update-32 update-64 d3d8-32; do
   status=0
   out=$(run_probe "$probe" 2>"$work/$probe.err") || status=$?
   # Wine 8.16 crashes before the probe can print anything. 64-bit is fine, so

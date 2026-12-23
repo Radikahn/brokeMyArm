@@ -2,9 +2,10 @@
 #include "dxmt_texture.hpp"
 
 namespace dxmt {
-DynamicBuffer::DynamicBuffer(Buffer *buffer, Flags<BufferAllocationFlag> flags) :
+DynamicBuffer::DynamicBuffer(Buffer *buffer, Flags<BufferAllocationFlag> flags, Rc<SmallBufferPool> pool) :
     buffer(buffer),
     flags_(flags),
+    pool_(std::move(pool)),
     name_(buffer->current()) {}
 
 void
@@ -21,6 +22,14 @@ DynamicBuffer::decRef() {
 Rc<BufferAllocation>
 DynamicBuffer::allocate(uint64_t coherent_seq_id) {
   std::lock_guard<dxmt::mutex> lock(mutex_);
+  if (pool_ && allocations_before_pool_)
+    allocations_before_pool_--;
+  else if (pool_) {
+    // those from before aren't needed any more
+    while (!fifo.empty() && fifo.front().will_free_at <= coherent_seq_id)
+      fifo.pop();
+    return buffer->allocate(pool_);
+  }
   Rc<BufferAllocation> ret;
   for (;;) {
     if (fifo.empty()) {
@@ -42,7 +51,8 @@ DynamicBuffer::allocate(uint64_t coherent_seq_id) {
 void
 DynamicBuffer::updateImmediateName(uint64_t current_seq_id, Rc<BufferAllocation> &&allocation, uint32_t suballocation, bool owned_by_command_list) {
   std::lock_guard<dxmt::mutex> lock(mutex_);
-  if (!owned_by_command_list_)
+  // Those of the pool go back there as soon as no command uses them, so that all buffers can share them.
+  if (!owned_by_command_list_ && !name_->fromPool())
     fifo.push(QueueEntry{.allocation = std::move(name_), .will_free_at = current_seq_id});
   name_ = std::move(allocation);
   name_suballocation_ = suballocation;
@@ -59,6 +69,8 @@ DynamicBuffer::recycle(uint64_t current_seq_id, Rc<BufferAllocation> &&allocatio
       return;
     }
   }
+  if (allocation->fromPool())
+    return;
   fifo.push(QueueEntry{.allocation = std::move(allocation), .will_free_at = current_seq_id});
 }
 

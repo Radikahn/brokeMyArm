@@ -66,6 +66,7 @@ public struct SpeedRecorder: Sendable {
 
     /// Watches the game that `start` started until the time is up or it closes, and
     /// reports on it. It keeps running. `progress` gets a line about what goes on.
+    /// The report is also kept, see `BottleStore.speedReport`.
     @concurrent
     public func report(on running: RunningProgram, _ target: Target, in id: Bottle.ID, options: Options = Options(),
                        progress: @Sendable (String) -> Void = { _ in }) async throws -> SpeedReport {
@@ -89,8 +90,8 @@ public struct SpeedRecorder: Sendable {
             // Twice in a row, so that a list made while the game changes programs doesn't end it.
             let hasEnded = gone >= 2 || isStopped
 
-            let frames = log.frames
             if first == nil {
+                let frames = log.frames
                 frameProcess = frames.filter { seen.contains($0.key) }.max { $0.value.count < $1.value.count }?.key
                 if let frameProcess { first = frames[frameProcess]?.first?.shown; progress("Recording \(game.name)") }
             }
@@ -132,6 +133,8 @@ public struct SpeedRecorder: Sendable {
             throw CoreError.speedNotRecorded(reason: "\(game.name) closed before the first \(Int(options.skip.seconds)) seconds were over, which don't count. "
                 + "Record again and skip less.")
         }
+        // The numbers are worth telling even if they can't be kept.
+        try? await store.saveSpeedReport(report, of: target, in: id)
         return report
     }
 

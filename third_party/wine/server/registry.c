@@ -1825,6 +1825,45 @@ static void init_supported_machines(void)
     native_machine = supported_machines[0];
 }
 
+/* find a key below another one, without creating it */
+static struct key *find_key_recursive( struct key *key, struct unicode_str name )
+{
+    struct unicode_str token = { name.str, 0 };
+    const WCHAR *end = name.str + name.len / sizeof(WCHAR);
+    int index;
+
+    while (key && token.str < end)
+    {
+        const WCHAR *p = token.str;
+        while (p < end && *p != '\\') p++;
+        token.len = (p - token.str) * sizeof(WCHAR);
+        key = find_subkey( key, token, &index );
+        token.str = p + 1;
+    }
+    return key;
+}
+
+/* check whether HKCU\Software\Wine\AppDefaults\program has a value that starts with 'y' */
+int is_app_default_set( struct unicode_str program, struct unicode_str value )
+{
+    static const WCHAR app_defaults[] = {'S','o','f','t','w','a','r','e','\\','W','i','n','e','\\',
+                                         'A','p','p','D','e','f','a','u','l','t','s'};
+    static const struct unicode_str app_defaults_str = { app_defaults, sizeof(app_defaults) };
+    struct unicode_str user_str;
+    struct key_value *setting;
+    struct key *key;
+    WCHAR *user_path;
+    int index;
+
+    if (!program.len || !(user_path = format_user_registry_path( &local_user_sid, &user_str ))) return 0;
+    key = find_key_recursive( root_key, user_str );
+    free( user_path );
+    if (key) key = find_key_recursive( key, app_defaults_str );
+    if (key) key = find_subkey( key, program, &index );
+    if (!key || !(setting = find_value( key, value, &index ))) return 0;
+    return setting->type == REG_SZ && setting->len >= sizeof(WCHAR) && (*(WCHAR *)setting->data | 0x20) == 'y';
+}
+
 /* registry initialisation */
 void init_registry(void)
 {

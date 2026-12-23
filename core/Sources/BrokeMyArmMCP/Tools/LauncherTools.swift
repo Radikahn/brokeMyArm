@@ -193,7 +193,7 @@ extension ToolCall {
 }
 
 extension JSON {
-    static func launcher(_ status: LauncherStatus) -> JSON {
+    static func launcher(_ status: LauncherStatus, _ store: BottleStore) -> JSON {
         .fields([
             "name": .string(status.recipe.name), "id": .string(status.recipe.id), "installed": .bool(status.isInstalled),
             "state": status.isRunning ? "running" : "stopped", "browser": (status.bottle.settings.launcher?.browser.rawValue).map(JSON.string), "also_ends_when_quit": status.whatElseEnds.map(JSON.name),
@@ -202,6 +202,7 @@ extension JSON {
                     "id": .string(game.id), "name": .name(game.name), "installed": .bool(game.isInstalled),
                     "state": status.runningGames.contains(game.id) ? "running" : "stopped",
                     "last_played": game.lastPlayed.map(JSON.date),
+                    "speed": store.speedReport(of: .launcherGame(game.id), in: status.id).map { .speed($0, game: game.name) },
                     "window": status.bottle.settings.launcher?.gameWindows?[game.id].map { .string($0.size.description + ($0.startsInFullScreen ? ", full screen" : "")) },
                     "download": game.download.map { .fields(["percent": .int(Int($0.fraction * 100)), "paused": .bool($0.isPaused)]) },
                 ])

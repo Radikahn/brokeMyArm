@@ -12,14 +12,16 @@ public struct GamePage: View {
     @State private var missingDrives: [FolderStatus] = []
     @State private var showsMethods: Bool
     @State private var showsAdvanced: Bool
+    private let showsSpeed: Bool
     @Environment(\.openWindow) private var openWindow
 
-    /// - Parameter isExpanded: Whether the graphics methods and the advanced settings show from the start.
+    /// - Parameter isExpanded: Whether the graphics methods, the last measurement and the advanced settings show from the start.
     public init(entry: GameEntry, model: AppModel, isExpanded: Bool = false) {
         self.entry = entry
         self.model = model
         _showsMethods = State(initialValue: isExpanded)
         _showsAdvanced = State(initialValue: isExpanded)
+        showsSpeed = isExpanded
     }
 
     private var details: GameDetails? { model.details[entry.id] }
@@ -34,6 +36,7 @@ public struct GamePage: View {
                 problems
             }
             display
+            speed
             if let recipe = model.recipe(for: entry), !recipe.settings.isEmpty { GameSettingsSection(recipe: recipe, entry: entry, model: model) }
             game
             advanced
@@ -44,6 +47,7 @@ public struct GamePage: View {
         .navigationSubtitle(state == .running ? "Running" : "")
         // Again when the game ends, because it saves its settings then.
         .task(id: "\(entry.game.program) \(entry.bottle.settings.engine ?? "") \(state.isActive)") { await model.loadDetails(entry.id) }
+        .task(id: "\(entry.id) \(state.isActive)") { await model.loadSpeed(SpeedKey(entry.id)) }
         .task(id: "\(entry.bottle.settings.folders) \(state.isActive)") { missingDrives = await model.folderStatus(entry.bottle).filter { $0.state.problem != nil } }
         .toolbar { toolbar }
         .confirmationDialog("Change the engine to \(newEngine?.displayName ?? "")?", isPresented: Binding { newEngine != nil } set: { if !$0 { newEngine = nil } }, presenting: newEngine) { engine in
@@ -157,6 +161,7 @@ public struct GamePage: View {
             }
             methods
             frameRate
+            frameRateLimit
         }
     }
 
@@ -169,6 +174,39 @@ public struct GamePage: View {
                     Text("Show frame rate")
                     Text(problem ?? "In Metal's overlay, on top of the game's picture.")
                 }
+            }
+        }
+    }
+
+    /// How it ran, and "Measure Speed". Only for a game whose frames can be counted.
+    @ViewBuilder private var speed: some View {
+        let key = SpeedKey(entry.id), status = model.speed(key)
+        let canMeasure = advice?.isDrawnByDXMT(entry.game) == true
+        if canMeasure || status != SpeedStatus() {
+            Section("Speed") {
+                SpeedRows(key: key, title: "How it ran", name: entry.name, model: model, isExpanded: showsSpeed)
+                if canMeasure && status.step == .idle {
+                    LabeledContent {
+                        Button("Measure Speed") { model.measureSpeed(key) }
+                    } label: {
+                        Text(status.report == nil ? "How fast it runs" : "Measure again")
+                        Text("Records the next time you play.")
+                    }
+                }
+            }
+        }
+    }
+
+    /// Only where it can work, or to take it away again.
+    @ViewBuilder private var frameRateLimit: some View {
+        if let advice {
+            let problem = advice.frameRateLimitProblem(entry.game, in: entry.bottle.settings)
+            if problem == nil || entry.game.frameRateLimit != nil {
+                Picker("Frame rate limit", selection: Binding { entry.game.frameRateLimit } set: { new in model.update(entry.id) { $0.frameRateLimit = new } }) {
+                    Text("The Game's Own").tag(Int?.none)
+                    ForEach(Game.frameRateLimits, id: \.self) { Text("\($0) frames a second").tag(Int?.some($0)) }
+                }
+                if let problem { FootNote(text: problem, isWarning: true) }
             }
         }
     }

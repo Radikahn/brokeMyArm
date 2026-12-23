@@ -274,6 +274,7 @@ extern void abandon_d3dkmt_mutexes( struct thread *thread );
 struct inproc_sync;
 extern int get_inproc_device_fd(void);
 extern int get_inproc_sync_fd( struct inproc_sync *sync );
+extern void grab_inproc_sync( struct inproc_sync *sync, unsigned int pid );
 extern struct inproc_sync *create_inproc_internal_sync( int manual, int signaled );
 extern struct inproc_sync *create_inproc_event_sync( int manual, int signaled );
 extern struct inproc_sync *create_inproc_semaphore_sync( unsigned int initial, unsigned int max );
@@ -302,6 +303,7 @@ extern unsigned int supported_machines_count;
 extern unsigned short supported_machines[8];
 extern unsigned short native_machine;
 extern void init_registry(void);
+extern int is_app_default_set( struct unicode_str program, struct unicode_str value );
 extern void flush_registry(void);
 
 static inline int is_machine_32bit( unsigned short machine )

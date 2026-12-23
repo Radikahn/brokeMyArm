@@ -20,6 +20,8 @@ public struct Game: Identifiable, Codable, Hashable, Sendable {
     public var startsInFullScreen: Bool
     /// Metal's overlay with the frame rate, for a game that DXMT draws. See `frameRateProblem`.
     public var showsFrameRate: Bool
+    /// Frames a second that a game that DXMT draws runs at most. Nil for the game's own.
+    public var frameRateLimit: Int?
     public var added: Date
     public var lastPlayed: Date?
     /// The file number of `folder`, if BrokeMyArm made it. Removing the game may delete
@@ -48,7 +50,7 @@ public struct Game: Identifiable, Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, program, folder, arguments, graphicsMethod, desktop, startsInFullScreen = "fullScreen", showsFrameRate = "frameRate", added, lastPlayed, madeFolder, madeFolderDate, installedFolder
+        case id, name, program, folder, arguments, graphicsMethod, desktop, startsInFullScreen = "fullScreen", showsFrameRate = "frameRate", frameRateLimit, added, lastPlayed, madeFolder, madeFolderDate, installedFolder
     }
 
     public init(from decoder: Decoder) throws {
@@ -62,6 +64,7 @@ public struct Game: Identifiable, Codable, Hashable, Sendable {
         desktop = try c.decodeIfPresent(DesktopSize.self, forKey: .desktop)
         startsInFullScreen = try c.decodeIfPresent(Bool.self, forKey: .startsInFullScreen) ?? false
         showsFrameRate = try c.decodeIfPresent(Bool.self, forKey: .showsFrameRate) ?? false
+        frameRateLimit = try c.decodeIfPresent(Int.self, forKey: .frameRateLimit)
         added = try c.decodeIfPresent(Date.self, forKey: .added) ?? .distantPast
         lastPlayed = try c.decodeIfPresent(Date.self, forKey: .lastPlayed)
         madeFolder = try c.decodeIfPresent(UInt64.self, forKey: .madeFolder)
@@ -94,6 +97,9 @@ public struct Game: Identifiable, Codable, Hashable, Sendable {
             throw fail("\"\(path)\" isn't a path on the bottle's C drive or in one of its folders, such as C:\\Games\\game.exe")
         }
         if arguments.contains(where: { $0.contains("\0") }) { throw fail("the arguments of \"\(name)\" contain a character that isn't allowed") }
+        if let frameRateLimit, !Self.frameRateLimits.contains(frameRateLimit) {
+            throw fail("a frame rate limit of \(frameRateLimit) isn't one of \(Self.frameRateLimits.map(String.init).joined(separator: ", "))")
+        }
         if let desktop, !desktop.isValid {
             throw fail("a window of \(desktop) isn't possible. Use sizes from \(DesktopSize.limits.lowerBound) to \(DesktopSize.limits.upperBound)")
         }

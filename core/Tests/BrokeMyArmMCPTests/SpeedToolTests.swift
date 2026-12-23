@@ -24,8 +24,17 @@ struct SpeedToolTests {
         #expect(report["median_frame_ms"]?.number == 50 && report["frames_per_second"]?.number == 20 && report["graphics_chip_ms_per_frame"]?.number == 5)
         #expect(report["processor_cores"]?["orbit.exe"] == .double(0.5))
         #expect(report["mac_was_quiet"] == true)
+        #expect(report["summary"] == "20 frames a second, no freezes" && report["findings"]?.items?.first?["cause"] == "unclear")
+        // It's kept, so that "why is it slow?" can be answered later.
+        let kept = try #require(try await test.call("get_game", ["game": "Tiny Orbit"])["speed"])
+        #expect(kept["summary"] == report["summary"] && kept["findings"] == report["findings"])
         let environment = try #require(test.test.wine.state.withLock { $0.specs.last?.environment })
         #expect(environment["MTL_HUD_LOG_ENABLED"] == "1" && environment["MTL_HUD_OPACITY"] == "0")
+    }
+
+    @Test func aGameThatWasNeverMeasuredSaysHowToMeasureIt() async throws {
+        let test = try await TestServer()
+        #expect(try await test.call("get_game", ["game": "Tiny Orbit"])["speed"]?.text?.contains("measure_speed") == true)
     }
 
     @Test func playingNormallyRecordsNothing() async throws {
@@ -42,7 +51,8 @@ struct SpeedToolTests {
         let game = try test.store.game(test.ref.game, in: test.ref.bottle)
         async let answer = test.call("measure_speed", ["game": "Tiny Orbit", "skip_seconds": 0, "seconds": 2])
         try await draw(test, in: test.ref.bottle, BottleProcess(pid: 4242, started: .now, program: game.program))
-        #expect(try await answer["result"]?["mac_was_quiet"] == false)
+        let report = try #require(try await answer["result"])
+        #expect(report["mac_was_quiet"] == false && report["findings"]?.items?.first?["cause"] == "busy_mac")
     }
 
     @Test func aGameThatStopsBeforeItDrawsIsNamed() async throws {
@@ -78,6 +88,9 @@ struct SpeedToolTests {
         try await FakeMeter.write(30, frames: log.url, process: game.pid)
         let report = try #require(try await answer["result"])
         #expect(report["game"] == "Lunar Drift" && report["median_frame_ms"]?.number == 50)
+        let listed = try #require(try await test.call("list_library")["bottles"]?.items?.compactMap { $0["launcher"]?["games"]?.items }.joined()
+            .first { $0["name"] == "Lunar Drift" })
+        #expect(listed["speed"]?["summary"] == report["summary"])
         let spec = try #require(test.test.wine.state.withLock { $0.specs.last })
         #expect(spec.environment["MTL_HUD_LOG_ENABLED"] == "1" && spec.arguments.suffix(2) == ["-play", "12"])
     }

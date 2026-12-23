@@ -63,6 +63,7 @@
 #include "request.h"
 #include "user.h"
 #include "security.h"
+#include "msync.h"
 
 /* process object */
 
@@ -549,6 +550,8 @@ void shutdown_master_socket(void)
 static void process_died( struct process *process )
 {
     if (debug_level) fprintf( stderr, "%04x: *process killed*\n", process->id );
+    /* only now can no thread of it touch its msync objects any more */
+    msync_process_exited( process->id );
     if (!process->is_system)
     {
         if (!--user_processes && !shutdown_stage && master_socket_timeout != TIMEOUT_INFINITE)
@@ -623,6 +626,8 @@ struct process *create_process( int fd, struct process *parent, unsigned int fla
     process->is_system       = 0;
     process->debug_children  = 1;
     process->is_terminating  = 0;
+    process->is_launcher     = 0;
+    process->is_windows      = 0;
     process->imagelen        = 0;
     process->image           = NULL;
     process->job             = NULL;
@@ -1631,6 +1636,51 @@ void set_process_base_priority( struct process *process, int base_priority )
     {
         set_thread_base_priority( thread, thread->base_priority );
     }
+}
+
+/* A game launcher and its browser keep about a processor core busy while the game that they started
+ * runs. Windows gives the program in front a head start. Here the launcher steps back instead: while
+ * a game is in front, all its threads run with a priority for the small cores. They're back as soon
+ * as the game isn't in front any more, or the launcher itself is. HKCU\Software\Wine\AppDefaults\
+ * program.exe, value StepsBack, says which programs are a launcher's. */
+static int launchers_step_back;
+
+int is_process_stepping_back( const struct process *process )
+{
+    return launchers_step_back && process->is_launcher;
+}
+
+/* called when the main image of a process is known */
+void init_process_role( struct process *process )
+{
+    static const WCHAR windows[] = {'\\','?','?','\\','C',':','\\','w','i','n','d','o','w','s','\\'};
+    static const WCHAR steps_back[] = {'S','t','e','p','s','B','a','c','k'};
+    static const struct unicode_str value = { steps_back, sizeof(steps_back) };
+    struct unicode_str name = { process->image, process->imagelen };
+    data_size_t i, len = process->imagelen / sizeof(WCHAR);
+
+    if (!process->image) return;
+    process->is_windows = len >= sizeof(windows) / sizeof(windows[0]) &&
+                          !memicmp_strW( process->image, windows, sizeof(windows) );
+    for (i = len; i > 0 && process->image[i - 1] != '\\'; i--) ;
+    name.str += i;
+    name.len -= i * sizeof(WCHAR);
+    process->is_launcher = is_app_default_set( name, value );
+    if (is_process_stepping_back( process )) update_process_thread_priorities( process );
+}
+
+static int update_launcher( struct process *process, void *arg )
+{
+    if (process->is_launcher) update_process_thread_priorities( process );
+    return 0;
+}
+
+/* called when another program comes to the front of a desktop */
+void set_launchers_step_back( int step_back )
+{
+    if (step_back == launchers_step_back) return;
+    launchers_step_back = step_back;
+    enum_processes( update_launcher, NULL );
 }
 
 static void set_process_priority( struct process *process, int priority )

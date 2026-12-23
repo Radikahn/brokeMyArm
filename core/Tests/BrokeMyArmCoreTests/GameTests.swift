@@ -268,6 +268,16 @@ struct GameStoreTests {
         #expect(try BottleSettings.read(settings.encoded(), path: "x").games.first?.showsFrameRate == true)
     }
 
+    @Test func frameRateLimitIsStored() throws {
+        var settings = BottleSettings(name: "A", games: [Game(name: "G", program: #"C:\g.exe"#)])
+        // Without a limit, nothing is written, so an older BrokeMyArm reads the same file.
+        #expect(!String(decoding: try settings.encoded(), as: UTF8.self).contains("frameRateLimit"))
+        settings.games[0].frameRateLimit = 120
+        #expect(try BottleSettings.read(settings.encoded(), path: "x").games.first?.frameRateLimit == 120)
+        settings.games[0].frameRateLimit = 45
+        #expect(throws: CoreError.self) { try BottleSettings.read(settings.encoded(), path: "x") }
+    }
+
     @Test func fullScreenIsStored() throws {
         var settings = BottleSettings(name: "A", games: [Game(name: "G", program: #"C:\g.exe"#)])
         #expect(try BottleSettings.read(settings.encoded(), path: "x").games.first?.startsInFullScreen == false)

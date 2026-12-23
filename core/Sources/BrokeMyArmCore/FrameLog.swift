@@ -11,8 +11,8 @@ import Foundation
 /// process come two numbers for each frame, in milliseconds: how long the picture
 /// before it was on the display, and how long the graphics chip worked on it.
 ///
-/// The overlay leaves out a picture that stayed for longer than about 200 ms, so for
-/// a real freeze the line has no numbers. The frame numbers skip it, and the line comes
+/// The overlay often leaves out a picture that stayed for longer than about 200 ms, and
+/// sometimes lists it. When it's left out, the frame numbers skip it and the line comes
 /// later by its length, which is how it's found again.
 public struct FrameLog: Hashable, Sendable {
     public struct Frame: Hashable, Sendable {

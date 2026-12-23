@@ -645,6 +645,12 @@ void set_clip_rectangle( struct desktop *desktop, const struct rectangle *rect, 
         queue_cursor_message( desktop, 0, WM_WINE_CLIPCURSOR, flags, reset );
 }
 
+/* get the time of the last user input, or when the thread came to the front if that's later */
+timeout_t get_input_time( struct thread_input *input )
+{
+    return input->user_time;
+}
+
 /* change the foreground input and reset the cursor clip rect */
 static void set_foreground_input( struct desktop *desktop, struct process *process, struct thread_input *input )
 {
@@ -660,6 +666,7 @@ static void set_foreground_input( struct desktop *desktop, struct process *proce
     stop_key_repeat( desktop );
     desktop->foreground_input = input;
     desktop->foreground_pid = process->id;
+    update_foreground_roles();
 
     SHARED_WRITE_BEGIN( old_input_shm, input_shm_t )
     {
@@ -1381,6 +1388,7 @@ static void thread_input_destroy( struct object *obj )
         {
             desktop->foreground_input = NULL;
             desktop->foreground_pid = 0;
+            update_foreground_roles();
         }
         release_object( desktop );
     }

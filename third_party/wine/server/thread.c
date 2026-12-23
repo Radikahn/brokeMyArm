@@ -57,6 +57,7 @@
 #include "request.h"
 #include "user.h"
 #include "security.h"
+#include "msync.h"
 
 
 /* thread queues */
@@ -247,6 +248,8 @@ static int get_mach_importance( const struct thread *thread, int effective_prior
     int min = -31, max = 32, range = max - min;
     int importance = min + (effective_priority - 1) * range / 14;
 
+    /* 20 is for the small cores, and its timers are still on time */
+    if (is_process_stepping_back( thread->process )) return min( importance, -11 );
     /* the default priority is 31, and 20 (BASEPRI_UTILITY) and less are for the slow cores */
     if (importance < -10 && !is_background_process( thread->process )) return -10;
     return importance;
@@ -267,7 +270,7 @@ static void apply_thread_priority( struct thread *thread )
                                   MACH_MSG_TYPE_COPY_SEND, &thread_port, &type );
     if (kr != KERN_SUCCESS) return;
     /* effective priority 15 is for time-critical threads, so not compute-bound */
-    thread_extended_policy.timeshare = effective_priority > 14 ? 0 : 1;
+    thread_extended_policy.timeshare = effective_priority > 14 && !is_process_stepping_back( thread->process ) ? 0 : 1;
     thread_precedence_policy.importance = get_mach_importance( thread, effective_priority );
     /* adapted from the QoS table at xnu/osfmk/kern/thread_policy.c */
     switch (thread->base_priority)
@@ -806,6 +809,15 @@ int get_effective_thread_priority( struct thread *thread )
         priority++;
 
     return min( priority, LOW_REALTIME_PRIORITY - 1 );
+}
+
+/* apply what depends on the process as a whole */
+void update_process_thread_priorities( struct process *process )
+{
+    struct thread *thread;
+
+    LIST_FOR_EACH_ENTRY( thread, &process->thread_list, struct thread, proc_entry )
+        if (thread->state == RUNNING && thread->unix_tid != -1) apply_thread_priority( thread );
 }
 
 unsigned int set_thread_priority( struct thread *thread, int priority )
@@ -2415,6 +2427,14 @@ DECL_HANDLER(get_inproc_alert_fd)
     int fd;
 
     if ((fd = get_inproc_sync_fd( current->alert_sync )) < 0) set_error( STATUS_INVALID_PARAMETER );
+    else if (do_msync())
+    {
+        /* The process gets a reference, as for any other object. A thread that is killed
+         * may still be waiting on this one when its thread object is gone, and the slot
+         * mustn't have gone to another object by then. */
+        grab_inproc_sync( current->alert_sync, get_process_id( current->process ));
+        reply->handle = fd;  /* the msync object index, no fd is sent */
+    }
     else
     {
         reply->handle = get_thread_id( current ) | 1; /* arbitrary token */

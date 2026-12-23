@@ -45,12 +45,15 @@ struct Speed: AsyncParsableCommand {
             closes, and the game keeps running. Only games that draw with Metal, such as with DXMT, can be recorded.
 
             A launcher passes this on only to a game it starts after it was opened this way, so it has to be quit first.
+
+            The last report of each game is kept: --last shows it again.
             """)
     @Argument(help: "The game's name, or a launcher game's name or ID.") var game: String
     @Option(help: "The bottle it's in, when several games have this name.") var bottle: String?
     @Option(help: "Seconds after the game's first picture that don't count, because it loads.") var skip = 30
     @Option(help: "Seconds to record. 0 records until the game closes.") var seconds = 60
     @Flag(help: "Print the report as JSON.") var json = false
+    @Flag(help: "Show the last report again, without starting the game.") var last = false
 
     func validate() throws {
         if skip < 0 || seconds < 0 { throw ValidationError("--skip and --seconds can't be negative.") }
@@ -58,6 +61,13 @@ struct Speed: AsyncParsableCommand {
 
     func run() async throws {
         let (id, target) = try await find()
+        if last {
+            guard let report = workspace.bottles.speedReport(of: target, in: id) else {
+                printError("Error: \(game) hasn't been measured yet. Run: bma speed \"\(game)\"")
+                throw ExitCode(125)
+            }
+            return try show(report)
+        }
         let recorder = SpeedRecorder(runner: workspace.runner)
         let report: SpeedReport
         do {
@@ -69,6 +79,10 @@ struct Speed: AsyncParsableCommand {
             printError("Error: \(error)")
             throw ExitCode(125)
         }
+        try show(report)
+    }
+
+    private func show(_ report: SpeedReport) throws {
         if json {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
@@ -113,7 +127,9 @@ struct Speed: AsyncParsableCommand {
         let width = rows.map { $0.0.count }.max() ?? 0
         var lines = ["\(report.program), \(number(report.seconds)) s on \(report.engine)"]
         lines += rows.map { $0.0.padding(toLength: width + 2, withPad: " ", startingAt: 0) + $0.1 }
-        if !report.isQuiet { lines.append("The Mac was busy with other things or too hot, so compare these numbers with care.") }
+        let verdict = SpeedVerdict(report)
+        lines += ["", verdict.summary]
+        lines += verdict.findings.map { $0.advice.isEmpty ? $0.what : "\($0.what) \($0.advice)" }
         return lines.joined(separator: "\n")
     }
 }

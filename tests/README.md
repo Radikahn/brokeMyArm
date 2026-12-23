@@ -9,6 +9,9 @@
 | `tools/test-turn tests/chromium-test.sh ENGINE_DIR [steam\|ea\|separate]...` | An engine with real Chromium, as built into launchers: its page, clicks, typing, resizing, a second window. Downloads a pinned sample once |
 | `tests/launcher-app-test.sh ENGINE_DIR [--no-sandbox]` | The same pretend launcher through `bma`: installed with its games on a disk image, a game played and quit, the launcher quit. In the sandbox with internet, or with `--no-sandbox` without one |
 | `tests/connections-test.sh ENGINE_DIR` | That the list of network connections has the right ports, and that a program can offer hundreds of COM objects to others. Opens no window |
+| `tools/test-turn tests/sync-test.sh ENGINE_DIR [on\|off] [--soak SECONDS]` | That threads and programs that wait for each other never lose a wake-up, with [fast sync](../engine/README.md#fast-sync) and without it: programs and threads that are killed or suspended, tens of thousands of objects, two sandboxed prefixes at once. Opens no window |
+| `tools/test-turn tests/step-back-test.sh ENGINE_DIR [--sandbox]` | That a launcher steps back while a game is in front, and is back when it isn't. Also inside the sandbox with internet |
+| `tools/test-turn tests/display-test.sh ENGINE_DIR` | That the display stays on while a game is in front, but not for its launcher. Takes the focus, so it only runs when nobody has used the Mac for five minutes |
 | `tests/avx-test.sh ENGINE_DIR` | That a program sees AVX only if it's asked for, and keeps its values in those registers. Opens no window |
 | `engine/window-test/*.sh ENGINE_DIR` | What macOS shows of a window: scaling, pictures from another process, flashing. See [engine/README.md](../engine/README.md) |
 | `tests/quiet-mac-test.sh` | That our builds pause during a speed test and always go on afterwards, also when it gets killed. Needs no engine and opens no window |
@@ -195,6 +198,10 @@ of the same thing, chance still looks like that for 1 number in 20, with five fo
 title screen on two engines and writes one table. It takes about an hour and a half on a
 quiet Mac. If the Mac gets busy it exits with 75. Start it again later, and it goes on from
 there.
+
+`tests/speed/pace.py ENGINE_DIR SET` measures how evenly frames appear: at each rate of the
+display (`rates`), beside a busy launcher (`launchers`), and in Game Mode (`game-mode`,
+which takes the focus). It takes no turn itself, so run it with `tools/test-turn --speed`.
 
 The numbers for frames come from Metal's own overlay, which is invisible here. It
 says how long each picture stayed on the display, not how fast the game could go. So

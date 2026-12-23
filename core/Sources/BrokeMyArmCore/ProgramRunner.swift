@@ -49,6 +49,9 @@ public struct ProgramRunner: Sendable {
         let log = try LogStore(bottle.paths).create(for: plan.program.name, header: header)
         var process = plan.process
         process.log = log.url
+        // macOS names a running program by its real path.
+        process.display = .init(engine: plan.engine.directory.resolvingSymlinksInPath(),
+                                except: bottle.settings.launcher.flatMap { recipes.launcher($0.recipe)?.ownPrograms } ?? [])
 
         // Record the session first, so that a crash here can't leave a program
         // running that nobody knows the mode of.
@@ -130,7 +133,8 @@ public struct ProgramRunner: Sendable {
             // Programs in the bottle may have changed its Windows files, which this
             // runs. So it needs the sandbox whenever they did.
             if bottle.settings.sandbox && sandboxTool == nil { throw CoreError.sandboxToolMissing }
-            try await WindowsSetup(engine: engine, paths: scratch, runtime: runtime, sandboxTool: bottle.settings.sandbox ? sandboxTool : nil).run(.update)
+            try await WindowsSetup(engine: engine, paths: scratch, runtime: runtime, sandboxTool: bottle.settings.sandbox ? sandboxTool : nil,
+                                   usesFastSync: bottle.settings.usesFastSync).run(.update)
             progress(.finishing)
             // From here on it can't be cancelled: the swap is a single step.
             guard renameatx_np(handle.fd, "data", scratchHandle.fd, "data", UInt32(RENAME_SWAP)) == 0 else {

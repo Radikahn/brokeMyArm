@@ -88,8 +88,9 @@ ensure_prefix() {
 }
 
 # Starts a new prefix with the game's reverberation off, because with it on sounds
-# repeat (see README.md). Settings that are already there are never touched. The
-# file is written from inside the sandbox, so a link there can't lead it elsewhere.
+# repeat, and with work on several frames at once, because without it the game is
+# slow (see README.md). Settings that are already there are never touched. The file
+# is written from inside the sandbox, so a link there can't lead it elsewhere.
 default_settings() {
   [ ! -e "$run/prefix/$saves/Need For Speed(TM) Most Wanted/config.NFS13Save" ] || return 0
   mkdir -p "$tools"

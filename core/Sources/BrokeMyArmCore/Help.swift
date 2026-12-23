@@ -39,10 +39,10 @@ public struct HelpTopic: Identifiable, Hashable, Sendable {
             so play it again first, then choose another **Engine** under **Advanced**.
 
             If a DLL is missing, the game's folder often has an installer for it: start that with **Run Another Program** in the ⋯ menu. \
-            Games with kernel anti-cheat don't work.
+            Games with kernel anti-cheat don't work. If a game hangs, try turning **Fast sync** off under **Advanced**, where the engine has that switch.
 
             If a 64-bit game says that the processor isn't supported or has no AVX, add the environment variable ROSETTA_ADVERTISE_AVX with the value 1 under **Advanced**.
-            """, keywords: "crash crashes quits closes error avx avx2 cpu processor unsupported dll missing broken nothing happens launch redist visual c++ engine wine", destination: .logs),
+            """, keywords: "crash crashes quits closes error avx avx2 cpu processor unsupported dll missing broken nothing happens launch redist visual c++ engine wine hang hangs stuck frozen fast sync", destination: .logs),
         HelpTopic("window", "Window and full screen", """
             Choose the **Window size** on the game's page, and set the same resolution in the game's own settings. \
             For a launcher's game, click the window symbol next to it on the launcher's page.
@@ -50,13 +50,20 @@ public struct HelpTopic: Identifiable, Hashable, Sendable {
             If the engine can do it, you can drag the window to any size, press its green button for full screen, or choose under **Starts as** how the game opens. \
             Otherwise, a note there says so and offers another engine if you have one that can.
             """, keywords: "fullscreen resolution size resize bigger small scale stretch display screen monitor engine", destination: .engines),
-        HelpTopic("graphics", "The picture is wrong or slow", """
+        HelpTopic("slow", "My game is slow", """
+            Click **Measure Speed** on the game's page and play as usual. Afterwards, **How it ran** says what held the game back and what to try; \
+            a launcher's game has a small gauge next to it for the same.
+
+            If a game can't keep up with your display all the time, a **Frame rate limit** that it can hold, such as 30 or 60, makes its frames come evenly. \
+            Otherwise, try a lower resolution in the game's own settings, quit other busy programs, and check that **Log detail** under **Advanced** is Normal. \
+            Measuring and the limit work in games that DXMT draws.
+            """, keywords: "performance speed slow lag stutter stuttering choppy jerky freeze freezes hitch fps frame rate frames per second hud overlay limit cap measure hot fan"),
+        HelpTopic("graphics", "The picture is wrong", """
             Click **Graphics method** on the game's page to see every method, and why it fits the game or can't be used. \
             Automatic is right for almost every game. If the picture is wrong, try another method, then another **Engine** under **Advanced**.
 
-            If the game is slow, choose a lower resolution in its own settings, and check that **Log detail** is Normal. \
             **Show frame rate** puts Metal's overlay on a game that DXMT draws. Changes apply when the game starts next.
-            """, keywords: "directx d3d dxmt dxvk d3dmetal opengl fps frame rate hud overlay performance speed lag stutter black screen flicker colors display"),
+            """, keywords: "directx d3d dxmt dxvk d3dmetal opengl black screen flicker colors display glitch"),
         HelpTopic("mods", "Mods", """
             Quit the game, open its folder with **Show in Finder** in the ⋯ menu, and put the mod's files where its instructions say. Keep a copy of every file that you replace. Or first choose **Snapshots…** in the ⋯ menu and take one, so that you can go back to how it was before the mod.
 

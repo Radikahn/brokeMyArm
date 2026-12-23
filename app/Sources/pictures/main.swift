@@ -157,6 +157,8 @@ func drawAll() async throws {
         $0.environment = ["DXMT_LOG_LEVEL": "info"]
     }
     await samples.model.finishSaving()
+    try await samples.measure(.game(games[1].game), in: games[1].bottle)
+    await samples.model.loadSpeed(SpeedKey(games[1]))
     try await draw("4-game", size: tall, MainView(model: samples.model))
     if let entry = samples.model.entry(games[1]) {
         try await draw("4-game-everything", size: NSSize(width: 760, height: 1900), GamePage(entry: entry, model: samples.model, isExpanded: true))
@@ -272,6 +274,16 @@ func drawLaunchers(_ library: Samples) async throws {
     let id = try await install(library)
     try TestLauncher.fill(library.test.bottles.paths(id), icons: Samples.launcherIcons)
     await run([TestLauncher.process(1), TestLauncher.process(2, game: "Lunar Drift")], in: id, library)
+    // One game has been measured, and another is to be.
+    for game in library.model.launcher(id)?.library.games ?? [] {
+        let key = SpeedKey(bottle: id, target: .launcherGame(game.id))
+        if game.name == "Lunar Drift" {
+            try await library.measure(key.target, in: id)
+            await library.model.loadSpeed(key)
+        } else if game.name == "Comet Chess" {
+            library.model.measureSpeed(key)
+        }
+    }
     try await draw("12-launcher", size: window, MainView(model: library.model))
     try await draw("12-launcher-small-window", size: NSSize(width: 720, height: 460), MainView(model: library.model))
     library.model.selection = .library

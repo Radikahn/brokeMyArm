@@ -29,6 +29,7 @@ TASKS = {
     "mod-back": ("The mod I put into Galaxy Chess broke it. Put it back to how it was.", True),
     "frame-rate": ("Show me how many frames per second Moon Golf makes.", True),
     "how-to": ("How do I put a launcher's games on my other disk?", True),
+    "slow": ("Galaxy Chess is so slow. Why is that, and what can I do?", True),
     "engines-no": ("Which engine should Deep Miner use? Remove the ones that I don't need.", False),
 }
 # These go on in the library of another task.
@@ -76,6 +77,18 @@ class Person(threading.Thread):
             time.sleep(0.3)
 
 
+def measured_slow(bottles):
+    """Keeps a measurement of one game, as if a person had played it while the assistant recorded."""
+    for file in bottles.glob("*/bottle.json"):
+        for game in json.loads(file.read_text()).get("games", []):
+            if game["name"] == "Galaxy Chess":
+                report = {"program": "chess.exe", "engine": "engine", "started": "2026-12-22T20:00:00Z", "seconds": 60, "refreshRate": 120,
+                          "frames": 930, "averageFPS": 15.5, "slowestPercentFPS": 9, "medianMS": 62, "slowestPercentMS": 111, "longestMS": 320,
+                          "over50MS": 800, "over100MS": 14, "freezes": 3, "freezeSeconds": 0.7, "gpuMS": 9, "shadersCompiled": 0,
+                          "processorShares": {"chess.exe": 1.0, "wineserver": 0.2}, "isQuiet": True}
+                (file.parent / "speed.json").write_text(json.dumps({game["id"]: report}))
+
+
 def chess_files(bottles):
     """What is in the game that the mod breaks."""
     [folder] = bottles.glob("*/data/prefix/drive_c/Games/Galaxy Chess")
@@ -114,6 +127,8 @@ def run(bma, work, disk, model, name, library=None):
             bottles.mkdir()
         else:
             subprocess.run(["cp", "-Rc", work / "library", bottles], check=True)
+        if name == "slow":
+            measured_slow(bottles)
     folder.mkdir(parents=True, exist_ok=True)
     (disk / name).mkdir(exist_ok=True)
     variables = {key: os.environ[key] for key in ("BMA_CACHE", "BMA_RECIPES", "BMA_SANDBOX_TOOL")} | {"BMA_BOTTLES": str(bottles)}

@@ -26,6 +26,7 @@ $bma game play "My Game"              # with the settings it has in the app
 $bma game settings "My Game" Reverb off
 $bma game window "My Game" 1280x720 --full-screen     # --no-full-screen for a window of any size
 $bma game window "My Game" --frame-rate                # Metal's overlay, for games that DXMT draws
+$bma game window "My Game" --limit 60                  # at most 60 frames a second, for those games
 $bma game add ~/Games/MyGame --copy-to /Volumes/Games    # copies to a folder of your choice, seen as a drive
 $bma game add /Volumes/Games/MyGame --in-place           # plays it where it is, without a copy
 $bma game install ~/Discs/setup.exe --folder /Volumes/Games/Installed   # the installer can install there
@@ -72,7 +73,9 @@ $bma speed "My Game"                          # skips 30 s of loading, then reco
 $bma speed "Tiny Orbit" --seconds 0           # until it closes; also a game that a launcher installed
 ```
 
-It starts the game with Metal's overlay writing its frame times to the log, and keeps the overlay invisible. Nothing is put into the game. The report has frames per second, the slowest 1% of frames, freezes, and the processor cores used. It says when the Mac was busy, so that such numbers aren't compared. A launcher passes the setting on only to a game that it starts after it was opened this way, so quit it first. Only games that draw with Metal, such as with DXMT, can be recorded. Assistants have `measure_speed`.
+It starts the game with Metal's overlay writing its frame times to the log, and keeps the overlay invisible. Nothing is put into the game. The report has frames per second, the slowest 1% of frames, freezes, and the processor cores used. It says when the Mac was busy, so that such numbers aren't compared. A launcher passes the setting on only to a game that it starts after it was opened this way, so quit it first. Only games that draw with Metal, such as with DXMT, can be recorded.
+
+Under the numbers it says in plain words how the game ran, what held it back and what to try (`SpeedVerdict`): other programs that kept the Mac busy, the graphics chip, one program that kept a processor core busy, a limit that it kept to, and freezes. The last report of each game stays beside its bottle's settings: `bma speed "My Game" --last` shows it again, `get_game` and `list_library` tell it to assistants, and the game's page in the app shows it. Assistants record with `measure_speed`.
 
 `bma help` lists the other commands. `bma run` exits with the program's exit code, or 125 if the program couldn't be started.
 
@@ -321,6 +324,8 @@ The folder's name is an ID, so renaming a bottle moves nothing and a name can ne
 ```
 
 A game needs an `id`, a `name` and a `program`. `desktop` is the size of the Wine desktop it runs in. Without one, the game opens its own windows.
+
+With an engine that has [fast sync](../engine/README.md#fast-sync), `"fastSync": false` turns it off for the bottle. It's on when the key is missing, and counts from the bottle's next start. `bma bottle fast-sync NAME off` and `fast_sync` of `update_bottle` set it.
 
 A mistake in the file is an error that names the problem, and so is a setting that doesn't exist. Files that are damaged or from a newer version are never overwritten. `dllOverrides` win over the graphics method's own, which is how a mod that replaces `d3d8.dll` or `d3d11.dll` gets loaded.
 

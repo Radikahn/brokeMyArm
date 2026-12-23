@@ -54,6 +54,7 @@ extension Tool {
             .text("log_detail", "detailed logs much more, to find out why something fails, and can slow games down a lot.", choices: LogDetail.allCases.map(\.rawValue)),
             .text("launcher_browser", "Only for a launcher's bottle: how the launcher's built-in browser draws. If its window stays black, is empty or flickers, try the other one, then quit_launcher and open_launcher.",
                   choices: LauncherBrowser.allCases.map(\.rawValue)),
+            .flag("fast_sync", "false if a program in the bottle hangs. true, the default, lets threads of Windows programs wait for each other without asking Wine's server each time. Only engines with the fast-sync feature have it. Counts from the bottle's next start."),
         ]
     ) { call in
         let bottle = try call.bottle()
@@ -61,8 +62,10 @@ extension Tool {
         let name = call.text("new_name"), debug = call.text("wine_debug")
         let detail = call.text("log_detail").flatMap(LogDetail.init)
         let browser = call.text("launcher_browser").flatMap(LauncherBrowser.init)
-        guard browser != nil || detail != nil || method != nil || overrides != nil || variables != nil || name != nil || debug != nil else {
-            throw ToolError("Nothing to change. Pass at least one of: new_name, method, dll_overrides, environment, wine_debug, log_detail, launcher_browser.")
+        let fastSync = call.flag("fast_sync")
+        if fastSync != nil, try !call.workspace.engines.engine(bottle.settings.engine).hasFastSync { throw ToolError(Engine.noFastSync) }
+        guard fastSync != nil || browser != nil || detail != nil || method != nil || overrides != nil || variables != nil || name != nil || debug != nil else {
+            throw ToolError("Nothing to change. Pass at least one of: new_name, method, dll_overrides, environment, wine_debug, log_detail, launcher_browser, fast_sync.")
         }
         var parsed: [String: DLLOverride?] = [:]
         for (dll, text) in overrides ?? [:] {
@@ -93,11 +96,12 @@ extension Tool {
             // First, because it's the one that can be refused.
             if let browser { changed = try await call.workspace.bottles.setLauncherBrowser(browser, in: bottle.id) }
             if let name { changed = try await call.workspace.bottles.rename(bottle.id, to: name) }
-            if method != nil || overrides != nil || variables != nil || debug != nil || detail != nil {
+            if method != nil || overrides != nil || variables != nil || debug != nil || detail != nil || fastSync != nil {
                 changed = try await call.workspace.bottles.updateSettings(bottle.id) { settings in
                     if let method { settings.graphicsMethod = method }
                     if let debug { settings.wineDebug = debug }
                     if let detail { settings.logDetail = detail }
+                    if let fastSync { settings.usesFastSync = fastSync }
                     for (dll, value) in parsed { settings.dllOverrides[dll] = value }
                     for (key, value) in variables ?? [:] { settings.environment[key] = value }
                 }
@@ -109,6 +113,8 @@ extension Tool {
                 "environment": .object(settings.environment.mapValues(JSON.name)), "dll_overrides": .object(settings.dllOverrides.mapValues { .string($0.rawValue) }),
                 "wine_debug": .name(settings.wineDebug), "log_detail": .string(settings.logDetail.rawValue),
                 "launcher_browser": (settings.launcher?.browser.rawValue).map(JSON.string),
+                "fast_sync": fastSync.map { _ in .bool(settings.usesFastSync) },
+                "next_start": fastSync != nil && call.workspace.bottles.activity(bottle.id).isRunning ? .string(BottleSettings.fastSyncNextStart) : nil,
                 "warning": dropped.isEmpty ? nil : .string(PlainText.clean("Programs in the sandbox don't get \(dropped.joined(separator: ", ")). Only WINE*, DXMT_*, DXVK_*, MTL_*, MVK_*, LC_*, LANG and ROSETTA_ADVERTISE_AVX reach them. set_sandbox with on false lets the others through; it asks the person itself, so just call it if the program needs them.", limit: 600)),
             ])
         }

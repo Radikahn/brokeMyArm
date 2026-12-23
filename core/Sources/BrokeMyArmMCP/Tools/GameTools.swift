@@ -8,7 +8,8 @@ extension Tool {
         "get_game", title: "Show a game", .reads,
         """
         A game's settings, what kind of program it is, which graphics methods and engines suit it, other programs in its folder, and how its last run ended. \
-        Use it before you change something.
+        "speed" is how fast it ran when last measured, what held it back and what to try: start there if the game is slow or stutters. Use this before you \
+        change something.
         """,
         parameters: Parameter.game
     ) { call in
@@ -21,10 +22,13 @@ extension Tool {
                 "program": .name(game.program), "arguments": .array(game.arguments.map(JSON.name)),
                 "method": .string(game.graphicsMethod.text), "window": .string(game.desktop?.description ?? "game"),
                 "full_screen": .bool(game.startsInFullScreen), "frame_rate": .bool(game.showsFrameRate),
+                "frame_rate_limit": .string(game.frameRateLimit.map(String.init) ?? "game"),
             ],
             "engine": .string(engine?.id ?? bottle.settings.engine ?? "none installed"),
             "last_run": await call.lastRun(of: found) ?? "It hasn't been played yet.",
         ]
+        answer["speed"] = call.workspace.bottles.speedReport(of: .game(game.id), in: bottle.id).map { .speed($0, game: game.name) }
+            ?? "Not measured yet. measure_speed records it while the person plays."
         // With a window size set, the window is Wine's desktop, and the engine decides what it can do.
         if game.desktop != nil, let engine {
             answer["window_note"] = .string(engine.showsDesktopsAtAnySize ? "While it runs, the person can drag its window to any size or press the green button for full screen." : Engine.windowCaution)
@@ -37,6 +41,9 @@ extension Tool {
                 "uses_opengl": program.graphics?.contains(.openGL) == true ? true : nil, "uses_vulkan": program.graphics?.contains(.vulkan) == true ? true : nil,
             ])
             answer["method_advice"] = .string(advice.explanation)
+            if call.workspace.bottles.speedReport(of: .game(game.id), in: bottle.id) == nil, !advice.isDrawnByDXMT(game) {
+                answer["speed"] = "It can't be measured: only the frames of a game that DXMT draws can be counted."
+            }
             answer["methods"] = .array(advice.assessments.map { one in
                 .fields([
                     "id": .string(one.id.rawValue), "name": .string(one.method.name),
@@ -113,6 +120,8 @@ extension Tool {
             .text("window", "The size of the window the game runs in, such as 1280x720, or \"game\" to let the game open its own windows."),
             .flag("full_screen", "Whether that window fills the screen. Only for a game with a window size. While it runs, the green button switches."),
             .flag("frame_rate", "Show Metal's overlay with the frame rate on the game's picture. Only for a game that DXMT draws. The person reads it: you can't."),
+            .text("frame_rate_limit", "The most frames a second the game runs at, or \"game\" for no limit of ours. Only for a game that DXMT draws. A limit that the game can hold evens out its frames.",
+                  choices: ["game"] + Game.frameRateLimits.map(String.init)),
             .texts("arguments", "All arguments for the program, one text each, such as [\"-windowed\"]. An empty list removes them."),
             .text("program", "Which program Play starts: a path from other_programs in get_game."),
             .text("new_name", "What to call the game."),
@@ -123,7 +132,7 @@ extension Tool {
         let method = call.text("method").flatMap(MethodChoice.init), window = call.text("window"), size = window.flatMap(DesktopSize.init)
         if let window, window != "game", size?.isValid != true { throw ToolError("\"window\" has to be a size such as 1280x720, or \"game\".") }
         let name = call.text("new_name"), arguments = call.texts("arguments")
-        let fullScreen = call.flag("full_screen"), frameRate = call.flag("frame_rate")
+        let fullScreen = call.flag("full_screen"), frameRate = call.flag("frame_rate"), limit = call.text("frame_rate_limit")
         if fullScreen == true && (window.map { $0 == "game" } ?? (found.game.desktop == nil)) {
             throw ToolError("\"full_screen\" needs a window size. Pass \"window\" too, such as 1280x720.")
         }
@@ -152,8 +161,8 @@ extension Tool {
                 changes.append((recipe, setting, option.value))
             }
         }
-        guard method != nil || window != nil || fullScreen != nil || frameRate != nil || name != nil || arguments != nil || program != nil || !changes.isEmpty else {
-            throw ToolError("Nothing to change. Pass at least one of: method, window, full_screen, frame_rate, arguments, program, new_name, game_settings.")
+        guard method != nil || window != nil || fullScreen != nil || frameRate != nil || limit != nil || name != nil || arguments != nil || program != nil || !changes.isEmpty else {
+            throw ToolError("Nothing to change. Pass at least one of: method, window, full_screen, frame_rate, frame_rate_limit, arguments, program, new_name, game_settings.")
         }
         let update: @Sendable () async throws -> JSON = { [changes] in
             for (recipe, setting, value) in changes { try await call.workspace.bottles.setGameSetting(setting, of: recipe, to: value, in: found.bottle.id) }
@@ -162,6 +171,7 @@ extension Tool {
                 if window != nil { game.desktop = size }
                 if let fullScreen { game.startsInFullScreen = fullScreen }
                 if let frameRate { game.showsFrameRate = frameRate }
+                if let limit { game.frameRateLimit = Int(limit) }
                 if let arguments { game.arguments = arguments }
                 if let program { game.program = program }
                 if let name { game.name = name }
@@ -178,10 +188,15 @@ extension Tool {
                     notes.append("The program doesn't say that it uses DirectX, so the overlay may not appear. Tell the person: if there is none, the frame rate of this game can't be shown here.")
                 }
             }
+            if game.frameRateLimit != nil, limit != nil, let program = found.bottle.macURL(windowsPath: game.program).flatMap({ try? WindowsProgram(url: $0) }),
+               let problem = MethodAdvice(program: program, engine: try? call.workspace.engines.engine(found.bottle.settings.engine)).frameRateLimitProblem(game, in: found.bottle.settings) {
+                notes.append(PlainText.clean(problem, limit: 300))
+            }
             return .fields([
                 "name": .name(game.name), "program": .name(game.program), "arguments": .array(game.arguments.map(JSON.name)),
                 "method": .string(game.graphicsMethod.text), "window": .string(game.desktop?.description ?? "game"),
                 "full_screen": .bool(game.startsInFullScreen), "frame_rate": .bool(game.showsFrameRate),
+                "frame_rate_limit": .string(game.frameRateLimit.map(String.init) ?? "game"),
                 "note": .string(notes.joined(separator: " ")),
             ])
         }

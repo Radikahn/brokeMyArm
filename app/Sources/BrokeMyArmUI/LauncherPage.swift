@@ -164,7 +164,13 @@ struct LauncherPage: View {
                 Text("No games yet. Open \(name), sign in and install one. It shows up here and in All Games.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(status.library.games) { LauncherGameRow(game: $0, status: status, model: model) }
+            ForEach(status.library.games) { game in
+                // On the row, which is always there: the ones below only once there is something to say.
+                LauncherGameRow(game: game, status: status, model: model)
+                    .task(id: status.runningGames.contains(game.id)) { await model.loadSpeed(SpeedKey(bottle: status.id, target: .launcherGame(game.id))) }
+                SpeedRows(key: SpeedKey(bottle: status.id, target: .launcherGame(game.id)), title: "How \(game.name) ran", name: game.name, model: model,
+                          condition: "\(name) has to be quit then, with all that runs with it: it can't record a game if it's already open.")
+            }
             ForEach(status.library.missingFolders, id: \.path) {
                 FootNote(text: "Games in \($0.path) aren't listed, but they aren't gone: \($0.problem).", isWarning: true)
             }

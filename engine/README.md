@@ -134,7 +134,7 @@ Every engine has this file at its root, next to `bin/`:
   "windowsArchitectures": ["i386", "x86_64"],
   "graphicsMethods": ["dxmt", "wine"],
   "fixes": ["wow64-mode-switch", "desktop-output", "late-local-port", "many-com-servers", "low-priority-threads"],
-  "features": ["browser-arguments", "resizable-desktop", "cross-process-windows", "fast-sync"]
+  "features": ["browser-arguments", "resizable-desktop", "cross-process-windows", "fast-sync", "launchers-step-back"]
 }
 ```
 
@@ -167,6 +167,7 @@ In this engine, DXMT's `d3d10core`, `d3d11` and `dxgi` DLLs replace Wine's. So `
 | `resizable-desktop` | The window of a game in a Wine desktop can have any size and go to full screen. `PresentedFullScreen` = `y` under `HKEY_CURRENT_USER\Software\Wine\Mac Driver` starts it in full screen. See [Game windows of any size](#game-windows-of-any-size) |
 | `cross-process-windows` | Shows what a program draws with Direct3D 10 or 11 into a window of another process. Chromium browsers draw like that, and so do the launchers that have one built in. Without it, creating the swap chain fails with 0x80004005 |
 | `fast-sync` | Threads wait for and wake each other through memory that the prefix's programs share (msync), instead of asking Wine's server each time. See [Fast sync](#fast-sync) |
+| `launchers-step-back` | While a game is in front, a launcher and its browser run with a priority for the small cores. They're back at once when the game ends or goes to the back, or when someone looks at the launcher. `StepsBack` = `y` under `HKEY_CURRENT_USER\Software\Wine\AppDefaults\program.exe` says that a program belongs to a launcher. Wine's server reads it when the program starts |
 
 Both lists are written in `build.sh`, so change them together with the code they name.
 

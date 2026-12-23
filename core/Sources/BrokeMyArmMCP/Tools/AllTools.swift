@@ -3,6 +3,7 @@ extension Tool {
     public static let all: [Tool] = [
         library,
         games,
+        speed,
         bottles,
         bottleManagement,
         adding,

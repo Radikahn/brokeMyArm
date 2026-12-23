@@ -49,6 +49,8 @@ public enum CoreError: Error, Equatable, Sendable {
     case settingsDamaged(path: String, reason: String)
     case settingsTooNew(path: String, version: Int, supported: Int)
     case invalidSetting(reason: String)
+    /// Why no report on a game's speed could be made.
+    case speedNotRecorded(reason: String)
     case bottleSetupFailed(reason: String, logTail: String)
     case bottleWouldNotStop(name: String)
     case programWouldNotQuit(name: String)
@@ -150,6 +152,8 @@ extension CoreError: LocalizedError, CustomStringConvertible {
             "The settings file \(path) was made by a newer BrokeMyArm (format \(version); this one understands up to \(supported)). Nothing was changed. Update BrokeMyArm to use this bottle."
         case .invalidSetting(let reason):
             "That setting can't be used: \(reason)."
+        case .speedNotRecorded(let reason):
+            "There is no report on the game's speed: \(reason)"
         case .bottleSetupFailed(let reason, let logTail):
             "The bottle couldn't be set up: \(reason)." + (logTail.isEmpty ? "" : "\n\nThe last messages were:\n\(logTail)")
         case .bottleWouldNotStop(let name):

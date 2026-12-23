@@ -68,3 +68,28 @@ import Testing
         #expect(SpeedReport(program: "Game", engine: "engine", frames: [], isQuiet: true) == nil)
     }
 }
+
+@Suite struct SpeedRecorderTests {
+    @Test func readsProcessorTimesFromPs() {
+        let processes = MacMeter.parse("  412   1:02.50 /usr/libexec/x y\n    1 2:00:01.00 /sbin/launchd\nrubbish\n  7 x:y /bad\n")
+        #expect(processes[412] == .init(path: "/usr/libexec/x y", seconds: 62.5))
+        #expect(processes[1]?.seconds == 7201 && processes.count == 2)
+    }
+
+    @Test func sharesTheProcessorBetweenTheGameAndTheRest() throws {
+        func sample(_ at: Double, _ seconds: [Int32: (String, Double)], busy: Double) -> ProcessorSample {
+            ProcessorSample(taken: Date(timeIntervalSince1970: at), processes: seconds.mapValues { .init(path: $0.0, seconds: $0.1) }, busySeconds: busy)
+        }
+        let before = sample(0, [1: ("/e/bin/wine", 10), 2: ("/e/bin/wineserver", 1), 3: ("/usr/sbin/WindowServer", 5), 4: ("/other/bin/wineserver", 0)], busy: 0)
+        let after = sample(10, [1: ("/e/bin/wine", 25), 2: ("/e/bin/wineserver", 2), 3: ("/usr/sbin/WindowServer", 8), 4: ("/other/bin/wineserver", 30), 5: ("/bin/compiler", 40)], busy: 60)
+        let (shares, other) = SpeedRecorder.usage(from: before, to: after, programs: [1: "game.exe"], engine: "/e")
+        #expect(shares == ["game.exe": 1.5, "wineserver": 0.1, "WindowServer": 0.3])
+        #expect(try #require(other) == 6 - 1.9)
+        #expect(SpeedRecorder.usage(from: nil, to: after, programs: [:], engine: "/e").other == nil)
+    }
+
+    @Test func recordingKeepsAnOverlayThatWasAskedFor() {
+        #expect(FrameLog.recording(showsOverlay: false)["MTL_HUD_OPACITY"] == "0")
+        #expect(FrameLog.recording(showsOverlay: true) == ["MTL_HUD_ENABLED": "1", "MTL_HUD_LOG_ENABLED": "1"])
+    }
+}

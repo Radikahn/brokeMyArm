@@ -45,6 +45,11 @@ public struct FrameLog: Hashable, Sendable {
         "MTL_HUD_ENABLED": "1", "MTL_HUD_LOG_ENABLED": "1", "MTL_HUD_OPACITY": "0", "MTL_HUD_DISABLE_MENU_BAR": "1",
     ]
 
+    /// `environment`, but with the overlay on the picture if someone asked to see it.
+    static func recording(showsOverlay: Bool) -> [String: String] {
+        showsOverlay ? environment.filter { $0.key.hasPrefix("MTL_HUD_LOG") || $0.key == "MTL_HUD_ENABLED" } : environment
+    }
+
     mutating func add(_ line: Substring) {
         guard line.contains("metal-HUD: ") else { return }
         // Another program's text can come right before the time.

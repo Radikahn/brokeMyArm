@@ -22,6 +22,9 @@ public struct LaunchRequest: Sendable, Hashable {
     public var isFullScreen: Bool
     /// Show Metal's overlay with the frame rate, if the method draws in a way that it can count.
     public var showsFrameRate: Bool
+    /// Have Metal's overlay write how long each frame takes into the log, for
+    /// `SpeedRecorder`. The overlay stays invisible unless `showsFrameRate` shows it.
+    public var recordsSpeed: Bool
     /// What to call that window. Nil for the program's name.
     public var title: String?
     /// Nil for the bottle's setting.
@@ -29,7 +32,7 @@ public struct LaunchRequest: Sendable, Hashable {
 
     public init(program: String, arguments: [String] = [], workingDirectory: URL? = nil, method: MethodChoice? = nil,
                 forceMethod: Bool = false, isSandboxed: Bool = false, desktop: DesktopSize? = nil, isFullScreen: Bool = false,
-                showsFrameRate: Bool = false, title: String? = nil, logDetail: LogDetail? = nil) {
+                showsFrameRate: Bool = false, title: String? = nil, logDetail: LogDetail? = nil, recordsSpeed: Bool = false) {
         self.program = program
         self.arguments = arguments
         self.workingDirectory = workingDirectory
@@ -41,6 +44,7 @@ public struct LaunchRequest: Sendable, Hashable {
         self.showsFrameRate = showsFrameRate
         self.title = title
         self.logDetail = logDetail
+        self.recordsSpeed = recordsSpeed
     }
 
     /// A game with its own settings. A method that someone picked is used even if it
@@ -85,6 +89,8 @@ public struct LaunchPlan: Sendable, Hashable {
             .merging(method.environment) { $1 }
             .merging(request.showsFrameRate && method.canShowFrameRate ? [GraphicsMethod.frameRateVariable: "1"] : [:]) { $1 }
             .merging(bottle.settings.environment) { $1 }
+            // After the bottle's own, which mustn't stop a recording that was asked for.
+            .merging(request.recordsSpeed ? FrameLog.recording(showsOverlay: request.showsFrameRate && method.canShowFrameRate) : [:]) { $1 }
             .merging(["WINEDLLOVERRIDES": WineSupport.overrideString(overrides), "WINEDEBUG": logDetail.wineDebug(custom: bottle.settings.wineDebug)]) { $1 }
 
         let folder = file.deletingLastPathComponent()

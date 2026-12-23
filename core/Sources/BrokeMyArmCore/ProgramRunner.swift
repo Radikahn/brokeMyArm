@@ -75,7 +75,7 @@ public struct ProgramRunner: Sendable {
     /// Starts a game with its own settings. If it has a recipe and no settings file
     /// yet, it gets one with the recommended settings.
     @concurrent
-    public func launch(game gameID: Game.ID, in id: Bottle.ID, logDetail: LogDetail? = nil) async throws -> RunningProgram {
+    public func launch(game gameID: Game.ID, in id: Bottle.ID, logDetail: LogDetail? = nil, recordsSpeed: Bool = false) async throws -> RunningProgram {
         let game = try store.game(gameID, in: id)
         // Other programs in the bottle don't matter, only the game writes this file.
         if let recipe = recipes.recipe(for: game), !isRunning(game, in: id, activity: store.activity(id)) {
@@ -86,6 +86,7 @@ public struct ProgramRunner: Sendable {
         }
         var request = LaunchRequest(game)
         request.logDetail = logDetail
+        request.recordsSpeed = recordsSpeed
         let running = try await launch(request, in: id)
         _ = try? await store.updateGame(gameID, in: id) { $0.lastPlayed = .now }
         return running

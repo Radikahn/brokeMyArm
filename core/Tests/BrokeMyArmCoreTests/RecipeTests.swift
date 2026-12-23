@@ -147,5 +147,6 @@ struct RecipeTests {
         for file in files { _ = try GameRecipe(data: Data(contentsOf: file)) }
         let mostWanted = try #require(RecipeStore(directory: folder).recipe(for: Game(name: "Most Wanted", program: #"C:\Games\MW\nfs13.exe"#)))
         #expect(mostWanted.setting(named: "Reverb")?.recommended == "0")
+        #expect(mostWanted.setting(named: "FrameLatency")?.recommended == "3")
     }
 }

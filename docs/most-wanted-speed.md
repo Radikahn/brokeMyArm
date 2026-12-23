@@ -8,14 +8,14 @@ On a quiet Mac, with the owner's settings, three runs each:
 
 | Scene | Number | Before | After |
 |---|---|---|---|
-| Driving in circles | Frames a second | 30.9 | **60.0** |
-| | The slowest 1% took | 46.6 ms | **17.1 ms** |
-| | The longest frame | 52.8 ms | 25.0 ms |
-| A drive through the city | Frames a second | 41.2 | **60.0** |
-| | The slowest 1% took | 37.7 ms | **17.4 ms** |
-| | The longest frame | 55.6 ms | 33.3 ms |
+| Driving in circles | Frames a second | 31.4 | **60.0** |
+| | The slowest 1% took | 41.7 ms | **16.9 ms** |
+| | The longest frame | 41.7 ms | 25.0 ms |
+| A drive through the city | Frames a second | 39.7 | **60.0** |
+| | The slowest 1% took | 38.8 ms | **17.0 ms** |
+| | The longest frame | 47.2 ms | 30.6 ms |
 
-60 is the game's own limit. "After" also has [fast sync](../engine/README.md#fast-sync), without which the slowest 1% in circles take 25.1 ms.
+60 is the game's own limit. "After" also has [fast sync](../engine/README.md#fast-sync), without which the slowest 1% in circles take 25.1 ms. [How fast games run](performance.md) has more numbers.
 
 The Mac was in use while we looked for the reasons. So the shares of time below are good to a few percent, and the frames per second beside them are only hints.
 
@@ -36,7 +36,7 @@ The game asks for a frame latency of 0, which on Windows means the default, 3 fr
 | Latency 0 | 12% | 8% | 16% | 12% | 53% |
 | Latency 3 | 26% | 19% | 37% | 18% | 1% |
 
-"Game's own code" includes x87. The frames per second went from 22–28 to 54–59, the higher ones with a newer build of our engine. A latency of 1 or 2 did as well as 3, as far as single runs can tell. Our engines have this fix if `engine.json` lists `default-frame-latency`. With any other engine, `FrameLatency=3` in the game's settings does the same, and [the recipe](../recipes/nfs-most-wanted-2012/README.md#settings-and-why) sets it for new games.
+"Game's own code" includes x87. The frames per second went from 22–28 to 54–59, the higher ones with a newer build of our engine. A latency of 1 or 2 did as well as 3, as far as single runs can tell. Our engines have this fix if `engine.json` lists `default-frame-latency`. With any other engine, `FrameLatency=3` in the game's settings does the same, and [the recipe](../recipes/nfs-most-wanted-2012/README.md#settings-and-why) sets it for new games. On the ready-made engine that's [60 instead of 30](performance.md#on-other-engines) frames a second.
 
 ## The first thread left 32-bit code for every constant
 
@@ -47,7 +47,7 @@ The game keeps its constants in about 750 small buffers and changes them with `U
 | Before | 3 | 28–32% | 19–24% | 13–17% | 27–40% |
 | After | 5 | under 1% | 14–23% | 8–17% | 61–77% |
 
-"Wine and waiting" is mostly the time until the next frame is due. So this made no frame shorter: the drive already held 60 frames a second. It leaves more room for a race.
+"Wine and waiting" is mostly the time until the next frame is due. So this made no frame shorter: the drive already held 60 frames a second. It leaves more room for a race. The graphics chip needs less for a frame too, 9.2 instead of 10.8 ms in circles, probably because it no longer copies the constants.
 
 The pool takes a little of the game's 32-bit memory. After one drive, 885 MB were in use and the biggest free piece had 1,058 MB. In two runs without it, 844 and 862 MB were in use, and the biggest pieces had 1,116 and 1,097 MB. So there's still plenty.
 
@@ -55,7 +55,7 @@ The pool takes a little of the game's 32-bit memory. After one drive, 885 MB wer
 
 - **The first thread has time to spare.** It asks for the time again and again until the next frame is due, which looks like the game's own limit of 60 frames a second.
 - **The x87 thread doesn't hold up the frames, but it's the next one that could.** It's busy for about 60% of the time, 92% in the worst second, and it's as busy at 25 frames a second as at 56. A race with many cars may take more: nobody has measured one.
-- **The graphics chip** needs about 10 ms for a frame, of the 16.7 it has.
+- **The graphics chip** needs about 9 ms for a frame, of the 16.7 it has.
 
 ## Look for yourself
 

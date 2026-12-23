@@ -7,13 +7,14 @@ An open source macOS app for running Windows games and programs on Apple silicon
   <img alt="The library, with four games, and two more that a launcher installed" src="docs/images/library.png">
 </picture>
 
-**Status:** early, and you have to build it yourself. Need for Speed: Most Wanted (2012) plays with sound, saved games and an Xbox controller, and [its recipe](recipes/nfs-most-wanted-2012/README.md) installs it. [Steam and the EA app work](docs/launchers.md#what-works), and each has played a game. Nobody has tried the other four launchers yet.
+**Status:** early, and you have to build it yourself. Need for Speed: Most Wanted (2012) plays at 60 frames a second in 1920 × 1080, with sound, saved games and an Xbox controller, and [its recipe](recipes/nfs-most-wanted-2012/README.md) installs it. [Steam and the EA app work](docs/launchers.md#what-works), and each has played a game. Nobody has tried the other four launchers yet.
 
 ## What it does
 
 - **Games.** Add one that is already installed, or run its installer. Each gets a separate Windows, called a bottle. Its programs can't use the internet or reach your files unless you allow it.
 - **Launchers.** Install Steam, the EA app, GOG Galaxy, the Epic Games Launcher, Ubisoft Connect or Battle.net, and keep their games in any folder or on any disk. Their games show in the library and start from there.
 - **Windows.** A game's window can have any size or fill the screen, and comes back where you left it.
+- **Speed.** Measure how well a game ran and read what held it back, or limit its frame rate. Launchers step back while you play.
 - **Snapshots.** Keep how a game, its saves and its settings are now, and go back to that after a mod.
 - **Logs.** See what runs and what it says, live or later, and filter, search and save it.
 - **Storage.** See what takes space, and move a game to another folder or disk.
@@ -40,5 +41,7 @@ That engine runs games that use DirectX 10 and 11. Launchers and windows of any 
 - [Engine](engine/README.md): Wine and DXMT from source, and what we changed
 - [Plan](docs/PLAN.md): how it works, decisions and stages
 - [Feasibility results](docs/feasibility.md): what has been proven on real hardware
+- [Speed](docs/performance.md): how fast games run, before and after each change
 - [What slows Most Wanted down](docs/most-wanted-speed.md): which threads a frame waits for, and what was fixed
+- [A Wine without Rosetta](docs/arm64-engine.md): a trial of Mach9, and what an ARM64 engine of our own would take
 - [Working in this repo](AGENTS.md): rules and setup

@@ -12,12 +12,12 @@
 #   tools/test-turn perl -e 'alarm shift; exec @ARGV' 300 tests/run-probes.sh "$engine"
 #
 # --speed is for measuring. Our own builds pause until the turn is over, and the
-# displays turn on and stay on. If anything else keeps the Mac busy, it gives the
-# turn back and tries again, for 15 minutes or BMA_QUIET_WAIT seconds. Then it
-# exits with 75 and doesn't run the command. See tools/quiet-mac.
+# displays turn on and stay on. If somebody uses the Mac or other work keeps it busy,
+# it gives the turn back and tries again, for 15 minutes or BMA_QUIET_WAIT seconds.
+# Then it exits with 75 and doesn't run the command. See tools/quiet-mac.
 set -euo pipefail
 
-usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 
 # One place per user, also for tests that set BMA_CACHE or HOME to a scratch folder.
 turn=$(getconf DARWIN_USER_CACHE_DIR)brokemyarm-test-turn

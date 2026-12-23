@@ -14,7 +14,7 @@
 | `tests/avx-test.sh ENGINE_DIR` | That a program sees AVX only if it's asked for, and keeps its values in those registers. Opens no window |
 | `engine/window-test/*.sh ENGINE_DIR` | What macOS shows of a window: scaling, pictures from another process, flashing. See [engine/README.md](../engine/README.md) |
 | `tests/quiet-mac-test.sh` | That our builds pause during a speed test and always go on afterwards, also when it gets killed. Needs no engine and opens no window |
-| `tests/speed-test-test.py` | That `tools/speed-test` tells a real difference from chance. Needs no engine and opens no window |
+| `tests/speed-test-test.py` | That `tools/speed-test` tells a real difference from chance, and what disturbs a run. Needs no engine and opens no window |
 | `tests/capture-test.py ENGINE_DIR [NAME...]` | `tools/game-test` itself |
 | `tools/game-test run -- PROGRAM` | A program: did it start, what does it look like, did it exit cleanly |
 
@@ -175,6 +175,7 @@ tools/speed-test compare RESULT RESULT                              # two result
 | `draw-32`, `draw-64` | 14,400 small draw calls in each frame, until the graphics chip is done |
 | `shaders-32`, `shaders-64` | 300 shaders that no cache can know, and how long until the picture of each is there. Then the same ones again |
 | `x87-32`, `x87-64` | A reverberation with the old floating point unit, and the same one with SSE2 |
+| `jobs-32`, `jobs-64` | 60 frames a second whose work is spread over eight threads, while a thread with the lowest priority mixes sound |
 | `calls-32`, `calls-64` | A system call that Wine answers by itself, and one for Wine's server |
 | `start-32`, `start-64` | From starting Wine to the first picture |
 
@@ -191,6 +192,11 @@ of the same thing, chance still looks like that for 1 number in 20, with five fo
 - Results go to `$BMA_CACHE/speed-results`. The folder next to a result has what the
   program printed and, for the game, pictures from right before and after the part that
   counts. Look at them: is it the right place?
+
+`tests/speed/compare-engines ENGINE_DIR OTHER_ENGINE_DIR` measures all of this except the
+title screen on two engines and writes one table. It takes about an hour and a half on a
+quiet Mac. If the Mac gets busy it exits with 75. Start it again later, and it goes on from
+there.
 
 The numbers for frames come from Metal's own overlay, which is invisible here. It
 says how long each picture stayed on the display, not how fast the game could go. So

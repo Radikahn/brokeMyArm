@@ -94,15 +94,43 @@ def build():
 # ---- Wine processes -----------------------------------------------------------
 
 
+def send(pids, number):
+    for pid in pids:
+        try:
+            os.kill(pid, number)
+        except ProcessLookupError:
+            pass
+
+
 def wineserver(engine, prefix, *args, timeout=30):
-    env = dict(os.environ, WINEPREFIX=str(prefix))
-    try:
-        return subprocess.run(
-            [str(engine / "bin/wineserver"), *args],
-            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout,
-        ).returncode
-    except subprocess.TimeoutExpired:
-        return None
+    """What wineserver -k0, -k and -w do, without running the engine's own outside the
+    sandbox. A prefix's server is whoever has the lock file open."""
+    info = os.stat(prefix)
+    lock = f"/private/tmp/.wine-{os.getuid()}/server-{info.st_dev:x}-{info.st_ino:x}/lock"
+    def pids():
+        out = subprocess.run(["/usr/sbin/lsof", "-t", lock], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True).stdout
+        return [int(p) for p in out.split()]
+    if args == ("-k0",):
+        return 0 if pids() else 1
+    if args == ("-k",):
+        # As kill_lock_owner in Wine's server/request.c does it. On SIGINT the server ends
+        # its programs first. On SIGTERM it would leave them running without a server.
+        server = set(pids())
+        send(server, signal.SIGINT)
+        send(server, signal.SIGCONT)
+        end = time.monotonic() + 10
+        while server & set(pids()):
+            if time.monotonic() > end:
+                send(server & set(pids()), signal.SIGKILL)
+                break
+            time.sleep(0.1)
+        return 0 if server else 1
+    end = time.monotonic() + timeout
+    while pids():
+        if time.monotonic() > end:
+            return None
+        time.sleep(0.2)
+    return 0
 
 
 def server_running(engine, prefix):
@@ -122,9 +150,8 @@ def identity(folder):
 class Prefix:
     """A run directory's Wine prefix, as it was before the program could touch it.
 
-    The program can replace the run directory or the prefix with a link. Wine's
-    server tools run outside the sandbox and would follow it, to someone else's
-    prefix and the programs running there."""
+    The program can replace the run directory or the prefix with a link. We would
+    follow it, and stop the server of someone else's prefix."""
 
     def __init__(self, run_dir):
         self.run_dir = run_dir
@@ -141,12 +168,12 @@ class Prefix:
         self.server = Path(f"/private/tmp/.wine-{os.getuid()}/server-{device:x}-{inode:x}")
 
     def intact(self):
-        """Whether wineserver can still be trusted with it. Only meaningful once
+        """Whether we can still tell which server is its own. Only meaningful once
         nothing that could change it is running."""
         if (identity(self.run_dir), identity(self.path)) != self.ids:
             return False
-        # The program may write in the server's folder too, and wineserver kills
-        # whoever holds the lock file there.
+        # The program may write in the server's folder too, and wineserver() stops
+        # whoever has the lock file there open.
         if os.path.lexists(self.server) and identity(self.server) is None:
             return False
         try:
@@ -179,11 +206,7 @@ def stragglers(engine, prefix):
 
 
 def kill(pids):
-    for pid in pids:
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+    send(pids, signal.SIGKILL)
 
 
 def stop_wine(engine, prefix, process, gently):
@@ -191,7 +214,7 @@ def stop_wine(engine, prefix, process, gently):
     and whether the prefix was still the one the run began with.
 
     The program's processes go first. Once none can run, nothing can change the
-    prefix between our check of it and wineserver."""
+    prefix between our check of it and stopping its server."""
     if process and process.poll() is None:
         try:
             os.killpg(process.pid, signal.SIGKILL)

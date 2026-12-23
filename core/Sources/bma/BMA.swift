@@ -112,7 +112,7 @@ private let newBottleSandboxHelp: ArgumentHelp = """
 struct BottleCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "bottle", abstract: "Create and manage bottles, the separate Windows environments that programs run in.",
-        subcommands: [Create.self, List.self, Rename.self, Duplicate.self, ChangeEngine.self, Sandbox.self, SnapshotCommand.self, Delete.self])
+        subcommands: [Create.self, List.self, Rename.self, Duplicate.self, ChangeEngine.self, Sandbox.self, FastSync.self, SnapshotCommand.self, Delete.self])
 
     struct Create: AsyncParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Create a bottle.")

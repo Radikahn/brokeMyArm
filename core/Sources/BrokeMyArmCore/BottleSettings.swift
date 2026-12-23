@@ -30,6 +30,8 @@ public struct BottleSettings: Codable, Hashable, Sendable {
     /// Which messages Wine logs, in the format of its WINEDEBUG variable.
     public var wineDebug: String
     public var logDetail = LogDetail.normal
+    /// See `usesFastSync` in FastSync.swift.
+    var fastSync: Bool?
     /// What people play in this bottle, in the order they were added.
     public var games: [Game]
     /// Folders on the Mac that programs here see as drives. See `BottleStore.addFolder`.
@@ -58,7 +60,7 @@ public struct BottleSettings: Codable, Hashable, Sendable {
     public static let defaultWineDebug = "fixme-all"
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case version, name, created, engine, graphicsMethod, sandbox, sandboxInternet, environment, dllOverrides, wineDebug, logDetail, games, folders, leftovers, installation, launcher
+        case version, name, created, engine, graphicsMethod, sandbox, sandboxInternet, environment, dllOverrides, wineDebug, logDetail, fastSync, games, folders, leftovers, installation, launcher
     }
 
     public init(from decoder: Decoder) throws {
@@ -74,6 +76,7 @@ public struct BottleSettings: Codable, Hashable, Sendable {
         dllOverrides = try c.decodeIfPresent([String: DLLOverride].self, forKey: .dllOverrides) ?? [:]
         wineDebug = try c.decodeIfPresent(String.self, forKey: .wineDebug) ?? Self.defaultWineDebug
         logDetail = try c.decodeIfPresent(LogDetail.self, forKey: .logDetail) ?? .normal
+        fastSync = try c.decodeIfPresent(Bool.self, forKey: .fastSync)
         games = try c.decodeIfPresent([Game].self, forKey: .games) ?? []
         folders = try c.decodeIfPresent([BottleFolder].self, forKey: .folders) ?? []
         leftovers = try c.decodeIfPresent([Leftover].self, forKey: .leftovers) ?? []

@@ -25,6 +25,9 @@ ROOT = Path(__file__).resolve().parent.parent
 CACHES = {Path.home() / "Library/Caches/brokemyarm", Path(os.environ.get("BMA_CACHE") or "/nonexistent")}
 # How many processor cores everything else may use together.
 MOST_CORES = 1.5
+# How long nobody may have used the keyboard or mouse. A speed test opens windows in
+# front of what somebody is doing, and what they do slows the test down.
+UNUSED_SECONDS = 300
 # What compiles. Not what waits for compilers, such as `swift test`: its tests have
 # time limits of their own, so they aren't stopped, and count as work on the Mac.
 BUILD_TOOLS = re.compile(
@@ -243,6 +246,25 @@ def busiest(shares):
     return ", ".join(f"{name} {share:.1f}" for name, share in most if share >= 0.1) or "many short programs"
 
 
+def seconds_unused():
+    """How long ago somebody last used the keyboard, mouse or trackpad, also over
+    Screen Sharing. What a test types into its own Wine window doesn't count."""
+    graphics = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    since = graphics.CGEventSourceSecondsSinceLastEventType
+    since.argtypes, since.restype = [ctypes.c_int32, ctypes.c_uint32], ctypes.c_double
+    return since(1, 0xFFFFFFFF)  # kCGEventSourceStateHIDSystemState, kCGAnyInputEventType
+
+
+def disturbance(cores, others, seconds):
+    """What disturbed a test that took this long and ends now, or None. `cores` were
+    busy with `others`, which is {(PID, name): cores}."""
+    if cores > MOST_CORES:
+        return f"{cores:.1f} processor cores did something else ({busiest(others)})"
+    if seconds_unused() < seconds:
+        return "somebody used the keyboard or mouse"
+    return None
+
+
 def displays_asleep():
     graphics = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
     displays, count = (ctypes.c_uint32 * 16)(), ctypes.c_uint32()
@@ -266,6 +288,9 @@ def turn_displays_on():
 def in_the_way():
     if screen_locked():
         yield "the screen is locked"
+    unused = seconds_unused()
+    if unused < UNUSED_SECONDS:
+        yield f"somebody used the keyboard or mouse {unused:.0f} seconds ago"
     if re.search(r"[.]5900 .*ESTABLISHED", output("netstat", "-anp", "tcp")):
         yield "somebody is watching over Screen Sharing"
     if output("notifyutil", "-g", "com.apple.system.thermalpressurelevel").split()[-1:] != ["0"]:

@@ -191,8 +191,7 @@ def sample(quiet, start, scene, game_test, engine, prefix, found):
     other = {key: share for key, share in shares.items() if key not in game}
     found["shares"] = {name: round(share, 3) for name, share in quiet.by_program(game).items() if share >= 0.005}
     found["other"] = busy - sum(game.values())
-    if found["other"] > quiet.MOST_CORES:
-        found["disturbed"] = f"{found['other']:.1f} processor cores did something else ({quiet.busiest(other)})"
+    found["disturbed"] = quiet.disturbance(found["other"], other, last - first)
 
 
 def run_most_wanted(side, scene_name, cold, out):
@@ -241,12 +240,12 @@ def run_most_wanted(side, scene_name, cold, out):
         problems.append("the game wasn't silent")
     facts = {"program": "NFS13.exe", "engine": engine.name, "from": start + first, "to": start + last,
              "width": int(width), "height": int(height), "refreshRate": found["refreshRate"],
-             "processorShares": found["shares"], "isQuiet": "disturbed" not in found}
+             "processorShares": found["shares"], "isQuiet": not found["disturbed"]}
     answer = report_of(out / "output.log", facts)
     events = [json.loads(line) for line in (out / "events.log").read_text(errors="replace").splitlines() if '"first_present"' in line]
     return {"firstPictureMS": events[0].get("at_ms") if events else None, "report": answer.get("report"), "missingFrames": answer["missingFrames"], "otherCores": round(found["other"], 2),
             "gameMB": found["gameMB"], "wineMB": found["wineMB"],
-            "disturbed": found.get("disturbed"), "problem": "; ".join(problems) or None,
+            "disturbed": found["disturbed"], "problem": "; ".join(problems) or None,
             "pictures": [picture["path"] for picture in details["pictures"]]}
 
 
@@ -312,10 +311,8 @@ def run_small(side, scene_name, cold, out):
     busy, shares = quiet.cores_between(before, after)
     other = {key: share for key, share in shares.items() if key in before[1] and key[1] not in HELPERS}
     cores = sum(other.values())
-    answer = {"values": values, "isQuiet": cores <= quiet.MOST_CORES, "otherCores": round(cores, 2)}
-    if not answer["isQuiet"]:
-        answer["disturbed"] = f"{cores:.1f} processor cores did something else ({quiet.busiest(other)})"
-    return answer
+    disturbed = quiet.disturbance(cores, other, time.time() - began)
+    return {"values": values, "isQuiet": not disturbed, "otherCores": round(cores, 2), "disturbed": disturbed}
 
 
 def bma():
@@ -395,7 +392,7 @@ def describe(sides):
     for row in rows:
         print("  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip())
     print("\nAverage, and the lowest and highest run. Runs that count: " + ", ".join(f"{len(side)} of {len(s['runs'])}" for side, s in zip(runs, sides)))
-    disturbed = [run["disturbed"] or "started on a busy Mac" for side in runs for run in side if not is_quiet(run)]
+    disturbed = [run.get("disturbed") or "started on a busy Mac" for side in runs for run in side if not is_quiet(run)]
     if disturbed:
         print(f"THE MAC WASN'T QUIET in {len(disturbed)} runs, so this isn't a result: {disturbed[0]}")
 

@@ -479,6 +479,33 @@ void free_ptid( unsigned int id )
     num_free_ptids++;
 }
 
+/* Free the id of a thread. While a process is being killed its threads can still
+ * run and own msync mutexes under their ids, so nobody gets these until it's gone. */
+void free_thread_id( struct process *process, unsigned int id )
+{
+    struct ptid_entry *entry = &ptid_entries[index_from_ptid( id ) - PTID_OFFSET];
+
+    if (!process->is_terminating || process->is_gone)
+    {
+        free_ptid( id );
+        return;
+    }
+    entry->ptr  = NULL;
+    entry->next = process->kept_ids;
+    process->kept_ids = index_from_ptid( id );
+}
+
+static void free_kept_ids( struct process *process )
+{
+    while (process->kept_ids)
+    {
+        unsigned int index = process->kept_ids;
+
+        process->kept_ids = ptid_entries[index - PTID_OFFSET].next;
+        free_ptid( ptid_from_index( index ));
+    }
+}
+
 /* retrieve the pointer corresponding to a process or thread id */
 void *get_ptid_entry( unsigned int id )
 {
@@ -552,6 +579,8 @@ static void process_died( struct process *process )
     if (debug_level) fprintf( stderr, "%04x: *process killed*\n", process->id );
     /* only now can no thread of it touch its msync objects any more */
     msync_process_exited( process->id );
+    process->is_gone = 1;
+    free_kept_ids( process );
     if (!process->is_system)
     {
         if (!--user_processes && !shutdown_stage && master_socket_timeout != TIMEOUT_INFINITE)
@@ -642,6 +671,8 @@ struct process *create_process( int fd, struct process *parent, unsigned int fla
     process->token           = NULL;
     process->process_port    = 0;
     process->message_port    = 0;
+    process->is_gone         = 0;
+    process->kept_ids        = 0;
     process->audit_token     = NULL;
     process->rawinput_devices = NULL;
     process->rawinput_device_count = 0;
@@ -743,6 +774,7 @@ static void process_destroy( struct object *obj )
     if (process->console) release_object( process->console );
     if (process->msg_fd) release_object( process->msg_fd );
     if (process->idle_event) release_object( process->idle_event );
+    free_kept_ids( process );
     if (process->id) free_ptid( process->id );
     if (process->token) release_object( process->token );
     if (process->sync) release_object( process->sync );

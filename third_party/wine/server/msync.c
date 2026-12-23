@@ -1169,22 +1169,45 @@ struct mutex
 static void abandon_mutex( struct msync *msync, thread_id_t tid )
 {
     struct mutex *mutex = get_shm( msync->shm_idx );
+    int owner = tid;
 
     if (mutex->msync_type != MSYNC_MUTEX || !__atomic_load_n( &mutex->refcount, __ATOMIC_SEQ_CST ))
         return;
-    if (mutex->tid == tid)
+    /* The killed thread may put it back at the same time, see put_back_mutexes()
+     * in ntdll. The count is the next owner's as soon as the mutex is free. */
+    if (__atomic_compare_exchange_n( &mutex->tid, &owner, ~0, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ))
     {
         if (debug_level)
             fprintf( stderr, "msync_abandon_mutexes() idx=%d\n", msync->shm_idx );
-        mutex->tid = ~0;
-        mutex->count = 0;
         signal_all ( msync->shm_idx, (int *)mutex );
     }
 }
 
+/* the mark of a killed thread, NULL if there is no room for one */
+static int *get_killed_mark( thread_id_t tid )
+{
+    if (!tid || (tid & 3) || tid + MSYNC_TID_KILLED >= shm_tid_size / sizeof(*shm_tid_map)) return NULL;
+    return shm_tid_map + tid + MSYNC_TID_KILLED;
+}
+
+/* a new thread gets the ID, which a killed one may have had */
+void msync_init_thread( thread_id_t tid )
+{
+    int *killed;
+
+    if (do_msync() && (killed = get_killed_mark( tid ))) __atomic_store_n( killed, 0, __ATOMIC_SEQ_CST );
+}
+
+/* The thread is killed, but can run on until its signal arrives. When it takes
+ * a mutex after we looked at it, it finds the mark and puts the mutex back, see
+ * take_mutex() in ntdll. */
 void msync_abandon_mutexes( thread_id_t tid )
 {
     struct msync *msync;
+    int *killed = get_killed_mark( tid );
+
+    if (killed) __atomic_store_n( killed, 1, __ATOMIC_SEQ_CST );
+    __atomic_thread_fence( __ATOMIC_SEQ_CST );
 
     LIST_FOR_EACH_ENTRY( msync, &mutex_list, struct msync, mutex_entry )
         abandon_mutex( msync, tid );
@@ -1204,12 +1227,36 @@ void msync_grab_object( struct msync *msync, unsigned int pid )
     send_op( MSYNC_OP_GRAB, pid, msync->shm_idx );
 }
 
+static void abandon_mutex_of_killed( struct msync *msync )
+{
+    struct mutex *mutex = get_shm( msync->shm_idx );
+    thread_id_t tid = __atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST );
+    int *killed = get_killed_mark( tid );
+
+    if (killed && __atomic_load_n( killed, __ATOMIC_SEQ_CST )) abandon_mutex( msync, tid );
+}
+
+/* No thread of the process runs any more. One that was killed may have ended
+ * with the process just after it took a mutex, before it could put it back. */
 void msync_process_exited( unsigned int pid )
 {
-    if (do_msync()) send_op( MSYNC_OP_EXIT, pid, 0 );
+    struct msync *msync;
+
+    if (!do_msync()) return;
+
+    LIST_FOR_EACH_ENTRY( msync, &mutex_list, struct msync, mutex_entry )
+        abandon_mutex_of_killed( msync );
+    LIST_FOR_EACH_ENTRY( msync, &closed_mutex_list, struct msync, mutex_entry )
+        abandon_mutex_of_killed( msync );
+
+    send_op( MSYNC_OP_EXIT, pid, 0 );
 }
 
 #else /* __APPLE__ */
+
+void msync_init_thread( thread_id_t tid )
+{
+}
 
 void msync_process_exited( unsigned int pid )
 {

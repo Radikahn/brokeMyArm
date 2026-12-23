@@ -12,7 +12,7 @@
 | `tests/avx-test.sh ENGINE_DIR` | That a program sees AVX only if it's asked for, and keeps its values in those registers. Opens no window |
 | `engine/window-test/*.sh ENGINE_DIR` | What macOS shows of a window: scaling, pictures from another process, flashing. See [engine/README.md](../engine/README.md) |
 | `tests/quiet-mac-test.sh` | That our builds pause during a speed test and always go on afterwards, also when it gets killed. Needs no engine and opens no window |
-| `tests/speed-test-test.py` | That `tools/speed-test` tells a real difference from chance. Needs no engine and opens no window |
+| `tests/speed-test-test.py` | That `tools/speed-test` tells a real difference from chance, and what disturbs a run. Needs no engine and opens no window |
 | `tests/capture-test.py ENGINE_DIR [NAME...]` | `tools/game-test` itself |
 | `tools/game-test run -- PROGRAM` | A program: did it start, what does it look like, did it exit cleanly |
 

@@ -210,4 +210,6 @@ struct ServerParts: Sendable {
     /// is 60 seconds.
     var patience = Duration.seconds(20)
     var approvalLimit = Duration.seconds(300)
+    /// What measures the Mac for `measure_speed`. Tests replace it.
+    var meter: any SystemMeter = MacMeter()
 }

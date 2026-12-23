@@ -825,7 +825,8 @@ static BOOL is_even_mode(CGDisplayModeRef mode, double desktop)
  * a second can't be shown evenly on those: at 100 Hz, some frames stay for
  * 10 ms and others for 20. Games choose such a mode by themselves, as Need
  * for Speed: Hot Pursuit Remastered does. So leave those out, unless a size
- * has nothing else.
+ * has nothing else that is as good: some TVs have 1080 lines at 60 Hz only
+ * interlaced, and at 50 without.
  */
 static CFArrayRef remove_uneven_modes(CFArrayRef modes, const struct display_mode_descriptor *desc)
 {
@@ -841,7 +842,8 @@ static CFArrayRef remove_uneven_modes(CFArrayRef modes, const struct display_mod
         for (j = 0; !keep && j < count; j++)
         {
             CGDisplayModeRef other = (CGDisplayModeRef)CFArrayGetValueAtIndex(modes, j);
-            if (is_even_mode(other, desktop) &&
+            if (is_even_mode(other, desktop) && display_mode_is_supported(other) &&
+                !(CGDisplayModeGetIOFlags(other) & kDisplayModeInterlacedFlag) &&
                 CGDisplayModeGetWidth(other) == CGDisplayModeGetWidth(mode) &&
                 CGDisplayModeGetHeight(other) == CGDisplayModeGetHeight(mode) &&
                 display_mode_bits_per_pixel(other) == display_mode_bits_per_pixel(mode)) break;

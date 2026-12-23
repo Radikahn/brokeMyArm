@@ -78,9 +78,18 @@ expect("a test on a quiet Mac isn't disturbed", quiet.disturbance(1.2, others, 6
 expect("other work disturbs it", quiet.disturbance(2.4, others, 60) == "2.4 processor cores did something else (backupd 2.0, mds 0.4)")
 expect("somebody at the Mac disturbs it", quiet.disturbance(1.2, others, 80) == "somebody used the keyboard or mouse")
 quiet.screen_locked, quiet.output = lambda: False, lambda *command: "0"
-quiet.processor_times, quiet.time.sleep = lambda: ([0, 0, 0, 0], {}), lambda seconds: None
+quiet.processor_times, quiet.time.sleep = lambda: ([0, 0, 0, 0], {}, set()), lambda seconds: None
 expect("a speed test waits for somebody at the Mac", list(quiet.in_the_way()) == ["somebody used the keyboard or mouse 70 seconds ago"])
 quiet.seconds_unused = lambda: 301.0
 expect("and starts when they've been gone for five minutes", list(quiet.in_the_way()) == [])
+
+# Ten seconds with two busy cores: one with the game, one with something in the background.
+hertz = quiet.os.sysconf("SC_CLK_TCK")
+worked, whole = 2 * 10 * hertz, quiet.os.cpu_count() * 10 * hertz
+before = [0, 0, 0, 0], {(1, "game"): 5.0, (2, "ecosystemd"): 7.0}, set()
+after = [worked, 0, whole - worked, 0], {(1, "game"): 15.0, (2, "ecosystemd"): 17.0}, {(2, "ecosystemd")}
+busy, shares = quiet.cores_between(before, after)
+expect("work in the background counts for a quarter", (round(busy, 2), {name: round(share, 2) for (_, name), share in shares.items()})
+       == (1.25, {"game": 1.0, "ecosystemd": 0.25}))
 
 sys.exit(failed)

@@ -31,7 +31,7 @@ extension Tool {
             ])
         }
         var launcher: JSON?
-        if settings.launcher != nil { launcher = .launcher(try await call.launcherStatus(bottle)) }
+        if settings.launcher != nil { launcher = .launcher(try await call.launcherStatus(bottle), call.workspace.bottles) }
         return .fields([
             "launcher": launcher,
             "snapshots": .array(try call.workspace.bottles.snapshots(of: bottle.id).prefix(30).map(JSON.snapshot)),

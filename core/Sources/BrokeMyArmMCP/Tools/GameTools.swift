@@ -8,7 +8,8 @@ extension Tool {
         "get_game", title: "Show a game", .reads,
         """
         A game's settings, what kind of program it is, which graphics methods and engines suit it, other programs in its folder, and how its last run ended. \
-        Use it before you change something.
+        "speed" is how fast it ran when last measured, what held it back and what to try: start there if the game is slow or stutters. Use this before you \
+        change something.
         """,
         parameters: Parameter.game
     ) { call in
@@ -25,6 +26,8 @@ extension Tool {
             "engine": .string(engine?.id ?? bottle.settings.engine ?? "none installed"),
             "last_run": await call.lastRun(of: found) ?? "It hasn't been played yet.",
         ]
+        answer["speed"] = call.workspace.bottles.speedReport(of: .game(game.id), in: bottle.id).map { .speed($0, game: game.name) }
+            ?? "Not measured yet. measure_speed records it while the person plays."
         // With a window size set, the window is Wine's desktop, and the engine decides what it can do.
         if game.desktop != nil, let engine {
             answer["window_note"] = .string(engine.showsDesktopsAtAnySize ? "While it runs, the person can drag its window to any size or press the green button for full screen." : Engine.windowCaution)

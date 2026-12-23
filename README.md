@@ -40,4 +40,5 @@ That engine runs games that use DirectX 10 and 11. Launchers and windows of any 
 - [Engine](engine/README.md): Wine and DXMT from source, and what we changed
 - [Plan](docs/PLAN.md): how it works, decisions and stages
 - [Feasibility results](docs/feasibility.md): what has been proven on real hardware
+- [What slows Most Wanted down](docs/most-wanted-speed.md): which threads a frame waits for, and what was fixed
 - [Working in this repo](AGENTS.md): rules and setup

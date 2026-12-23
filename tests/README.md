@@ -13,6 +13,7 @@
 | `engine/window-test/*.sh ENGINE_DIR` | What macOS shows of a window: scaling, pictures from another process, flashing. See [engine/README.md](../engine/README.md) |
 | `tests/quiet-mac-test.sh` | That our builds pause during a speed test and always go on afterwards, also when it gets killed. Needs no engine and opens no window |
 | `tests/speed-test-test.py` | That `tools/speed-test` tells a real difference from chance, and what disturbs a run. Needs no engine and opens no window |
+| `tests/speed/where.py check --engine ENGINE_DIR` | That `where.py`, below, is right about a program that knows its own answer. Opens no window |
 | `tests/capture-test.py ENGINE_DIR [NAME...]` | `tools/game-test` itself |
 | `tools/game-test run -- PROGRAM` | A program: did it start, what does it look like, did it exit cleanly |
 
@@ -203,3 +204,21 @@ at 60 Hz, frames take 16.7 ms, 33.3 ms and so on.
 Most Wanted needs the game in `$BMA_CACHE/games/nfs-most-wanted-2012`, which it only
 reads. It plays a copy in `$BMA_CACHE/speed-test`, silently, with the settings at the
 top of the script.
+
+## What a game's threads do
+
+`tests/speed/where.py` says what the threads of a 32-bit game do with their time:
+calculate with the old floating point unit (x87), run other code of the game, draw with
+DXMT, call Metal or Wine, or wait. For the threads that do the most, it names the
+functions and who called them.
+
+```sh
+tests/speed/where.py run mw-drive --engine DIR                   # one of the game's scenes of speed-test
+tests/speed/where.py run mw-circles --engine DIR --set Reverb=1  # with one of its settings
+tests/speed/where.py report FILE --engine DIR --program EXE      # a run from before
+```
+
+200 times a second, it stops each busy thread for about 0.1 ms and notes the address it's
+at. It doesn't need a quiet Mac: the shares are good to a few percent. The
+frames per second that it prints are only a hint then.
+[docs/most-wanted-speed.md](../docs/most-wanted-speed.md) has what it found.

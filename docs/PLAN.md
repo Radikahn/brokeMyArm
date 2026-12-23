@@ -19,7 +19,7 @@ Our first two test games are 32-bit. macOS can't run 32-bit processes, so Wine r
 | Engine | Status | Notes |
 |---|---|---|
 | Intel Wine under Rosetta 2 | Works today, build this first | Apple limits Rosetta to certain older games after macOS 27, so this engine has an end date |
-| ARM64 Wine with FEX | Later stage | Wine 11.23 added ARM64 macOS support. It needs macOS 27, the `com.apple.developer.cross-architecture-support` entitlement and a provisioning profile from Apple |
+| ARM64 Wine with FEX | Later stage | Wine 11.23 added ARM64 macOS support. It needs macOS 27, the `com.apple.developer.cross-architecture-support` entitlement and a provisioning profile from Apple. We [tried a finished one](arm64-engine.md), Mach9 |
 
 ### Graphics methods
 
@@ -27,7 +27,7 @@ People can pick a method for each game. The app chooses a default and offers onl
 
 | Method | 32-bit | 64-bit | DirectX | Status |
 |---|---|---|---|---|
-| DXMT | Yes | Yes | 10–11 | Runs Most Wanted (32-bit) at about 60 FPS and Hot Pursuit Remastered (64-bit). Needs a patched Wine to draw in a window. Default for DirectX 10 and 11 |
+| DXMT | Yes | Yes | 10–11 | Runs Most Wanted (32-bit) at 60 FPS, the game's own limit, and Hot Pursuit Remastered (64-bit). Needs a patched Wine to draw in a window. Default for DirectX 10 and 11 |
 | Wine built-in, OpenGL | Yes | Yes | 1–9 | Proven for DirectX 8. Default for DirectX 9 and older |
 | DXVK with MoltenVK | Yes | Yes | 8–11 | Not tested |
 | Apple D3DMetal | No | Yes | 10–12 | Not tested. People import their own copy from Apple's Game Porting Toolkit |
@@ -48,7 +48,7 @@ Directories appear when they have something in them.
 
 ## Decisions
 
-- **Upstream Wine 12, not CodeWeavers' tree.** It's the cleanest base and already has ARM64 macOS support. CodeWeavers' LGPL source has macOS performance work (msync) and launcher fixes that upstream lacks. If a game needs one, port that patch in its own commit and say which game it fixes.
+- **Upstream Wine 12, not CodeWeavers' tree.** It's the cleanest base and already has ARM64 macOS support. CodeWeavers' LGPL source has macOS performance work and launcher fixes that upstream lacks. If a game needs one, port that patch in its own commit and say which game it fixes. msync, which makes waiting cheap, is in our Wine since phase three.
 - **Our Wine needs a patch for DXMT.** Upstream Wine doesn't give DXMT a view to draw in, so without a patch DirectX 10 and 11 games can't show a picture through it. The fix DXMT's author prefers isn't merged in either project. See [feasibility.md](feasibility.md).
 - **Third-party source is vendored in the repo.** Each import is one commit that matches the upstream release exactly, and our changes follow in separate commits. That keeps our changes reviewable and works with Git worktrees, which submodules don't do well.
 - **Swift and SwiftUI for the app and core.** The app is Mac-only and needs native windows, game controllers and process control.
@@ -74,22 +74,22 @@ Directories appear when they have something in them.
 
 It also added games on any disk and moving them, what takes space, snapshots, engines installed from the app, and help.
 
-**Phase three, speed and polish,** started the same afternoon. Most Wanted and Hot Pursuit Remastered should run at a steady 60 frames a second at 1920 × 1080, without freezes and with the right sound. What runs beside them should take as little from the Mac as possible.
+**Phase three, speed and polish,** started the same afternoon and ended on 23 December. Most Wanted now holds 60 frames a second at 1920 × 1080, which is the game's own limit. It had 31 to 41 before. [performance.md](performance.md) has the numbers.
 
-8. **Measuring.** A tool that records every frame on a quiet Mac, and a page that says how fast the two games are.
-9. **Shorter waits.** CrossOver's msync in our Wine, so that threads don't ask Wine's server each time they wait for each other.
-10. **No freezes** when a game shows something for the first time.
-11. **A trial of an ARM64 engine.** Mach9, a finished Wine without Rosetta, against ours. People can choose it if it's clearly better.
-12. **The Mac's side and the app.** Frames at even distances, launchers that step back while a game runs, and an answer to "how well did it run?".
+8. **Measuring.** `tools/speed-test` plays scenes of Most Wanted and small programs with nobody watching, on a quiet Mac. It records every frame and compares engines.
+9. **Shorter waits.** CrossOver's msync in our Wine, so that threads don't ask Wine's server each time they wait for each other. It's on by default, with a switch for each bottle.
+10. **What held Most Wanted back.** Each frame waited for the one before it, and a third of the time of the game's first thread went into copying small pieces of memory. Both are fixed. [most-wanted-speed.md](most-wanted-speed.md) says how we found them. On its first drive with no shader stored, the longest frame takes 28 ms instead of 58.
+11. **A trial of an ARM64 engine.** Mach9, a finished Wine without Rosetta, runs Most Wanted, and its Reverberation works there. The game holds the same 60 frames a second with about 30% less of the processor. But it can't show launchers, so ours stays, and the app doesn't offer it. See [arm64-engine.md](arm64-engine.md).
+12. **The Mac's side and the app.** Games only see display rates that show 60 frames a second evenly. Launchers step back while a game is in front, and the display stays on while someone plays with a controller. In the app, **Measure Speed** says how a game ran and what held it back, and a game's frame rate can have a limit.
 
-A change that brings nothing we can measure is taken out again.
+Hot Pursuit Remastered itself hasn't been measured, because it only starts through its launcher. A small program with threads like its own stands in for it.
 
 **Later:**
 
 13. **Mods for Most Wanted.** This is what the owner wants to do with it. Files that replace the game's own, DLLs such as an ASI loader's `dinput8.dll`, and mod tools in the game's bottle. Snapshots already are the way back.
 14. **More with launchers.** A button that gives a launcher a game that is already on the Mac, which takes [commands](launchers.md#a-game-that-is-already-on-the-mac) so far. A try of GOG Galaxy, the Epic Games Launcher, Ubisoft Connect and Battle.net.
 15. **Breadth.** DXVK, D3DMetal import, Silent Hill 2, packaged builds.
-16. **An ARM64 engine of our own,** before macOS 28.
+16. **An ARM64 engine of our own,** before macOS 28. [What it would take](arm64-engine.md#an-arm64-engine-of-our-own) starts with a permission from Apple.
 
 ### Left over
 
@@ -104,28 +104,41 @@ Still open:
 
 - **Needs a person or the display:** see [What to check in person](#what-to-check-in-person).
 - **GOG Galaxy, the Epic Games Launcher, Ubisoft Connect and Battle.net** haven't been tried. See [launchers.md](launchers.md#setting-one-up).
-- **Most Wanted with Reverberation on** repeats its sounds, on Wine 8.16 and on our own engine. Its recipe turns the setting off. The sound that repeated in Hot Pursuit Remastered had another cause, which is fixed. This one may be the game's own reverberation taking too long under Rosetta. Nobody has measured it.
+- **Most Wanted with Reverberation on** repeats its sounds on our engine, so its recipe turns the setting off. A reverberation like that calculates with the old floating point unit (x87), and Rosetta is slow at it: 1,300 ns for each sample in a small program, and 23 ns on Mach9, where the game's sound is right. Two ways are open: offer Mach9 as the engine of a single game, or try [x87sidecar](https://github.com/athei/x87sidecar), a helper that does this for programs in Rosetta.
 - **Hot Pursuit Remastered** crashes as it quits, each time at the same place and after it has saved, so nothing is lost.
-- **`tools/game-test`** doesn't measure speed over time, send input, record sound or test full screen. Nobody has needed it enough to build it.
+- **`tools/game-test`** doesn't record sound or test full screen. Nobody has needed it enough to build it.
 - **Keys sent into Wine** during a `tools/game-test` run with the screen locked didn't reach the game, and we don't know why.
 
 Found by a second look at our changes to Wine and DXMT, and not fixed:
 
 - **A window made visible with `SetWindowLong` alone** after it was hidden keeps its Direct3D 11 picture hidden until it moves or is shown properly. This is only about child windows and what another process draws.
 - **An exception in a thread at the moment when another thread suspends it** can end that thread, with "nested exception on signal stack" in the log. It takes thousands of both every second; programs that do only one of them were fine (`tests/avx-test.sh`). Wine 11.23 does the same.
+- **`wineboot -k` crashes Wine's server** on every engine, the ready-made ones too. Nothing of ours uses it: BrokeMyArm stops a bottle with `wineserver -k`.
+- **Fast sync** has two differences that nobody has met in a program. They're [in the engine's README](../engine/README.md#fast-sync).
+- **Changing the display to an uneven rate while Wine runs** can make a game's return to the old mode fail, until the bottle's Wine server has started again.
+- **DXMT waits for its shader workers when a program ends.** If one was killed at the wrong moment, the program could hang there. Nobody has seen it.
+- **Names of sound devices that aren't connected** get one more pair of brackets in the bottle's registry at each start.
 - **A browser that draws through DirectComposition** would use a window of its own drawing process, and our engine can't show that. Wine has no DirectComposition, and the Chromium versions we tried (126 and 156) don't choose it.
+
+Not measured yet:
+
+- **Launchers that start in the sandbox** ask macOS's log service about 9,400 times, and each request is refused. Does that make the start slower?
+- **Building an engine** runs the compilers in Rosetta, because Wine's own tools are Intel programs. A native compiler could make it faster.
 
 ### What to check in person
 
 Do these with the display on, with the app from `app/build.sh` and an engine from `engine/build.sh`.
 
-1. **Most Wanted's speed in a race.** In the app, turn on **Show frame rate** on the game's page, play, drive a race and note the frame rate in the overlay. Then quit, choose 1920 × 1080 as the window size and in the game's own settings, and repeat. Without the app: run `BMA_HUD=1 recipes/nfs-most-wanted-2012/play.sh`, drive a race and note the frame rate in the overlay. Then quit and repeat with `BMA_DESKTOP=1920x1080 BMA_HUD=1 recipes/nfs-most-wanted-2012/play.sh`.
+1. **Most Wanted in a race with many cars.** Nobody has measured one: the test scenes only have the city's traffic. Set the window size and the game's own resolution to 1920 × 1080, press **Measure Speed** on the game's page, play, drive the race and quit. The page then says how it ran. `bma speed "NAME" --seconds 0` does the same.
 2. **Game windows.** Resizing and full screen work with Most Wanted. What nobody has tried yet, such as the mouse in menus, is listed [in the engine's README](../engine/README.md#what-a-person-has-to-check).
 3. **VoiceOver.** Open the app, press Command-F5 and go through the library, a game's page and Settings with Control-Option and the arrow keys. Every control should say what it is.
 4. **Real clicks.** In the app, add a game by dragging its folder onto the window, and use the menus and their shortcuts. The owner has clicked through installing launchers and changing an engine.
 5. **Keys with the screen locked.** This one is only needed if you want unattended tests that press keys: [recipes/nfs-most-wanted-2012](../recipes/nfs-most-wanted-2012/README.md) has `keys.sh`.
 6. **The other four launchers:** follow [Setting one up](launchers.md#setting-one-up). Steam and the EA app work. Nobody has downloaded a game in the EA app yet, or chosen a folder on a network disk.
 7. **Snapshots with a real game.** In the app, take one of Most Wanted (⋯, Snapshots…), change a setting in the game, go back, and check that the setting and the saved game are as before. With `bma` this worked on a copy of the game: a deleted saved game, a changed file and the engine came back, and the game ran.
+8. **Hot Pursuit Remastered at an even rate.** On a 120 Hz display it chose 100 Hz, where 60 frames a second move unevenly. With an engine that lists `even-display-rates`, it should only offer 60 and 120. Is driving smoother?
+9. **A launcher beside a game.** Let a launcher download something while a game is in front. The launcher steps back then: does the download still go on well?
+10. **A controller and the display.** Play with only a controller for longer than the display's sleep time. The display should stay on, and sleep as usual after you quit.
 
 ### Before the repo goes public
 
@@ -140,5 +153,5 @@ Still open:
 ## Known risks
 
 - **32-bit crashes.** A Rosetta bug made 32-bit programs crash at random. Our Wine source works around it; the ready-made engines and source builds from before the change still have it. See [feasibility.md](feasibility.md).
-- **Speed.** One public report has Most Wanted at a locked 60 FPS in CrossOver on an M4, with DXMT 20–30% slower than the other renderer tried. That setup also used msync, which upstream Wine doesn't have.
+- **Speed.** Most Wanted holds 60 frames a second on an M6, and nobody has tried it on an older Mac. What could hold it back next is its old floating point code, which Rosetta is slow at: [that thread](most-wanted-speed.md#what-is-left) is busy for about 60% of the time, and 92% in the worst second.
 - **Rosetta.** The Rosetta engine may stop working on macOS 28.

@@ -131,7 +131,8 @@ and `--out` can't be inside the run directory.
 - **It changes the program it watches.** A DLL is loaded into it, so timing and
   memory layout differ from a plain run, and a bug that depends on either can
   appear or disappear.
-- Frame rate, input and sound aren't measured yet.
+- It doesn't say how fast a program runs, which is what [speed-test](#speed-test) is for,
+  and it doesn't record sound.
 
 ## Engine limits you will meet
 

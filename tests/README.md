@@ -176,6 +176,7 @@ tools/speed-test compare RESULT RESULT                              # two result
 | `sync-32`, `sync-64` | Threads that wait for and wake each other: events, semaphores, one of several, a mutex |
 | `draw-32`, `draw-64` | 14,400 small draw calls in each frame, until the graphics chip is done |
 | `shaders-32`, `shaders-64` | 300 shaders that no cache can know, and how long until the picture of each is there. Then the same ones again |
+| `burst-32`, `burst-64` | 24 new shaders in one frame, and how much longer a thread takes meanwhile that works like a game's |
 | `x87-32`, `x87-64` | A reverberation with the old floating point unit, and the same one with SSE2 |
 | `jobs-32`, `jobs-64` | 60 frames a second whose work is spread over eight threads, while a thread with the lowest priority mixes sound |
 | `calls-32`, `calls-64` | A system call that Wine answers by itself, and one for Wine's server |

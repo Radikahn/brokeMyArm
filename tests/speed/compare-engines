@@ -25,7 +25,7 @@ loader = SourceFileLoader("speed_test", str(ROOT / "tools/speed-test"))
 speed_test = module_from_spec(spec_from_loader(loader.name, loader))
 loader.exec_module(speed_test)
 
-STEPS = [(f"{name}-{bits}", f"{name}-{bits}", []) for name in ("jobs", "sync", "calls", "x87", "draw", "shaders", "start") for bits in (32, 64)]
+STEPS = [(f"{name}-{bits}", f"{name}-{bits}", []) for name in ("jobs", "sync", "calls", "x87", "draw", "shaders", "burst", "start") for bits in (32, 64)]
 STEPS += [("Most Wanted, circles, warm", "mw-circles", []), ("Most Wanted, drive, warm", "mw-drive", []),
           ("Most Wanted, drive, first time", "mw-drive", ["--cold"])]
 

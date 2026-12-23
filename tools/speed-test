@@ -70,7 +70,7 @@ SCENES = {
 }
 # Small programs from tests/speed, each as 32 and 64-bit, with what they need to link.
 DIRECT3D = ["-ld3d11", "-ldxgi", "-ld3dcompiler_47", "-luuid", "-lgdi32", "-luser32"]
-PROGRAMS = {"jobs": ["-lwinmm"], "sync": [], "calls": [], "x87": [], "draw": DIRECT3D, "shaders": DIRECT3D, "start": DIRECT3D}
+PROGRAMS = {"jobs": ["-lwinmm"], "sync": [], "calls": [], "x87": [], "draw": DIRECT3D, "shaders": DIRECT3D, "burst": DIRECT3D, "start": DIRECT3D}
 SCENES.update({f"{name}-{bits}": {"program": name, "bits": bits} for name in PROGRAMS for bits in (32, 64)})
 
 

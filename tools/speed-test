@@ -301,9 +301,8 @@ def run_small(side, scene_name, cold, out):
     (out / "output.log").write_text(text)
     after = quiet.processor_times()
     wineserver = load("game-test").wineserver
-    if status:
+    if status or wineserver(engine, run / "prefix", "-w") is None:
         wineserver(engine, run / "prefix", "-k")
-    wineserver(engine, run / "prefix", "-w")
     values = {name: [float(value), unit] for name, value, unit in re.findall(r"^speed: (\S+) (\S+) (\S+)\r?$", text, re.M)}
     for shown in re.findall(r"^first picture: ([0-9.]+)", text, re.M):
         values["start-to-first-picture"] = [float(shown) - began * 1000, "ms"]

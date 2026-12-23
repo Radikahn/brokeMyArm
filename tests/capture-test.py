@@ -207,14 +207,15 @@ def swapped_session(suite):
 
 
 @contextlib.contextmanager
-def fake_server(prefix):
+def fake_server(prefix, on_interrupt=signal.SIG_DFL):
     """A process that has a prefix's lock file open, as its Wine server does."""
     info = prefix.stat()
     folder = Path(f"/private/tmp/.wine-{os.getuid()}/server-{info.st_dev:x}-{info.st_ino:x}")
     folder.mkdir(mode=0o700, parents=True)
     process = None
     try:
-        process = subprocess.Popen(["/bin/sh", "-c", 'exec 3>"$0"; echo ready; exec sleep 100', str(folder / "lock")], stdout=subprocess.PIPE)
+        process = subprocess.Popen(["/bin/sh", "-c", 'exec 3>"$0"; echo ready; exec sleep 100', str(folder / "lock")],
+                                   stdout=subprocess.PIPE, preexec_fn=lambda: signal.signal(signal.SIGINT, on_interrupt))
         process.stdout.readline()
         yield process, folder
     finally:
@@ -235,7 +236,17 @@ def already_dead(suite):
     process.poll = lambda: None
     with fake_server(prefix.path) as (server, _):
         game_test["stop_wine"](base / "engine", prefix, process, gently=False)
-        check(server.wait(5) == -signal.SIGTERM, "the cleanup didn't finish")
+        check(server.wait(5) == -signal.SIGINT, "the cleanup didn't finish")
+
+
+def stuck_server(suite):
+    game_test = load_game_test()
+    base = Path(tempfile.mkdtemp(prefix="stuck-", dir=suite.work)).resolve()
+    (base / "run").mkdir()
+    prefix = game_test["Prefix"](base / "run")
+    with fake_server(prefix.path, signal.SIG_IGN) as (server, _):
+        game_test["stop_wine"](base / "engine", prefix, None, gently=False)
+        check(server.wait(5) == -signal.SIGKILL, "a server that doesn't react wasn't killed")
 
 
 def swapped_prefix(suite):
@@ -255,7 +266,7 @@ def swapped_prefix(suite):
 
     prefix = start("untouched")
     with fake_server(prefix.path) as (server, _):
-        check(game_test["stop_wine"](engine, prefix, None, gently=False)[1] and server.wait(5) == -signal.SIGTERM,
+        check(game_test["stop_wine"](engine, prefix, None, gently=False)[1] and server.wait(5) == -signal.SIGINT,
               "the server of an untouched prefix wasn't stopped")
 
     # A link to another prefix, which has a Wine server of its own.
@@ -446,6 +457,7 @@ CASES = [
     ("folders: prefix or run directory swapped for a link", swapped_prefix),
     ("folders: run directory given as a link", linked_run_dir),
     ("stopping a program that has just died", already_dead),
+    ("stopping a Wine server that doesn't react", stuck_server),
     ("d3d8 32-bit", frame_case("d3d8-32", "d3d8")),
     ("d3d9 32-bit", frame_case("d3d9-32", "d3d9")),
     ("d3d9 64-bit", frame_case("d3d9-64", "d3d9")),

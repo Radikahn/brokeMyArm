@@ -94,6 +94,7 @@ On our engine all repeats in the game came 501 or 1002 ms after the original. Th
 What this doesn't show:
 
 - Nobody has listened to it, and other programs kept the Mac busy.
+- Our engine in these runs, `19d0c761`, doesn't have fast sync, and Mach9 does. Our newer `6ab4c64c` has it, and we haven't tried Reverberation on that one. So part of the difference may come from fast sync and not from doing without Rosetta.
 - That Reverberation really ran on Mach9 is likely but not proven: the setting was still on after each run, and in the short runs a second thread of the game worked more than without it (14.5% instead of 6.4% of a core).
 - Mach9 can be late too. In one more run with Reverberation off, its first with a loaded save, 2.5 seconds of sound repeated, nearly all of it while loading and with the same 501 and 1002 ms.
 - We haven't shown why Mach9 is in time. Its authors say that FEX calculates old floating point code (x87) with reduced precision, which is faster. That fits our guess that this code is what makes the game late under Rosetta.

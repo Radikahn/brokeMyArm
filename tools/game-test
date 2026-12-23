@@ -94,6 +94,14 @@ def build():
 # ---- Wine processes -----------------------------------------------------------
 
 
+def send(pids, number):
+    for pid in pids:
+        try:
+            os.kill(pid, number)
+        except ProcessLookupError:
+            pass
+
+
 def wineserver(engine, prefix, *args, timeout=30):
     """What wineserver -k0, -k and -w do, without running the engine's own outside the
     sandbox. A prefix's server is whoever has the lock file open."""
@@ -105,12 +113,18 @@ def wineserver(engine, prefix, *args, timeout=30):
     if args == ("-k0",):
         return 0 if pids() else 1
     if args == ("-k",):
-        for pid in pids():
-            try:
-                os.kill(pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-        return 0
+        # As kill_lock_owner in Wine's server/request.c does it. On SIGINT the server ends
+        # its programs first. On SIGTERM it would leave them running without a server.
+        server = set(pids())
+        send(server, signal.SIGINT)
+        send(server, signal.SIGCONT)
+        end = time.monotonic() + 10
+        while server & set(pids()):
+            if time.monotonic() > end:
+                send(server & set(pids()), signal.SIGKILL)
+                break
+            time.sleep(0.1)
+        return 0 if server else 1
     end = time.monotonic() + timeout
     while pids():
         if time.monotonic() > end:
@@ -192,11 +206,7 @@ def stragglers(engine, prefix):
 
 
 def kill(pids):
-    for pid in pids:
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+    send(pids, signal.SIGKILL)
 
 
 def stop_wine(engine, prefix, process, gently):

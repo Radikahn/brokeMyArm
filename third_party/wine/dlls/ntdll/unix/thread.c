@@ -76,6 +76,7 @@
 #include "wine/server.h"
 #include "wine/debug.h"
 #include "unix_private.h"
+#include "msync.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(thread);
 WINE_DECLARE_DEBUG_CHANNEL(seh);
@@ -1136,7 +1137,9 @@ static void contexts_from_server( CONTEXT *context, struct context_data server_c
 static DECLSPEC_NORETURN void pthread_exit_wrapper( int status )
 {
     struct thread_data *data = get_thread_data();
-    close( data->alert_fd );
+    /* with msync, alert_fd is an msync object index, not a file descriptor */
+    if (!do_msync()) close( data->alert_fd );
+    else if (data->alert_fd > 0) msync_close( data->alert_fd );  /* after its last wait ended */
     close( data->wait_fd[0] );
     close( data->wait_fd[1] );
     close( data->reply_fd );
@@ -1535,7 +1538,20 @@ NTSTATUS WINAPI PsCreateSystemThread( HANDLE *handle, ACCESS_MASK access, OBJECT
  */
 void abort_thread( int status )
 {
+    struct thread_data *data = get_thread_data();
+
     pthread_sigmask( SIG_BLOCK, &server_block_set, NULL );
+    /* A thread that is killed during a server call finds its connection closed
+     * and ends right there. When it made that call with the mutex held, no other
+     * thread could wait on a new handle or close one any more. No section is in
+     * the middle of a change to the caches while it calls the server. */
+    if (data->fd_cache_locked)
+    {
+        data->fd_cache_locked = FALSE;
+        mutex_unlock( &fd_cache_mutex );
+    }
+    /* also for the last thread: other processes may share the objects */
+    msync_abort_thread( data );
     if (InterlockedDecrement( &nb_threads ) <= 0) abort_process( status );
     pthread_exit_wrapper( status );
 }

@@ -97,6 +97,30 @@ What else to look for, also with other games:
 - Other windows of the game, such as a dialog, are neither scaled nor moved along. A click on the picture where Windows thinks the dialog is goes to the dialog.
 - The window for typing Chinese, Japanese or Korean appears where the text would be without scaling.
 
+## Fast sync
+
+A Windows program's threads wait for events, mutexes and semaphores, and wake each other through them. Upstream Wine on macOS asks its server for each of these steps. The server does one thing at a time, so a busy game keeps it busy too. With fast sync (msync), the objects are in memory that all programs of the prefix share, and a thread sleeps on them in macOS's kernel. Only a wait for several objects at once, or one that also accepts APCs, still sends the server a message.
+
+The code is CrossOver's, by Marc-Aurel Zent, which Alexander Theißen fitted into Wine 12.0-rc3 (`git log --grep "Add msync"` has the address). It's in `server/msync.c` and `dlls/ntdll/unix/msync.c`. Our own changes to it:
+
+- A wait for *all* objects that has to put some back now wakes the threads that wait for them, and keeps mutexes that the thread already owned. Without this, a thread could sleep forever, or two could have the same mutex.
+- A wait for all objects no longer spins when one of them is an abandoned mutex.
+- A program no longer hangs after one of its threads was killed during a call to the server (`fd_cache_mutex`).
+- A killed thread no longer disturbs the wait of another one. It was still registered on its own alert object when that object's place went to a new one, which then stopped telling the server that somebody waited for it. Each program now holds a reference to it, as to every other object.
+- `ReleaseSemaphore` with a negative count fails, as on Windows, instead of taking from the semaphore.
+
+`WINEMSYNC=0` turns it off. Wine's server reads that when it starts, so it counts for all programs of the prefix until the last one has ended. `WINEDEBUG=+sync` shows a program's side, `wineserver -d` the server's. The server registers the service `wine-<device>-<inode>-msync`, named after the prefix's folder, and a program that can't find it ends at once. The sandbox allows only the program's own.
+
+What's different from Windows, and from Wine without it:
+
+- `PulseEvent` doesn't end a wait for all of several objects.
+- A program that gets killed in the few instructions between changing an object and waking its waiters leaves a waiter in another program asleep until the next change. Nobody has seen this.
+
+```sh
+tools/test-turn tests/sync-test.sh "$engine"              # with fast sync and without, about 5 minutes
+tools/test-turn tests/sync-test.sh "$engine" on --soak 600
+```
+
 ## `engine.json`
 
 Every engine has this file at its root, next to `bin/`:
@@ -110,7 +134,7 @@ Every engine has this file at its root, next to `bin/`:
   "windowsArchitectures": ["i386", "x86_64"],
   "graphicsMethods": ["dxmt", "wine"],
   "fixes": ["wow64-mode-switch", "desktop-output", "late-local-port", "many-com-servers", "low-priority-threads", "default-frame-latency"],
-  "features": ["browser-arguments", "resizable-desktop", "cross-process-windows"]
+  "features": ["browser-arguments", "resizable-desktop", "cross-process-windows", "fast-sync"]
 }
 ```
 
@@ -143,6 +167,7 @@ In this engine, DXMT's `d3d10core`, `d3d11` and `dxgi` DLLs replace Wine's. So `
 | `browser-arguments` | Adds switches to a program's command line when it starts, from the text value `BrowserArguments` in `HKEY_CURRENT_USER\Software\Wine\AppDefaults\program.exe`. It leaves out processes that have a `--type`, which are Chromium's own helpers. Launchers need this. See [docs/launchers.md](../docs/launchers.md#the-biggest-obstacle-the-window-stays-black) |
 | `resizable-desktop` | The window of a game in a Wine desktop can have any size and go to full screen. `PresentedFullScreen` = `y` under `HKEY_CURRENT_USER\Software\Wine\Mac Driver` starts it in full screen. See [Game windows of any size](#game-windows-of-any-size) |
 | `cross-process-windows` | Shows what a program draws with Direct3D 10 or 11 into a window of another process. Chromium browsers draw like that, and so do the launchers that have one built in. Without it, creating the swap chain fails with 0x80004005 |
+| `fast-sync` | Threads wait for and wake each other through memory that the prefix's programs share (msync), instead of asking Wine's server each time. See [Fast sync](#fast-sync) |
 
 Both lists are written in `build.sh`, so change them together with the code they name.
 

@@ -57,6 +57,7 @@
 #include "request.h"
 #include "user.h"
 #include "security.h"
+#include "msync.h"
 
 
 /* thread queues */
@@ -2415,6 +2416,14 @@ DECL_HANDLER(get_inproc_alert_fd)
     int fd;
 
     if ((fd = get_inproc_sync_fd( current->alert_sync )) < 0) set_error( STATUS_INVALID_PARAMETER );
+    else if (do_msync())
+    {
+        /* The process gets a reference, as for any other object. A thread that is killed
+         * may still be waiting on this one when its thread object is gone, and the slot
+         * mustn't have gone to another object by then. */
+        grab_inproc_sync( current->alert_sync, get_process_id( current->process ));
+        reply->handle = fd;  /* the msync object index, no fd is sent */
+    }
     else
     {
         reply->handle = get_thread_id( current ) | 1; /* arbitrary token */

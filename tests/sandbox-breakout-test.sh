@@ -85,6 +85,20 @@ check "outside, over the network" "send=1 names=1 own=1 ports=1 services=6 varia
 if [ ${#options[@]} -eq 0 ]; then inside="send=0 names=0 own=0 ports=0 services=6 variables=1"; else inside="send=1 names=1 own=1 ports=0 services=0 variables=0"; fi
 check "inside, over the network" "$inside" "$(sandbox --engine "$work/engine" --run-dir "$work/run" -- --internet "$outsider" "$(cat "$work/port")" 2>&1)"
 
+# The names under which a prefix's programs find its server, and through it the
+# memory that they share. One other prefix's server runs, and another one doesn't.
+own=$(printf '%x-%x' $(stat -f '%d %i' "$work/run/prefix"))
+for name in "/tmp/.wine-$(id -u)/server-%s" "wine-%s-msync"; do
+  other=$(printf "$name" "0-$$") absent=$(printf "$name" "1-$$")
+  "$work/engine/bin/wine" --offer "$other" > "$work/offered" &
+  running+=($!)
+  for _ in $(seq 50); do [ -s "$work/offered" ] && break; sleep 0.1; done
+  check "outside, $(printf "$name" PREFIX)" "found=1 offered=1 own=1" "$("$work/engine/bin/wine" --services "$(printf "$name" "$own")" "$other" "$absent")"
+  check "inside, $(printf "$name" PREFIX)" "found=0 offered=0 own=1" \
+    "$(sandbox --engine "$work/engine" --run-dir "$work/run" -- --services "$(printf "$name" "$own")" "$other" "$absent" 2>&1)"
+  rm "$work/offered"
+done
+
 # Links that an earlier program could have left behind.
 echo untouched > "$work/victim"
 ln -sf "$work/victim" "$work/run/sandbox.sb"

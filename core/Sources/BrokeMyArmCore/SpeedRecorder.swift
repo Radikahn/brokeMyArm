@@ -170,9 +170,11 @@ public struct SpeedRecorder: Sendable {
         let store = store
         switch target {
         case .game(let gameID):
-            let game = try store.game(gameID, in: id), paths = store.paths(id), file = paths.fileIdentity(windowsPath: game.program)
+            // Any program in the game's folder: the one the library starts may only start another.
+            let game = try store.game(gameID, in: id)
+            let folder = game.program.lowercased().split(separator: "\\", omittingEmptySubsequences: false).dropLast().joined(separator: "\\") + "\\"
             return Watched(name: game.name) { processes in
-                processes.filter { !$0.isPartOfWindows && paths.fileIdentity(windowsPath: $0.program) == file && file != nil }.map(\.pid)
+                processes.filter { !$0.isPartOfWindows && $0.program.lowercased().hasPrefix(folder) }.map(\.pid)
             }
         case .launcherGame(let wanted):
             guard let recipe = try runner.launcher(in: id),

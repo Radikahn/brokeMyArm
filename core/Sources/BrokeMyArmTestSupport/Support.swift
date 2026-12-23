@@ -323,7 +323,7 @@ public final class FakeMeter: SystemMeter {
     public let isHot = false
     public let refreshRate: Double? = 120
 
-    public init(busy: Double = 2, programs: [Int32: Double] = [:]) {
+    public init(busy: Double = 1.5, programs: [Int32: Double] = [:]) {
         self.busy = busy
         self.programs = programs
     }

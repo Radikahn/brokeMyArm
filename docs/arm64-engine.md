@@ -6,9 +6,9 @@ Do the games run better on a Wine that is built for Apple silicon and translates
 
 | Question | Answer |
 |---|---|
-| Does Mach9 run in our sandbox? | Yes, without a new rule |
+| Does Mach9 run in our sandbox? | Yes, but to keep compiled shaders it needs [a small addition](#shaders-that-werent-kept) |
 | Does Need for Speed Most Wanted (2012) start, load a save, drive, save, quit and start again? | Yes |
-| Does its sound come in time with Reverberation on? | Yes on Mach9. On our engine two thirds of it was a repeat |
+| Does its sound come in time with Reverberation on? | Yes on Mach9. On our engine three quarters of it was a repeat |
 | Is it faster? | Not measured |
 | Could it replace our engine? | No, see [What it can't do](#what-it-cant-do) |
 
@@ -45,38 +45,54 @@ PASS  sandbox
 
 Hot Pursuit Remastered mixes all of its sound in a thread with the lowest of these. On upstream Wine that made its sound repeat and the game stutter, so expect the same on Mach9. We haven't started that game on it.
 
+## Shaders that weren't kept
+
+Metal keeps the shaders it has compiled in a folder for the whole user account, unless a program asks for another one. Our DXMT asks for one in the bottle. Mach9's DXMT doesn't, and our sandbox doesn't let it write to the shared folder. So it runs, but compiles these shaders again at each start.
+
+macOS gives a process a folder of its own in there if `DIRHELPER_USER_DIR_SUFFIX` names one. On the branch `arm64-engine-measure`, `sandboxed-wine` does that for ARM64 engines, and makes this folder a link into the bottle. The program may then read that one link, and still can't write anything outside its bottle. The runs of Most Wanted below were made without this.
+
 ## Most Wanted
 
-In a new prefix, with a copy of the game and of a save, 1920×1080, and the owner's graphics settings. Nine starts and about 18 minutes in all, without a crash.
+In a new prefix, with a copy of the game and of a save, 1920×1080, and the owner's graphics settings. Eleven starts and about 30 minutes in all, without a crash.
 
 | What | Result |
 |---|---|
 | Title screen, Origin notice, loading | Correct picture |
 | Loading a save | "Events complete 1", as in the save |
-| Driving | Correct picture, car and controls react. **Short:** a few seconds of driving per run, then the car stood against a wall with the accelerator down, because a script pressed the keys |
+| Driving | Correct picture, car and controls react. Twice over 4 minutes through the city, up to 84 mph. A script pressed the keys and backed away from walls, so the car also stood still a lot |
 | Saving | The game wrote its save in all three runs in which we looked. The distance went from 8.0 to 8.2 miles in one run and was still 8.2 in the next ones |
 | Quitting | With Quit in the game's menu. It ended by itself with exit code 0 and had written its save |
-| Starting again | Five times with the save of the run before. All of those runs had been stopped from outside, so a start after quitting from the menu is not tested |
+| Starting again | Once after quitting from the menu, five times after a run that had been stopped from outside. Each time with the save of the run before |
 
-Not tested: a race, a long drive, a controller, sound by ear.
+Not tested: a race, a controller, sound by ear.
 
 ### Reverberation
 
-With this setting on, sounds repeat on our engine and on Wine 8.16, so our recipe turns it off. Here the test harness recorded what the game sent to the sound device, 130 seconds per run, and played silence instead. A small program then looked for pieces of 43 ms that are almost the same, sample for sample, as something up to 1.5 seconds before. It found all repeats planted in noise, and none in noise without any.
+With this setting on, sounds repeat on our engine and on Wine 8.16, so our recipe turns it off. Here the test harness recorded what the game sent to the sound device, and played silence instead. A small program then looked for pieces of 43 ms that are almost the same, sample for sample, as something up to 1.5 seconds before. It found all repeats planted in noise, and none in noise without any.
 
-| Engine | Reverberation | Repeated while loading (first 50 s) | Repeated in the game (next 58 s) |
+Three long runs with Reverberation on, from the same save, 4 minutes 20 seconds in the game each:
+
+| Engine | Repeated in the game | Pieces | Driven, about |
 |---|---|---|---|
-| Ours | on | 38.4% | **68.3%** |
-| Mach9 | on | 0.2% | **0.0%** |
+| Ours | **73.4%** (193 s) | 422 | 1.1 miles |
+| Mach9, first run | **0.0%** (0.1 s) | 2 | 0.8 miles |
+| Mach9, second run | **0.1%** (0.3 s) | 6 | 1.7 miles |
+
+Four short runs before that, 58 seconds in the game each, mostly with the car at a wall:
+
+| Engine | Reverberation | Repeated while loading (first 50 s) | Repeated in the game |
+|---|---|---|---|
+| Ours | on | 38.4% | 68.3% |
+| Mach9 | on | 0.2% | 0.0% |
 | Ours | off | 0.9% | 0.0% |
 | Mach9 | off | 0.0% | 0.0% |
 
-On our engine all repeats in the game came exactly 501 or 1002 ms after the original. That's what happens when the game is late: the sound buffer, half a second long, plays again.
+On our engine all repeats in the game came 501 or 1002 ms after the original. That's what happens when the game is late: the sound buffer, half a second long, plays again.
 
 What this doesn't show:
 
-- It's one run for each row, on a busy Mac, and the car wasn't in the same place in each.
-- That Reverberation really ran on Mach9 is likely but not proven: the setting was still on after the run, and a second thread of the game worked more than without it (14.5% instead of 6.4% of a core).
+- Nobody has listened to it, and other programs kept the Mac busy.
+- That Reverberation really ran on Mach9 is likely but not proven: the setting was still on after each run, and in the short runs a second thread of the game worked more than without it (14.5% instead of 6.4% of a core).
 - Mach9 can be late too. In one more run with Reverberation off, its first with a loaded save, 2.5 seconds of sound repeated, nearly all of it while loading and with the same 501 and 1002 ms.
 - We haven't shown why Mach9 is in time. Its authors say that FEX calculates old floating point code (x87) with reduced precision, which is faster. That fits our guess that this code is what makes the game late under Rosetta.
 

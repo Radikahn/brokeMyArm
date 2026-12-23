@@ -3,12 +3,12 @@
 floating point unit (x87), run other code of the game, draw with DXMT, call Wine or Metal,
 or wait.
 
-    tests/speed/where.py run SCENE --engine DIR [--set NAME=VALUE]... [--seconds S]
+    tests/speed/where.py run SCENE --engine DIR [--set NAME=VALUE]... [--label NAME]
     tests/speed/where.py report FILE --engine DIR --program EXE
     tests/speed/where.py check --engine DIR
 
-`run` plays one of the game's scenes of tools/speed-test, and looks during its first run.
-The second one is measured as usual, undisturbed. `report` shows a file from before again.
+`run` plays one of the game's scenes of tools/speed-test once, in a turn of its own, and
+looks at it meanwhile. `report` shows a file from before again.
 `check` looks at a program that knows its own answer, and opens no window. Any engine will
 do whose Wine is an ordinary one.
 
@@ -22,6 +22,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -148,7 +149,7 @@ def show(text, names, out=sys.stdout):
         counts = collections.Counter(kind for _, kind, *_ in samples)
         if awake(samples) >= 0.005:
             print(f"{thread:<8x}" + "".join(f"{counts[kind] / len(samples) * 100:12.1f}" for kind in KINDS), file=out)
-    print(f"\n{waits} more threads only waited. " + text.strip().splitlines()[-1], file=out)
+    print(f"\n{waits} more threads only waited. " + " ".join(text.strip().splitlines()[-2:]), file=out)
     for thread in order:
         samples = threads[thread]
         if awake(samples) < 0.05:
@@ -212,31 +213,32 @@ def check(engine):
 def run_scene(options):
     engine = Path(options.engine).resolve()
     names = Names(engine, speed.OWNERS_GAME / "game/NFS13.exe")
-    label = f"where-{options.label or time.strftime('%H%M%S')}"
-    command = [str(ROOT / "tools/speed-test"), "run", options.scene, "--engine", str(engine), "--busy", "--runs", "1", "--label", label]
-    for setting in options.settings:
-        command += ["--set", setting]
+    folder = speed.RESULTS / f"{time.strftime('%Y%m%d-%H%M%S')}-where-{options.scene}-{options.label or engine.name}"
+    folder.mkdir(parents=True)
     build("where")
-    test = subprocess.Popen(command)
-    run = speed.WORK / "most-wanted" / engine.name
-    # With settings there are two sides, without and with them. Look at both.
-    for side in ("1", "2") if options.settings else ("1",):
-        begun = None
-        while begun is None:
-            if test.poll() is not None:
-                speed.fail("the game ended before there was anything to see")
-            time.sleep(0.5)
-            folder = next(speed.RESULTS.glob(f"*-{label}/{side}-warmup"), None)
-            if folder and subprocess.run(["pgrep", "-f", r"^[A-Za-z]:.*NFS13[.]exe"], stdout=subprocess.DEVNULL).returncode == 0:
-                begun = time.time()
-        first, last = speed.SCENES[options.scene]["measure"]
-        time.sleep(max(0, begun + first - time.time()))
-        text = answer(start(engine, run, "where", "NFS13.exe", min(options.seconds, last - first - 8), RATE))
-        file = folder.parent / f"where-{side}.txt"
-        file.write_text(text)
-        print(f"\n{file}")
-        show(text, names)
-    return test.wait() != 0
+    speed.bma()
+    run = speed.install_most_wanted(engine)
+    side = {"engine": str(engine), "settings": options.settings}
+    played = {}
+    game = threading.Thread(target=lambda: played.update(speed.in_a_turn(
+        {"side": side, "scene": options.scene, "cold": False, "out": str(folder / "run")}, True)))
+    game.start()
+    # The folder is there when it's our turn, and then the game is ours.
+    while not ((folder / "run").exists() and subprocess.run(["pgrep", "-f", r"^[A-Za-z]:.*NFS13[.]exe"], stdout=subprocess.DEVNULL).returncode == 0):
+        if not game.is_alive():
+            speed.fail(f"the game ended before there was anything to see: {played.get('problem')}")
+        time.sleep(0.5)
+    first, last = speed.SCENES[options.scene]["measure"]
+    time.sleep(first)
+    text = answer(start(engine, run, "where", "NFS13.exe", last - first - 10, RATE))
+    game.join()
+    report = played.get("report") or {}
+    file = folder / "where.txt"
+    file.write_text(text)
+    print(f"{file}\n{report.get('averageFPS', 0):.1f} frames a second with this running, {played.get('otherCores')} other cores busy, "
+          f"{played.get('problem') or 'no problem'}\n")
+    show(text, names)
+    return bool(played.get("problem"))
 
 
 def main():
@@ -246,7 +248,6 @@ def main():
     run = commands.add_parser("run")
     run.add_argument("scene", choices=[name for name in speed.SCENES if name.startswith("mw-")])
     run.add_argument("--set", action="append", default=[], type=speed.setting, dest="settings")
-    run.add_argument("--seconds", type=int, default=50)
     run.add_argument("--label")
     report = commands.add_parser("report")
     report.add_argument("file")

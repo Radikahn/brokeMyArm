@@ -104,6 +104,21 @@ static int look(Thread *thread, DWORD *stack, DWORD *words)
     return 1;
 }
 
+/* How much of its 32-bit addresses the program uses, and the biggest free piece. */
+static void show_memory(void)
+{
+    MEMORY_BASIC_INFORMATION part;
+    SIZE_T committed = 0, reserved = 0, free = 0;
+    for (char *at = NULL; VirtualQueryEx(process, at, &part, sizeof part) == sizeof part; at = (char *)part.BaseAddress + part.RegionSize) {
+        if (part.State == MEM_COMMIT) committed += part.RegionSize;
+        if (part.State == MEM_RESERVE) reserved += part.RegionSize;
+        if (part.State == MEM_FREE && part.RegionSize > free) free = part.RegionSize;
+        if ((char *)part.BaseAddress + part.RegionSize <= at) break;
+    }
+    printf("memory: %lu MB used, %lu MB more reserved, biggest free piece %lu MB\n", (DWORD)(committed >> 20), (DWORD)(reserved >> 20),
+           (DWORD)(free >> 20));
+}
+
 int main(int argc, char **argv)
 {
     static DWORD stack[STACK];
@@ -155,6 +170,7 @@ int main(int argc, char **argv)
         for (int n = 0; n < CALLERS && samples[i].callers[n]; n++) printf(" %lx", samples[i].callers[n]);
         putchar('\n');
     }
+    show_memory();
     /* How long each look kept a thread: the price of this program. */
     printf("done %lu rounds, %d threads, %.1f s, %.1f us for each look\n", round, busy, took, count ? stopped / count * 1e6 : 0);
     fflush(stdout);

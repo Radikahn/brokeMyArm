@@ -24,6 +24,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../../tests/harness/keys.h"
 
 static FILE *out;
 
@@ -39,36 +40,6 @@ static void say(const char *format, ...)
         va_end(args);
         fflush(out);
     }
-}
-
-static int key_code(const char *name, int *extended)
-{
-    static const struct { const char *name; int vk, extended; } keys[] = {
-        {"ENTER", VK_RETURN, 0}, {"ESC", VK_ESCAPE, 0}, {"SPACE", VK_SPACE, 0}, {"TAB", VK_TAB, 0},
-        {"BACK", VK_BACK, 0}, {"UP", VK_UP, 1}, {"DOWN", VK_DOWN, 1}, {"LEFT", VK_LEFT, 1},
-        {"RIGHT", VK_RIGHT, 1}, {"SHIFT", VK_LSHIFT, 0}, {"CTRL", VK_LCONTROL, 0}, {"ALT", VK_LMENU, 0},
-    };
-    size_t i;
-    *extended = 0;
-    for (i = 0; i < sizeof keys / sizeof *keys; i++)
-        if (!_stricmp(name, keys[i].name)) { *extended = keys[i].extended; return keys[i].vk; }
-    if ((name[0] == 'F' || name[0] == 'f') && atoi(name + 1) >= 1 && atoi(name + 1) <= 12) return VK_F1 + atoi(name + 1) - 1;
-    if (!strncmp(name, "0x", 2)) return (int)strtol(name, NULL, 16);
-    if (strlen(name) == 1 && ((name[0] >= '0' && name[0] <= '9') || (name[0] >= 'A' && name[0] <= 'Z'))) return name[0];
-    if (strlen(name) == 1 && name[0] >= 'a' && name[0] <= 'z') return name[0] - 'a' + 'A';
-    return 0;
-}
-
-static int press(const char *name, int up)
-{
-    INPUT in = {0};
-    int extended, vk = key_code(name, &extended);
-    if (!vk) { say("sendkeys: unknown key %s\n", name); return 0; }
-    in.type = INPUT_KEYBOARD;
-    in.ki.wVk = (WORD)vk;
-    in.ki.wScan = (WORD)MapVirtualKeyA(vk, MAPVK_VK_TO_VSC);   /* DirectInput reads scan codes */
-    in.ki.dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (extended ? KEYEVENTF_EXTENDEDKEY : 0);
-    return SendInput(1, &in, sizeof in) == 1;
 }
 
 static BOOL CALLBACK print_window(HWND w, LPARAM front)
@@ -89,6 +60,7 @@ static int focus(const char *class_name)
     HWND w = FindWindowA(class_name, NULL);
     DWORD theirs, mine = GetCurrentThreadId();
     if (!w) { say("sendkeys: no window of class %s\n", class_name); return 0; }
+    take_input();
     /* Windows only lets the thread that owns the input queue move the focus. */
     theirs = GetWindowThreadProcessId(w, NULL);
     AttachThreadInput(mine, theirs, TRUE);
@@ -99,6 +71,12 @@ static int focus(const char *class_name)
     AttachThreadInput(mine, theirs, FALSE);
     Sleep(200);
     if (GetForegroundWindow() != w) say("sendkeys: %s did not come to the front\n", class_name);
+    return 1;
+}
+
+static int unpressed(const char *key)
+{
+    say("sendkeys: couldn't press %s; is there such a key?\n", key);
     return 1;
 }
 
@@ -120,12 +98,12 @@ int main(int argc, char **argv)
         if (!strcmp(what, "wait")) Sleep(atoi(key));
         else if (!strcmp(what, "focus")) { if (!focus(key)) return 1; }
         else if (!strcmp(what, "list")) { EnumWindows(print_window, (LPARAM)GetForegroundWindow()); }
-        else if (!strcmp(what, "down")) { if (!press(key, 0)) return 1; }
-        else if (!strcmp(what, "up")) { if (!press(key, 1)) return 1; }
+        else if (!strcmp(what, "down")) { if (!press(key, 0)) return unpressed(key); }
+        else if (!strcmp(what, "up")) { if (!press(key, 1)) return unpressed(key); }
         else if (!strcmp(what, "tap")) {
-            if (!press(key, 0)) return 1;
+            if (!press(key, 0)) return unpressed(key);
             Sleep(ms ? atoi(ms) : 80);
-            if (!press(key, 1)) return 1;
+            if (!press(key, 1)) return unpressed(key);
             Sleep(50);
         } else { say("sendkeys: bad step %s\n", argv[i]); return 64; }
     }

@@ -92,7 +92,7 @@ extension ProgramRunner {
     /// has to. The program that this returns is the launcher's: it ends at once when
     /// it only passes the game on to the launcher that runs.
     @concurrent
-    public func play(_ game: LauncherGame.ID, withLauncherIn id: Bottle.ID) async throws -> RunningProgram {
+    public func play(_ game: LauncherGame.ID, withLauncherIn id: Bottle.ID, recordsSpeed: Bool = false) async throws -> RunningProgram {
         var folder = ""
         if let recipe = try launcher(in: id), recipe.playsWithFolder {
             guard let found = try await store.launcherLibrary(recipe, in: id).games.first(where: { $0.id == game }) else {
@@ -100,7 +100,7 @@ extension ProgramRunner {
             }
             folder = found.folder
         }
-        return try await startLauncher(in: id) { try $0.arguments(toPlay: game, in: folder) }
+        return try await startLauncher(in: id, recordsSpeed: recordsSpeed) { try $0.arguments(toPlay: game, in: folder) }
     }
 
     /// Asks a launcher to end, the way its own menu does. It may take a while.
@@ -114,7 +114,7 @@ extension ProgramRunner {
         return true
     }
 
-    private func startLauncher(in id: Bottle.ID, _ arguments: (LauncherRecipe) throws -> [String]) async throws -> RunningProgram {
+    private func startLauncher(in id: Bottle.ID, recordsSpeed: Bool = false, _ arguments: (LauncherRecipe) throws -> [String]) async throws -> RunningProgram {
         let bottle = try store.bottle(id)
         guard let recipe = try launcher(in: id) else { throw CoreError.invalidSetting(reason: "\"\(bottle.name)\" has no game launcher") }
         guard let program = store.launcherProgram(recipe, in: id) else { throw CoreError.fileNotFound(path: recipe.programs[0]) }
@@ -127,7 +127,7 @@ extension ProgramRunner {
         // DirectX 9 and older go through Wine while it's on.
         let engine = try store.engines.engine(bottle.settings.engine)
         let method: MethodChoice? = bottle.settings.graphicsMethod == .automatic && engine.methods.contains(.dxmt) ? .method(.dxmt) : nil
-        return try await launch(LaunchRequest(program: program, arguments: list, method: method, forceMethod: true), in: id)
+        return try await launch(LaunchRequest(program: program, arguments: list, method: method, forceMethod: true, recordsSpeed: recordsSpeed), in: id)
     }
 
     private func browser(in bottle: Bottle) throws -> LauncherBrowser {

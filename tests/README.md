@@ -12,6 +12,7 @@
 | `tests/avx-test.sh ENGINE_DIR` | That a program sees AVX only if it's asked for, and keeps its values in those registers. Opens no window |
 | `engine/window-test/*.sh ENGINE_DIR` | What macOS shows of a window: scaling, pictures from another process, flashing. See [engine/README.md](../engine/README.md) |
 | `tests/quiet-mac-test.sh` | That our builds pause during a speed test and always go on afterwards, also when it gets killed. Needs no engine and opens no window |
+| `tests/speed-test-test.py` | That `tools/speed-test` tells a real difference from chance. Needs no engine and opens no window |
 | `tests/capture-test.py ENGINE_DIR [NAME...]` | `tools/game-test` itself |
 | `tools/game-test run -- PROGRAM` | A program: did it start, what does it look like, did it exit cleanly |
 
@@ -50,8 +51,11 @@ directory or a `--read` one), a Windows path, or a name Wine can find, such as
 | `--run-dir DIR` | Keep the Wine prefix here. Default: a new one, deleted afterwards |
 | `--read DIR` | Another directory the program may read. Repeatable |
 | `--cwd PATH` | Working directory inside Wine. Default: the program's |
+| `--desktop WIDTHxHEIGHT` | Run it in a Wine desktop of this size, in a window called TEST-do-not-play |
 | `--shot-at S[,S...]` | Save a picture this many seconds after the program starts |
 | `--stop-after-shots` | End the run once those are saved |
+| `--key S:tap\|down\|up:KEY` | Press a key this many seconds after the program starts, such as `22:tap:ENTER`. Repeatable. It has the names of the keys from `recipes/nfs-most-wanted-2012/sendkeys.c`. Only once the program has drawn something |
+| `--silent` | Play silence. The program still has a sound device, so its sound code does all its work. `silenced` in the report lists the processes this worked for |
 | `--time-limit S` | How long the program may run (default 60) |
 | `--boot-limit S` | How long Wine may take to start it (default 180) |
 | `--renderer gl\|vulkan` | Renderer for Wine's built-in Direct3D |
@@ -65,8 +69,8 @@ directory or a `--read` one), a Windows path, or a name Wine can find, such as
 | 2 | It hit the time limit |
 | 3 | It didn't start, the run was interrupted, or the harness lost track of it |
 
-When the program is a real game, give its window a name nobody will mistake for
-their own game: `-- explorer /desktop=TEST-do-not-play,1280x720 'C:\Games\Foo\foo.exe'`.
+When the program is a real game, use `--desktop`. Its window is then called
+TEST-do-not-play, so that nobody mistakes it for their own game.
 
 `shot` prints the paths of the new pictures. It waits up to 60 seconds
 (`--wait`), which may include Wine starting up. Before the program has drawn its
@@ -146,3 +150,50 @@ opens small windows and takes several minutes, except for the `matcher`,
 It prints `PASS`, `FAIL`, `KNOWN` (a limit of that engine) or `KNOWN-CRASH` (the
 random crash above), and exits 0, 1 if anything failed, or 2 if the only failures
 were known crashes.
+
+## speed-test
+
+Measures how fast something runs on an engine, or compares two engines or settings.
+It takes its own turns with `tools/test-turn --speed`, one for each run.
+
+```sh
+tools/speed-test run sync-32 --engine OLD --engine NEW              # two engines take turns: old, new, new, old, ...
+tools/speed-test run mw-circles --engine DIR --set DXMT_CONFIG=...  # without and with a setting
+tools/speed-test run mw-circles --engine DIR --set size=1280x720    # also one of the game's own, such as Reverb=1
+tools/speed-test run mw-drive --engine DIR --cold                   # each run with empty shader caches
+tools/speed-test compare RESULT RESULT                              # two results from before
+```
+
+| Scene | What it does |
+|---|---|
+| `mw-title` | Most Wanted's title screen, for 30 seconds. Always the same pictures |
+| `mw-circles` | Most Wanted, driving in circles in one place for a minute: the same view again and again. Use this to compare |
+| `mw-drive` | Most Wanted, driving through the city for a minute, for freezes while it loads new streets. The traffic is different each time, and the car soon goes another way, so runs differ a lot |
+| `sync-32`, `sync-64` | Threads that wait for and wake each other: events, semaphores, one of several, a mutex |
+| `draw-32`, `draw-64` | 14,400 small draw calls in each frame, until the graphics chip is done |
+| `shaders-32`, `shaders-64` | 300 shaders that no cache can know, and how long until the picture of each is there. Then the same ones again |
+| `x87-32`, `x87-64` | A reverberation with the old floating point unit, and the same one with SSE2 |
+| `calls-32`, `calls-64` | A system call that Wine answers by itself, and one for Wine's server |
+| `start-32`, `start-64` | From starting Wine to the first picture |
+
+Each number has the average of all runs, the lowest and the highest one. A
+difference counts as real if every run of one side is better than every run of the
+other, and the averages are further apart than runs of the same side. With three runs
+of the same thing, chance still looks like that for 1 number in 20, with five for 1 in
+500. So give a close result more `--runs`.
+
+- One run of each side warms the shader caches up and doesn't count, except with `--cold`.
+- A run during which something else used more than 1.5 processor cores isn't quiet. The
+  table then says so, and it isn't a result.
+- `--busy` doesn't wait for a quiet Mac. It's for trying things out.
+- Results go to `$BMA_CACHE/speed-results`. The folder next to a result has what the
+  program printed and, for the game, pictures from right before and after the part that
+  counts. Look at them: is it the right place?
+
+The numbers for frames come from Metal's own overlay, which is invisible here. It
+says how long each picture stayed on the display, not how fast the game could go. So
+at 60 Hz, frames take 16.7 ms, 33.3 ms and so on.
+
+Most Wanted needs the game in `$BMA_CACHE/games/nfs-most-wanted-2012`, which it only
+reads. It plays a copy in `$BMA_CACHE/speed-test`, silently, with the settings at the
+top of the script.

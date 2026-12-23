@@ -205,32 +205,42 @@ def output(*command):
     return subprocess.run(command, capture_output=True, text=True).stdout
 
 
-def cores_in_use(seconds=3):
-    """How many cores were busy in the next few seconds, and with what."""
-    def times():
-        ticks, count = (ctypes.c_uint32 * 4)(), ctypes.c_uint32(4)
-        libc.host_statistics(libc.mach_host_self(), 3, ticks, ctypes.byref(count))  # HOST_CPU_LOAD_INFO
-        used = {}
-        for line in output("ps", "-axo", "pid=,time=,comm=").splitlines():
-            pid, spent, name = line.split(None, 2)
-            minutes, rest = spent.rsplit(":", 1)
-            hours, _, minutes = minutes.rpartition(":")
-            used[pid, name] = int(hours or 0) * 3600 + int(minutes) * 60 + float(rest)
-        return list(ticks), used
+def processor_times():
+    """The Mac's processor ticks so far, and the seconds each process has used:
+    {(PID, name): seconds}."""
+    ticks, count = (ctypes.c_uint32 * 4)(), ctypes.c_uint32(4)
+    libc.host_statistics(libc.mach_host_self(), 3, ticks, ctypes.byref(count))  # HOST_CPU_LOAD_INFO
+    used = {}
+    for line in output("ps", "-axo", "pid=,time=,comm=").splitlines():
+        pid, spent, *name = line.split(None, 2)
+        name = name[0] if name else "?"  # a program can start another without a name
+        minutes, rest = spent.rsplit(":", 1)
+        hours, _, minutes = minutes.rpartition(":")
+        # Not the path, which can name somebody's project.
+        used[int(pid), re.split(r"[/\\]", name)[-1]] = int(hours or 0) * 3600 + int(minutes) * 60 + float(rest)
+    return list(ticks), used
 
-    ticks, used = times()
-    time.sleep(seconds)
-    later_ticks, later_used = times()
-    user, system, idle, low = ((after - before) % 2**32 for before, after in zip(ticks, later_ticks))
-    busy = os.cpu_count() * (user + system + low) / max(1, user + system + idle + low)
+
+def cores_between(before, after):
+    """How many cores were busy between two calls of `processor_times`, and how many
+    of them each process kept busy: {(PID, name): cores}."""
+    user, system, idle, low = ((b - a) % 2**32 for a, b in zip(before[0], after[0]))
+    total = max(1, user + system + idle + low)
+    seconds = total / os.sysconf("SC_CLK_TCK") / os.cpu_count()
+    shares = {process: (spent - before[1].get(process, 0)) / seconds for process, spent in after[1].items()}
+    return os.cpu_count() * (user + system + low) / total, shares
+
+
+def by_program(shares):
     programs = {}
-    for (pid, name), spent in later_used.items():
-        if (pid, name) in used:
-            # Not the path, which can name somebody's project.
-            program = re.split(r"[/\\]", name)[-1]
-            programs[program] = programs.get(program, 0) + (spent - used[pid, name]) / seconds
-    most = sorted(programs.items(), key=lambda program: -program[1])[:3]
-    return busy, ", ".join(f"{name} {share:.1f}" for name, share in most if share >= 0.1)
+    for (_, name), share in shares.items():
+        programs[name] = programs.get(name, 0) + share
+    return programs
+
+
+def busiest(shares):
+    most = sorted(by_program(shares).items(), key=lambda program: -program[1])[:3]
+    return ", ".join(f"{name} {share:.1f}" for name, share in most if share >= 0.1) or "many short programs"
 
 
 def displays_asleep():
@@ -262,9 +272,11 @@ def in_the_way():
         yield "the Mac is too hot"
     if re.search(r"lowpowermode\s+1", output("pmset", "-g")):
         yield "Low Power Mode is on"
-    busy, programs = cores_in_use()
+    before = processor_times()
+    time.sleep(3)
+    busy, shares = cores_between(before, processor_times())
     if busy > MOST_CORES:
-        yield f"{busy:.1f} processor cores are busy ({programs or 'many short programs'})"
+        yield f"{busy:.1f} processor cores are busy ({busiest(shares)})"
 
 
 def reasons(wake):
@@ -293,4 +305,5 @@ def main(arguments):
         sys.exit(64)
 
 
-main(sys.argv[1:])
+if __name__ == "__main__":
+    main(sys.argv[1:])

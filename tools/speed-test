@@ -1,0 +1,512 @@
+#!/usr/bin/python3
+"""Measures how fast something runs, on one engine or to compare two.
+
+    tools/speed-test run SCENE --engine DIR [--engine DIR] [--set NAME=VALUE]...
+                               [--runs N] [--cold] [--label NAME]
+    tools/speed-test compare RESULT RESULT
+
+See tests/README.md.
+"""
+import argparse
+import ctypes
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CACHE = Path(os.environ.get("BMA_CACHE") or Path.home() / "Library/Caches/brokemyarm")
+WORK = CACHE / "speed-test"
+RESULTS = CACHE / "speed-results"
+sys.dont_write_bytecode = True
+
+
+def load(name):
+    """One of our own tools, as a module."""
+    loader = SourceFileLoader(name.replace("-", "_"), str(ROOT / "tools" / name))
+    module = module_from_spec(spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+def fail(message):
+    print(f"speed-test: {message}", file=sys.stderr)
+    sys.exit(3)
+
+
+# ---- scenes ---------------------------------------------------------------------
+# Times are in seconds since the game started. Nothing before `measure` counts: the
+# game loads, and the keys take it to the right place.
+
+# Enter starts the game, then closes the notice that it's offline. That one doesn't
+# always listen the first time. The car can drive from about 60 seconds on.
+START = [f"{second}:tap:ENTER" for second in (24, 31, 34, 37)] + ["58:down:A"]
+# One turn onto the street, and then a little backwards every 9 seconds, so that a car at
+# a wall doesn't stay there.
+DRIVE = START + ["61:down:LEFT", "61.3:up:LEFT"]
+for second, turn in ((75, "RIGHT"), (84, "LEFT"), (93, "RIGHT"), (102, "LEFT"), (111, "RIGHT"), (120, "LEFT")):
+    DRIVE += [f"{second}:up:A", f"{second}:down:Z", f"{second}:down:{turn}",
+              f"{second + 2}:up:Z", f"{second + 2}:up:{turn}", f"{second + 2}:down:A"]
+
+SCENES = {
+    # The title screen: always the same picture, a flight over a city.
+    "mw-title": {"measure": (30, 60), "keys": []},
+    # Free driving with the owner's saved game, from the same place through the city. The
+    # traffic is different each time, so the car soon goes another way: this is for freezes
+    # while the game loads new streets, not for small differences.
+    "mw-drive": {"measure": (62, 125), "keys": DRIVE},
+    # Gas and the wheel held to the left: circles in the first square, the same view again
+    # and again. This is the one to compare with.
+    "mw-circles": {"measure": (65, 125), "keys": START + ["60:down:LEFT"]},
+}
+# Small programs from tests/speed, each as 32 and 64-bit, with what they need to link.
+DIRECT3D = ["-ld3d11", "-ldxgi", "-ld3dcompiler_47", "-luuid", "-lgdi32", "-luser32"]
+PROGRAMS = {"sync": [], "calls": [], "x87": [], "draw": DIRECT3D, "shaders": DIRECT3D, "start": DIRECT3D}
+SCENES.update({f"{name}-{bits}": {"program": name, "bits": bits} for name in PROGRAMS for bits in (32, 64)})
+
+
+# ---- Most Wanted ------------------------------------------------------------------
+
+OWNERS_GAME = CACHE / "games/nfs-most-wanted-2012/run"  # only ever read
+SAVES = f"prefix/drive_c/users/{os.environ.get('USER')}/Documents/Criterion Games"
+# What the owner plays with, and the rest of the settings as the game writes them.
+SETTINGS = {
+    "Display": {
+        "SSAOLevel": 2, "LockTo30": "false", "HiResTextures": "true", "FitToVertical": "true", "ParticleShadows": "true",
+        "HeadlightShadows": "true", "Scattering": "true", "FrameLatency": 0, "MotionBlurLevel": 1, "ReflectionDetailLevel": 2,
+        "LodScaling": 2, "VfxDetail": 2, "ScreenScale": 0, "Brightness": 0, "Contrast": 0, "Width": 1920, "Height": 1080,
+        "GammaRamp": "1.000",
+    },
+    "Hardware": {"AdapterNumber": 0, "OutputNumber": 0},
+    "Settings": {"ShadowMapLevel": 3, "Webcam": ""},
+    "Sound": {"MusicVolume": 8, "SfxVolume": 8, "SpeechVolume": 8, "SpeakerSetup": 2, "Reverb": 0},
+    "Gameplay": {"EnableVibration": "true"},
+}
+
+
+def clone(source, target):
+    """A copy that shares its data with the original until one of them changes."""
+    subprocess.run(["cp", "-c", "-R", str(source), str(target)], check=True)
+
+
+# No messages, no menu entries, and never a window that offers to install something.
+QUIET_WINE = dict(os.environ, WINEDEBUG="-all", WINEDLLOVERRIDES="mscoree,mshtml,appwiz.cpl=;winemenubuilder.exe,winedbg.exe=d")
+
+
+def make_prefix(engine, run):
+    subprocess.run([str(ROOT / "tools/sandbox/sandboxed-wine"), "--engine", str(engine), "--run-dir", str(run), "--", "wineboot", "-u"],
+                   env=QUIET_WINE, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run([str(engine / "bin/wineserver"), "-w"], env=dict(os.environ, WINEPREFIX=str(run / "prefix")))
+
+
+def install_most_wanted(engine):
+    """A copy of the game with a prefix made by this engine."""
+    run = WORK / "most-wanted" / engine.name
+    if (run / "ready").exists():
+        return run
+    if not (OWNERS_GAME / "game/NFS13.exe").exists():
+        fail(f"Most Wanted isn't in {OWNERS_GAME}")
+    print(f"speed-test: copying Most Wanted for {engine.name}", file=sys.stderr)
+    shutil.rmtree(run, ignore_errors=True)
+    run.mkdir(parents=True)
+    clone(OWNERS_GAME / "game", run / "game")
+    make_prefix(engine, run)
+    games = run / "prefix/drive_c/Games"
+    games.mkdir()
+    (games / "NFSMW").symlink_to("../../../game")
+    (run / "ready").touch()
+    return run
+
+
+def reset_most_wanted(run, changes, cold):
+    """Puts the owner's saved game and the settings back, so that each run starts the
+    same. The shader caches stay, except for a cold run."""
+    saves = run / SAVES
+    shutil.rmtree(saves, ignore_errors=True)
+    saves.parent.mkdir(parents=True, exist_ok=True)
+    clone(OWNERS_GAME / SAVES, saves)
+    text = ""
+    for section, values in SETTINGS.items():
+        text += f"[{section}]\r\n" + "".join(f"{key}={changes.get(key, value)}\r\n" for key, value in values.items())
+    (saves / "Need For Speed(TM) Most Wanted/config.NFS13Save").write_bytes(text.encode())
+    if cold:
+        shutil.rmtree(run / "tmp", ignore_errors=True)
+
+
+# ---- one run ------------------------------------------------------------------------
+
+
+def refresh_rate():
+    graphics = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    graphics.CGDisplayCopyDisplayMode.restype = ctypes.c_void_p
+    graphics.CGDisplayModeGetRefreshRate.argtypes = [ctypes.c_void_p]
+    graphics.CGDisplayModeGetRefreshRate.restype = ctypes.c_double
+    mode = graphics.CGDisplayCopyDisplayMode(graphics.CGMainDisplayID())
+    return graphics.CGDisplayModeGetRefreshRate(mode) if mode else None
+
+
+# Work that the game causes in programs of the Mac.
+HELPERS = {"WindowServer", "coreaudiod", "MTLCompilerService", "kernel_task"}
+
+
+def sample(quiet, start, scene, game_test, engine, prefix, found):
+    """Looks at the Mac at both ends of the part that counts."""
+    def wait_until(seconds):
+        time.sleep(max(0, start + seconds - time.time()))
+
+    first, last = scene["measure"]
+    wait_until(first - 5)
+    ours = set(game_test.stragglers(engine, prefix)) | {os.getpid()}
+    wait_until(first)
+    before = quiet.processor_times()
+    wait_until((first + last) / 2)
+    found["refreshRate"] = refresh_rate()
+    wait_until(last)
+    busy, shares = quiet.cores_between(before, quiet.processor_times())
+    game = {key: share for key, share in shares.items() if key[0] in ours or key[1] in HELPERS}
+    other = {key: share for key, share in shares.items() if key not in game}
+    found["shares"] = {name: round(share, 3) for name, share in quiet.by_program(game).items() if share >= 0.005}
+    found["other"] = busy - sum(game.values())
+    if found["other"] > quiet.MOST_CORES:
+        found["disturbed"] = f"{found['other']:.1f} processor cores did something else ({quiet.busiest(other)})"
+
+
+def run_most_wanted(side, scene_name, cold, out):
+    scene = SCENES[scene_name]
+    engine = Path(side["engine"])
+    settings = dict(item.split("=", 1) for item in side["settings"])
+    width, height = settings.pop("size", "1920x1080").split("x")
+    game_settings = {key: value for key, value in settings.items() if any(key in values for values in SETTINGS.values())}
+    run = install_most_wanted(engine)
+    reset_most_wanted(run, {**game_settings, "Width": width, "Height": height}, cold)
+
+    quiet, game_test = load("quiet-mac"), load("game-test")
+    first, last = scene["measure"]
+    # Pictures show that it's the right place. Taking one costs time, so outside the part that counts.
+    command = [str(ROOT / "tools/game-test"), "run", "--engine", str(engine), "--run-dir", str(run), "--out", str(out),
+               "--desktop", f"{width}x{height}", "--cwd", "C:\\Games\\NFSMW", "--silent", "--stop-after-shots",
+               "--time-limit", str(last + 20), "--shot-at", f"{first - 2},{last + 3}"]
+    for key in scene["keys"]:
+        command += ["--key", key]
+    overlay = {"MTL_HUD_ENABLED": "1", "MTL_HUD_LOG_ENABLED": "1", "MTL_HUD_OPACITY": "0", "MTL_HUD_DISABLE_MENU_BAR": "1"}
+    for key, value in {**overlay, **{k: v for k, v in settings.items() if k not in game_settings}}.items():
+        command += ["--env", f"{key}={value}"]
+    command += ["--", "C:\\Games\\NFSMW\\NFS13.exe"]
+
+    found = {}
+    sampler = None
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, universal_newlines=True)
+    start = None
+    for line in process.stdout:
+        if line == "started\n":
+            start = time.time()
+            sampler = threading.Thread(target=sample, daemon=True,
+                                       args=(quiet, start, scene, game_test, engine, game_test.Prefix(run), found))
+            sampler.start()
+        elif line.startswith(("outcome:", "warning:")):
+            print("  " + line.rstrip(), file=sys.stderr)
+    process.wait()
+    if start is None:
+        return {"problem": "the game didn't start"}
+    sampler.join(1)
+    details = json.loads((out / "report.json").read_text())
+    if "shares" not in found:
+        return {"problem": f"the game ended early: {details['outcome']}"}
+    problems = [warning for warning in details["warnings"] if "keys reached" in warning]
+    if not details["silenced"]:
+        problems.append("the game wasn't silent")
+    facts = {"program": "NFS13.exe", "engine": engine.name, "from": start + first, "to": start + last,
+             "width": int(width), "height": int(height), "refreshRate": found["refreshRate"],
+             "processorShares": found["shares"], "isQuiet": "disturbed" not in found}
+    answer = report_of(out / "output.log", facts)
+    events = [json.loads(line) for line in (out / "events.log").read_text(errors="replace").splitlines() if '"first_present"' in line]
+    return {"firstPictureMS": events[0].get("at_ms") if events else None, "report": answer.get("report"), "missingFrames": answer["missingFrames"], "otherCores": round(found["other"], 2),
+            "disturbed": found.get("disturbed"), "problem": "; ".join(problems) or None,
+            "pictures": [picture["path"] for picture in details["pictures"]]}
+
+
+# ---- the small programs ------------------------------------------------------------------
+
+
+def prepare_small(engine):
+    """A Wine prefix for the small programs."""
+    run = WORK / "small" / engine.name
+    if not (run / "ready").exists():
+        shutil.rmtree(run, ignore_errors=True)
+        run.mkdir(parents=True)
+        make_prefix(engine, run)
+        (run / "ready").touch()
+    return run
+
+
+def build_small(name, bits):
+    sources = ROOT / "tests/speed"
+    toolchain = load("game-test").TOOLCHAIN
+    if not toolchain.is_dir():
+        fail("no compiler; run tools/fetch-prebuilt-engine.sh first")
+    # Named after its source, because other worktrees put theirs here too.
+    digest = hashlib.sha256(b"".join(f.read_bytes() for f in (sources / f"{name}.c", *sorted(sources.glob("*.h")))))
+    program = WORK / "programs" / digest.hexdigest()[:16] / f"{name}-{bits}.exe"
+    if not program.exists():
+        program.parent.mkdir(parents=True, exist_ok=True)
+        partial = program.with_suffix(f".{os.getpid()}")
+        arch = {32: "i686", 64: "x86_64"}[bits]
+        subprocess.run([str(toolchain / f"{arch}-w64-mingw32-clang"), "-O2", "-Wall", "-o", str(partial),
+                        str(sources / f"{name}.c"), *PROGRAMS[name]], check=True)
+        partial.rename(program)
+    return program
+
+
+def run_small(side, scene_name, cold, out):
+    scene = SCENES[scene_name]
+    engine = Path(side["engine"])
+    run = prepare_small(engine)
+    program = build_small(scene["program"], scene["bits"])
+    if cold:
+        shutil.rmtree(run / "tmp", ignore_errors=True)
+    out.mkdir(parents=True)
+    quiet = load("quiet-mac")
+    before, began = quiet.processor_times(), time.time()
+    # Through a pipe: the sandbox doesn't let a program write to a file out here.
+    ran = subprocess.run(
+        ["perl", "-e", "alarm shift; exec @ARGV", "120", str(ROOT / "tools/sandbox/sandboxed-wine"), "--engine", str(engine),
+         "--run-dir", str(run), "--read", str(program.parent), "--", f"Z:{program}"],
+        env=dict(QUIET_WINE, **dict(item.split("=", 1) for item in side["settings"])), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    status, text = ran.returncode, ran.stdout.decode(errors="replace")
+    (out / "output.log").write_text(text)
+    server = [str(engine / "bin/wineserver")]
+    environment = dict(os.environ, WINEPREFIX=str(run / "prefix"))
+    after = quiet.processor_times()
+    if status:
+        subprocess.run([*server, "-k"], env=environment)
+    subprocess.run([*server, "-w"], env=environment)
+    values = {name: [float(value), unit] for name, value, unit in re.findall(r"^speed: (\S+) (\S+) (\S+)\r?$", text, re.M)}
+    for shown in re.findall(r"^first picture: ([0-9.]+)", text, re.M):
+        values["start-to-first-picture"] = [float(shown) - began * 1000, "ms"]
+    if status or not values:
+        return {"problem": f"{program.name} failed with status {status}: {text.strip()[-300:]}"}
+    # The program and Wine are new since `before`. Anything older is something else.
+    busy, shares = quiet.cores_between(before, after)
+    other = {key: share for key, share in shares.items() if key in before[1] and key[1] not in HELPERS}
+    cores = sum(other.values())
+    answer = {"values": values, "isQuiet": cores <= quiet.MOST_CORES, "otherCores": round(cores, 2)}
+    if not answer["isQuiet"]:
+        answer["disturbed"] = f"{cores:.1f} processor cores did something else ({quiet.busiest(other)})"
+    return answer
+
+
+def bma():
+    """Our command line tool, which knows how to read the log."""
+    built = subprocess.run(["nice", "-n", "10", "swift", "build", "--package-path", str(ROOT / "core"), "-c", "release", "--product", "bma"],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    if built.returncode:
+        fail("couldn't build bma:\n" + built.stdout[-2000:])
+    return ROOT / "core/.build/release/bma"
+
+
+def report_of(log, facts):
+    (log.parent / "facts.json").write_text(json.dumps(facts))
+    answer = subprocess.run([str(ROOT / "core/.build/release/bma"), "speed-report", str(log), "--facts", str(log.parent / "facts.json")],
+                            check=True, stdout=subprocess.PIPE)
+    return json.loads(answer.stdout)
+
+
+# ---- comparing --------------------------------------------------------------------------
+
+# What to show: title, how to get it from a run, digits, and whether more is better.
+NUMBERS = [
+    ("frames a second", lambda r: r["report"]["averageFPS"], 1, True),
+    ("slowest 1%, ms", lambda r: r["report"]["slowestPercentMS"], 1, False),
+    ("longest frame, ms", lambda r: r["report"]["longestMS"], 1, False),
+    ("frames over 50 ms", lambda r: r["report"]["over50MS"], 0, False),
+    ("graphics chip, ms", lambda r: r["report"]["gpuMS"], 2, False),
+    ("the game, cores", lambda r: r["report"]["processorShares"].get(r["report"]["program"], 0), 2, False),
+    ("start to picture, ms", lambda r: r["firstPictureMS"] or 0, 0, False),
+    ("wineserver, cores", lambda r: r["report"]["processorShares"].get("wineserver", 0), 2, False),
+]
+
+
+def verdict(old, new, more_is_better):
+    """Compares runs of two sides. A difference is real if every run of one side is
+    better than every run of the other, and the averages are further apart than runs
+    of the same side."""
+    a, b = sum(old) / len(old), sum(new) / len(new)
+    spread = max(max(old) - min(old), max(new) - min(new))
+    apart = min(new) > max(old) or max(new) < min(old)
+    if len(old) < 2 or len(new) < 2:
+        return "one run says nothing"
+    if not apart or abs(b - a) <= spread:
+        return "no difference"
+    percent = f" ({(b - a) / a * 100:+.0f}%)" if a else ""
+    return ("better" if (b > a) == more_is_better else "worse") + percent
+
+
+def counts(run):
+    return bool(run.get("report") or run.get("values")) and not run.get("problem")
+
+
+def is_quiet(run):
+    return (run.get("report") or run)["isQuiet"]
+
+
+def numbers(run):
+    """What to show for this kind of run, as in NUMBERS."""
+    if run.get("report"):
+        return NUMBERS
+    return [(f"{name}, {unit}", lambda r, name=name: r["values"][name][0], 2, False) for name, (_, unit) in run["values"].items()]
+
+
+def describe(sides):
+    """Prints a table: one column for each side with its average and spread."""
+    runs = [[run for run in side["runs"] if counts(run)] for side in sides]
+    if not all(runs):
+        return print("No run worked: " + "; ".join(str(run.get("problem")) for side in sides for run in side["runs"]))
+    rows = [["", *(side["name"] for side in sides), *(["difference"] if len(sides) == 2 else [])]]
+    for title, value, digits, more_is_better in numbers(runs[0][0]):
+        columns = [[value(run) for run in side] for side in runs]
+        row = [title] + [f"{sum(c) / len(c):.{digits}f} ({min(c):.{digits}f} to {max(c):.{digits}f})" for c in columns]
+        rows.append(row + ([verdict(*columns, more_is_better)] if len(sides) == 2 else []))
+    widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
+    for row in rows:
+        print("  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip())
+    print("\nAverage, and the lowest and highest run. Runs that count: " + ", ".join(f"{len(side)} of {len(s['runs'])}" for side, s in zip(runs, sides)))
+    disturbed = [run["disturbed"] or "started on a busy Mac" for side in runs for run in side if not is_quiet(run)]
+    if disturbed:
+        print(f"THE MAC WASN'T QUIET in {len(disturbed)} runs, so this isn't a result: {disturbed[0]}")
+
+
+def compare(paths):
+    sides = []
+    for path in paths:
+        result = json.loads(Path(path).read_text())
+        # Of a result with two sides, the second is the new one.
+        sides.append(dict(result["sides"][-1], name=Path(path).stem))
+    if len({json.loads(Path(path).read_text())["scene"] for path in paths}) > 1:
+        fail("these are results of different scenes")
+    describe(sides)
+    print("These runs didn't take turns, so a Mac that got warmer or busier can look like a difference.")
+
+
+# ---- the whole measurement -----------------------------------------------------------------
+
+
+def one_run(job):
+    """Inside a turn: `job` is a file that says what to run and gets the answer."""
+    job = Path(job)
+    wanted = json.loads(job.read_text())
+    run = run_small if "program" in SCENES[wanted["scene"]] else run_most_wanted
+    answer = run(wanted["side"], wanted["scene"], wanted["cold"], Path(wanted["out"]))
+    if wanted["busy"] and counts(answer):
+        (answer.get("report") or answer)["isQuiet"] = False
+    job.write_text(json.dumps(answer))
+
+
+def in_a_turn(wanted, busy):
+    with tempfile.TemporaryDirectory(prefix="bma-speed-") as folder:
+        job = Path(folder) / "job.json"
+        job.write_text(json.dumps(dict(wanted, busy=busy)))
+        turn = [str(ROOT / "tools/test-turn")] + ([] if busy else ["--speed"])
+        status = subprocess.run(turn + [str(ROOT / "tools/speed-test"), "one-run", str(job)]).returncode
+        if status == 75:
+            sys.exit(75)
+        answer = json.loads(job.read_text())
+        return answer if status == 0 and "side" not in answer else {"problem": f"the run failed with status {status}"}
+
+
+def measure(options):
+    if not 1 <= len(options.engine) <= 2:
+        fail("name one engine or two")
+    engines = [Path(engine).resolve() for engine in options.engine]
+    for engine in engines:
+        if not (engine / "bin/wine").exists():
+            fail(f"no bin/wine in {engine}")
+    if len(engines) == 2:
+        sides = [{"name": engine.name, "engine": str(engine), "settings": options.settings, "runs": []} for engine in engines]
+        if engines[0].name == engines[1].name:
+            fail("both engines have the same name")
+    else:
+        sides = [{"name": engines[0].name, "engine": str(engines[0]), "settings": [], "runs": []}]
+        if options.settings:
+            sides[0]["name"] = "without"
+            sides.append(dict(sides[0], name="with " + " ".join(options.settings), settings=options.settings, runs=[]))
+    small = SCENES[options.scene].get("program")
+    if small:
+        build_small(small, SCENES[options.scene]["bits"])
+    else:
+        bma()
+    for engine in engines:
+        prepare_small(engine) if small else install_most_wanted(engine)
+    if options.runs is None:
+        options.runs = 5 if small else 3
+
+    name = f"{time.strftime('%Y%m%d-%H%M%S')}-{options.scene}" + (f"-{options.label}" if options.label else "")
+    folder = RESULTS / name
+    folder.mkdir(parents=True)
+    result = {"scene": options.scene, "label": options.label, "cold": options.cold,
+              "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "sides": sides}
+    path = RESULTS / f"{name}.json"
+
+    def run(side, number):
+        index = sides.index(side)
+        print(f"speed-test: {side['name']}, {'warm-up' if number is None else f'run {number + 1} of {options.runs}'}", file=sys.stderr)
+        out = folder / f"{index + 1}-{'warmup' if number is None else number + 1}"
+        answer = in_a_turn({"side": {k: side[k] for k in ("engine", "settings")}, "scene": options.scene,
+                            "cold": options.cold, "out": str(out)}, options.busy)
+        if answer.get("problem") or answer.get("disturbed"):
+            print(f"  {answer.get('problem') or answer['disturbed']}", file=sys.stderr)
+        if number is not None:
+            side["runs"].append(answer)
+            path.write_text(json.dumps(result, indent=2) + "\n")
+
+    if not options.cold:
+        for side in sides:  # fills the shader caches
+            run(side, None)
+    for number in range(options.runs):
+        for side in sides if number % 2 == 0 else sides[::-1]:  # old, new, new, old, ...
+            run(side, number)
+    describe(sides)
+    print(f"\n{path}")
+
+
+def setting(text):
+    if not re.fullmatch(r"[A-Za-z0-9_]+=[^\n\r]*", text) or (text.startswith("size=") and not re.fullmatch(r"size=\d{3,4}x\d{3,4}", text)):
+        raise argparse.ArgumentTypeError(f"{text!r} isn't like NAME=VALUE, or size=1280x720")
+    return text
+
+
+def main():
+    if sys.argv[1:2] == ["one-run"]:
+        return one_run(sys.argv[2])
+    parser = argparse.ArgumentParser(prog="speed-test", description=__doc__.split("\n")[0])
+    commands = parser.add_subparsers(dest="action")
+    commands.required = True
+    run = commands.add_parser("run", help="run a scene several times")
+    run.add_argument("scene", choices=SCENES, metavar="SCENE", help=", ".join(SCENES))
+    run.add_argument("--engine", action="append", required=True, help="an engine's folder. With two, they take turns")
+    run.add_argument("--set", action="append", default=[], type=setting, metavar="NAME=VALUE", dest="settings",
+                     help="a variable (WINE*, DXMT_*, MTL_*), one of the game's settings, or size=1280x720. "
+                          "With one engine: compares it without and with these. With two: for both")
+    run.add_argument("--runs", type=int, help="for each side (default 3 with a game, 5 with a small program)")
+    run.add_argument("--cold", action="store_true", help="empty the shader caches before each run")
+    run.add_argument("--label", type=lambda text: re.sub(r"[^A-Za-z0-9._-]+", "-", text), help="for the result's file name")
+    run.add_argument("--busy", action="store_true", help="don't wait for a quiet Mac. To try things out: the result doesn't count")
+    both = commands.add_parser("compare", help="compare two results")
+    both.add_argument("results", nargs=2, metavar="RESULT")
+    options = parser.parse_args()
+    if options.action == "compare":
+        compare(options.results)
+    else:
+        measure(options)
+
+
+if __name__ == "__main__":
+    main()

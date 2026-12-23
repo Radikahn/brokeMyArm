@@ -193,6 +193,10 @@ of the same thing, chance still looks like that for 1 number in 20, with five fo
   program printed and, for the game, pictures from right before and after the part that
   counts. Look at them: is it the right place?
 
+`tests/speed/pace.py ENGINE_DIR SET` measures how evenly frames appear: at each rate of the
+display (`rates`), beside a busy launcher (`launchers`), and in Game Mode (`game-mode`,
+which takes the focus). It takes no turn itself, so run it with `tools/test-turn --speed`.
+
 The numbers for frames come from Metal's own overlay, which is invisible here. It
 says how long each picture stayed on the display, not how fast the game could go. So
 at 60 Hz, frames take 16.7 ms, 33.3 ms and so on.

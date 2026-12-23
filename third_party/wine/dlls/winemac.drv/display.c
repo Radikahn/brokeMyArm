@@ -803,6 +803,45 @@ LONG macdrv_ChangeDisplaySettings(LPDEVMODEW displays, LPCWSTR primary_name, HWN
 }
 
 
+/***********************************************************************
+ *              remove_uneven_modes
+ *
+ * Many displays offer 100 and 50 Hz beside 120 and 60. A game with 60 frames
+ * a second can't be shown evenly on those: at 100 Hz, some frames stay for
+ * 10 ms and others for 20. Games choose such a mode by themselves, as Need
+ * for Speed: Hot Pursuit Remastered does. So leave out what neither 60 nor
+ * the rate of the desktop can be divided into, unless a size has nothing else.
+ */
+static CFArrayRef remove_uneven_modes(CFArrayRef modes, const struct display_mode_descriptor *desc)
+{
+    CFMutableArrayRef even = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+    CFIndex count = CFArrayGetCount(modes), i, j;
+    double desktop = desc && desc->refresh ? desc->refresh : 60;
+
+#define RATE(mode) (CGDisplayModeGetRefreshRate(mode) ? CGDisplayModeGetRefreshRate(mode) : 60)
+#define IS_EVEN(mode) (fabs(RATE(mode) - 60) < 1 || fabs(desktop / RATE(mode) - round(desktop / RATE(mode))) < 0.02)
+    for (i = 0; i < count; i++)
+    {
+        CGDisplayModeRef mode = (CGDisplayModeRef)CFArrayGetValueAtIndex(modes, i);
+        BOOL keep = IS_EVEN(mode);
+
+        for (j = 0; !keep && j < count; j++)
+        {
+            CGDisplayModeRef other = (CGDisplayModeRef)CFArrayGetValueAtIndex(modes, j);
+            if (IS_EVEN(other) &&
+                CGDisplayModeGetWidth(other) == CGDisplayModeGetWidth(mode) &&
+                CGDisplayModeGetHeight(other) == CGDisplayModeGetHeight(mode) &&
+                display_mode_bits_per_pixel(other) == display_mode_bits_per_pixel(mode)) break;
+        }
+        if (keep || j == count) CFArrayAppendValue(even, mode);
+        else TRACE("leaving out %zux%zu at %f Hz\n", CGDisplayModeGetWidth(mode), CGDisplayModeGetHeight(mode), RATE(mode));
+    }
+#undef IS_EVEN
+#undef RATE
+    CFRelease(modes);
+    return even;
+}
+
 static DEVMODEW *display_get_modes(CGDirectDisplayID display_id, int *modes_count)
 {
     int default_bpp = get_default_bpp(), synth_count = 0, count, i;
@@ -814,6 +853,10 @@ static DEVMODEW *display_get_modes(CGDirectDisplayID display_id, int *modes_coun
     modes = copy_display_modes(display_id, TRUE);
     if (!modes)
         return NULL;
+
+    desc = create_original_display_mode_descriptor(display_id);
+    modes = remove_uneven_modes(modes, desc);
+    free_display_mode_descriptor(desc);
 
     count = CFArrayGetCount(modes);
     for (i = 0; i < count && !(modes_has_8bpp && modes_has_16bpp); i++)

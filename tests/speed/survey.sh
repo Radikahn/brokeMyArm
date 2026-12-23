@@ -7,7 +7,7 @@
 # Each step leaves a file in $BMA_CACHE/speed-results/survey-ENGINE. If the Mac doesn't
 # get quiet, it exits with 75. Start it again then: steps that are done are skipped.
 # At the end, summary.txt there has all tables. BMA_SURVEY_ARGS is added to each run of
-# tools/speed-test, for example "--busy --runs 1" to try this out.
+# tools/speed-test, for example "--busy --runs 1" to try this out, in survey-ENGINE-try.
 set -uo pipefail
 [ $# -ge 1 ] || { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 cd "$(dirname "$0")/../.." || exit
@@ -15,8 +15,9 @@ engine=$(cd "$1" && pwd -P) || exit
 old=${2:+$(cd "$2" && pwd -P)}
 cache=${BMA_CACHE:-$HOME/Library/Caches/brokemyarm}
 out=$cache/speed-results/survey-$(basename "$engine")
-mkdir -p "$out"
 read -r -a more <<< "${BMA_SURVEY_ARGS:-}"
+[[ " ${more[*]-} " != *" --busy "* ]] || out+=-try  # so that the real one doesn't skip these steps
+mkdir -p "$out"
 failed=0
 
 step() { # NAME COMMAND...

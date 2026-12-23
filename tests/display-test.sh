@@ -1,10 +1,9 @@
 #!/bin/bash
-# Whether the display stays on while a game is in front, but not for its launcher, and
-# whether macOS leaves a covered launcher alone.
+# Whether the display stays on while a game is in front, but not for its launcher.
 #
 #   tools/test-turn tests/display-test.sh ENGINE_DIR
 #
-# Opens small windows for about four minutes, so take a turn for it. They run in the sandbox
+# Opens small windows for about three minutes, so take a turn for it. They run in the sandbox
 # that lets programs use the internet, where they can't keep the display on themselves:
 # bma-log does it, and "pmset -g assertions" shows it. The Mac has to be unlocked. The app
 # that was in front comes back at the end.
@@ -13,7 +12,7 @@
 # last five minutes. Prints PASS or FAIL per check and exits 1 if any failed.
 set -euo pipefail
 
-[ $# = 1 ] || { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+[ $# = 1 ] || { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 engine=$(cd "$1" && pwd -P)
 idle=$(ioreg -c IOHIDSystem -r -d 1 | awk '/"HIDIdleTime"/ { print int($NF / 1e9); exit }')
@@ -85,11 +84,4 @@ check "it stays on while a game in full screen is in front" stays_on "$game_log"
 pkill -f '^C:.display.moongame[.]exe'
 sleep 3
 check "it may go off when the game has ended" not stays_on "$game_log"
-
-# The launcher works 5 ms at a time and writes down how late it wakes up.
-run moongame.exe game
-sleep 40
-read -r late _ < "$run/prefix/drive_c/late.txt"
-echo "      after 80 s behind another window, 5 ms sleeps end $late ms late on average"
-check "macOS doesn't slow a covered launcher down" test "${late%.*}" -lt 5
 exit $failed

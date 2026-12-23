@@ -158,8 +158,8 @@ It takes its own turns with `tools/test-turn --speed`, one for each run.
 
 ```sh
 tools/speed-test run sync-32 --engine OLD --engine NEW            # two engines take turns: old, new, new, old, ...
-tools/speed-test run mw-drive --engine DIR --set DXMT_CONFIG=...  # without and with a setting
-tools/speed-test run mw-drive --engine DIR --set size=1280x720    # also one of the game's own, such as Reverb=1
+tools/speed-test run mw-circles --engine DIR --set DXMT_CONFIG=...  # without and with a setting
+tools/speed-test run mw-circles --engine DIR --set size=1280x720    # also one of the game's own, such as Reverb=1
 tools/speed-test run mw-drive --engine DIR --cold                 # each run with empty shader caches
 tools/speed-test compare RESULT RESULT                            # two results from before
 ```
@@ -167,7 +167,8 @@ tools/speed-test compare RESULT RESULT                            # two results 
 | Scene | What it does |
 |---|---|
 | `mw-title` | Most Wanted's title screen, for 30 seconds. Always the same pictures |
-| `mw-drive` | Most Wanted, driving, for a good minute, from the same place in the same saved game |
+| `mw-circles` | Most Wanted, driving in circles in one place for a minute: the same view again and again. Use this to compare |
+| `mw-drive` | Most Wanted, driving through the city for a minute, for freezes while it loads new streets. The traffic is different each time, and the car soon goes another way, so runs differ a lot |
 | `sync-32`, `sync-64` | Threads that wait for and wake each other: events, semaphores, one of several, a mutex |
 | `draw-32`, `draw-64` | 14,400 small draw calls in each frame, until the graphics chip is done |
 | `shaders-32`, `shaders-64` | 300 shaders that no cache can know, and how long until the picture of each is there. Then the same ones again |

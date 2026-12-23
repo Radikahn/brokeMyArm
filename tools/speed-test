@@ -48,20 +48,25 @@ def fail(message):
 # game loads, and the keys take it to the right place.
 
 # Enter starts the game, then closes the notice that it's offline. That one doesn't
-# always listen the first time. After that: gas, one turn onto the street, and from then
-# on a little backwards every 12 seconds, so that a car at a wall doesn't stay there.
-DRIVE = [f"{second}:tap:ENTER" for second in (24, 31, 34, 37)]
-DRIVE += ["58:down:A", "61:down:LEFT", "61.3:up:LEFT"]
-for second, turn in ((84, "RIGHT"), (96, "LEFT"), (108, "RIGHT"), (120, "LEFT")):
+# always listen the first time. The car can drive from about 60 seconds on.
+START = [f"{second}:tap:ENTER" for second in (24, 31, 34, 37)] + ["58:down:A"]
+# One turn onto the street, and then a little backwards every 9 seconds, so that a car at
+# a wall doesn't stay there.
+DRIVE = START + ["61:down:LEFT", "61.3:up:LEFT"]
+for second, turn in ((75, "RIGHT"), (84, "LEFT"), (93, "RIGHT"), (102, "LEFT"), (111, "RIGHT"), (120, "LEFT")):
     DRIVE += [f"{second}:up:A", f"{second}:down:Z", f"{second}:down:{turn}",
-              f"{second + 1.5}:up:Z", f"{second + 1.5}:up:{turn}", f"{second + 1.5}:down:A"]
+              f"{second + 2}:up:Z", f"{second + 2}:up:{turn}", f"{second + 2}:down:A"]
 
 SCENES = {
     # The title screen: always the same picture, a flight over a city.
     "mw-title": {"measure": (30, 60), "keys": []},
-    # Free driving with the owner's saved game, always from the same place: out of the
-    # car park, down a street and through a tunnel.
+    # Free driving with the owner's saved game, from the same place through the city. The
+    # traffic is different each time, so the car soon goes another way: this is for freezes
+    # while the game loads new streets, not for small differences.
     "mw-drive": {"measure": (62, 125), "keys": DRIVE},
+    # Gas and the wheel held to the left: circles in the first square, the same view again
+    # and again. This is the one to compare with.
+    "mw-circles": {"measure": (65, 125), "keys": START + ["60:down:LEFT"]},
 }
 # Small programs from tests/speed, each as 32 and 64-bit, with what they need to link.
 DIRECT3D = ["-ld3d11", "-ldxgi", "-ld3dcompiler_47", "-luuid", "-lgdi32", "-luser32"]

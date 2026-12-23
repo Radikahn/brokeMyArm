@@ -35,9 +35,12 @@ for scene in calls sync x87 draw shaders start; do
   for bits in 32 64; do name=$scene-$bits; speed "$scene-$bits"; done
 done
 name=game-title;       speed mw-title
-name=game-1080-or-720; speed mw-drive --set size=1280x720
+name=game-1080-or-720; speed mw-circles --set size=1280x720
+name=game-drive;       speed mw-drive
 name=game-first-time;  speed mw-drive --cold
-[ -z "$old" ] || { name=game-old-wine; speed mw-drive --engine "$old"; }
+[ -z "$old" ] || { name=game-old-wine; speed mw-circles --engine "$old"; }
+# What Metal's overlay costs, which counts the frames in the game. This program times itself.
+name=overlay;          speed draw-64 --set MTL_HUD_ENABLED=1 --set MTL_HUD_LOG_ENABLED=1 --set MTL_HUD_OPACITY=0
 
 # A new bottle, three times, in a library of its own. Opens no window.
 new_bottle() {

@@ -32,8 +32,10 @@ extension Tool {
         }
         var launcher: JSON?
         if settings.launcher != nil { launcher = .launcher(try await call.launcherStatus(bottle)) }
+        let hasFastSync = (try? call.workspace.engines.engine(settings.engine).hasFastSync) == true
         return .fields([
             "launcher": launcher,
+            "fast_sync": hasFastSync ? .bool(settings.usesFastSync) : nil,
             "snapshots": .array(try call.workspace.bottles.snapshots(of: bottle.id).prefix(30).map(JSON.snapshot)),
             "drives": .array(drives),
             "installer": settings.installation.map { .name($0.installer) }, "installed_programs": installed, "size_in_bytes": size,

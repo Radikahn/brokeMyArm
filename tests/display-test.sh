@@ -53,7 +53,8 @@ check() { # name command...
   local name=$1; shift
   if "$@"; then echo "PASS  $name"; else echo "FAIL  $name"; failed=1; fi
 }
-stays_on() { pmset -g assertions | grep -q "pid $1(bma-log).*BrokeMyArm: a game is in front"; }
+# Not through a pipe: "grep -q" stops reading at the first match, and pipefail then calls that a failure.
+stays_on() { grep -q "pid $1(bma-log).*BrokeMyArm: a game is in front" <<< "$(pmset -g assertions)"; }
 not() { ! "$@"; }
 run() { # program role [full]: with a log, as BrokeMyArm starts it
   "${start[@]}" "C:\\display\\$1" "${@:2}" </dev/null 2>&1 | "$log" --display-on "$engine" --except moonlauncher.exe "$work/$2.log" &

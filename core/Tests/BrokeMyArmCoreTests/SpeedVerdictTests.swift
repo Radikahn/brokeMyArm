@@ -21,6 +21,19 @@ import Testing
         #expect(SpeedVerdict(try report(25, freezes: [80, 1500])).summary == "39 frames a second, 2 freezes")
     }
 
+    /// As Most Wanted once ran: most frames over 50 ms, and nothing stood still.
+    @Test func aSlowGamesFramesAreNoFreezes() throws {
+        let slow = try report(58, freezes: [120, 170])
+        #expect(slow.over50MS > 1000 && slow.freezes == 0)
+        #expect(SpeedVerdict(slow).summary == "17.2 frames a second, no freezes")
+        #expect(!causes(slow).contains(.freezes))
+        // Three times as long as the others is one.
+        let stuck = try report(58, freezes: [174, 600])
+        #expect(stuck.freezes == 2 && SpeedVerdict(stuck).summary.hasSuffix(", 2 freezes"))
+        // At 60 frames a second it's still over 50 ms.
+        #expect(try report(1000 / 60, freezes: [50, 51]).freezes == 1)
+    }
+
     @Test(arguments: [30.0, 60, 120]) func nothingHeldAGameBackThatKeptToALimit(_ limit: Double) throws {
         // Also when the chip is busy most of the time: it may run slower then, to save power.
         let verdict = SpeedVerdict(try report(1000 / limit, gpu: 900 / limit, shares: ["game.exe": 2]))

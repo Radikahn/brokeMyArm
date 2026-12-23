@@ -22,8 +22,10 @@ public struct SpeedReport: Codable, Hashable, Sendable {
     /// Frames that stayed on the display for longer than this: visible freezes.
     public var over50MS: Int
     public var over100MS: Int
-    /// How long the frames over 50 ms took together. Nil in a report from before
-    /// this was counted.
+    /// Frames that took over 50 ms and at least three times as long as the median one:
+    /// a slow game's frames aren't freezes. Nil in a report from before this was counted.
+    public var freezes: Int?
+    /// How long those took together.
     public var freezeSeconds: Double?
     /// How long the graphics chip worked on a frame, on average.
     public var gpuMS: Double?
@@ -63,7 +65,9 @@ public struct SpeedReport: Codable, Hashable, Sendable {
         longestMS = longest
         over50MS = intervals.count { $0 > 50 }
         over100MS = intervals.count { $0 > 100 }
-        freezeSeconds = intervals.filter { $0 > 50 }.reduce(0, +) / 1000
+        let median = medianMS, stalls = intervals.filter { $0 > 50 && $0 >= 3 * median }
+        freezes = stalls.count
+        freezeSeconds = stalls.reduce(0, +) / 1000
         gpuMS = frames.map(\.gpuMS).reduce(0, +) / Double(frames.count)
     }
 }

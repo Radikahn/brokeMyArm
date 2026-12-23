@@ -48,10 +48,10 @@ extension JSON {
             "findings": .array(verdict.findings.map { finding in
                 .fields(["cause": .string(finding.cause.rawValue), "what": .name(finding.what), "try": finding.advice.isEmpty ? nil : .string(finding.advice)])
             }),
-            "measured": .date(report.started), "engine": .string(report.engine), "seconds": rounded(report.seconds),
+            "measured": .date(report.started), "engine": .name(report.engine), "seconds": rounded(report.seconds),
             "frames": .int(report.frames), "frames_per_second": rounded(report.averageFPS),
             "slowest_1_percent_fps": rounded(report.slowestPercentFPS), "median_frame_ms": rounded(report.medianMS),
-            "longest_frame_ms": rounded(report.longestMS), "frames_over_50_ms": .int(report.over50MS), "frames_over_100_ms": .int(report.over100MS),
+            "longest_frame_ms": rounded(report.longestMS), "freezes": report.freezes.map(JSON.int), "frames_over_50_ms": .int(report.over50MS), "frames_over_100_ms": .int(report.over100MS),
             "graphics_chip_ms_per_frame": report.gpuMS.map(rounded), "display_hz": report.refreshRate.map(rounded),
             "processor_cores": .object(Dictionary(report.processorShares.filter { $0.value >= 0.05 }.map { (PlainText.clean($0.key, limit: 100), rounded($0.value)) }) { first, _ in first }),
             "width": report.width.map(JSON.int), "height": report.height.map(JSON.int), "mac_was_quiet": .bool(report.isQuiet),

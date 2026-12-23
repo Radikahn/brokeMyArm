@@ -29,8 +29,9 @@ public struct SpeedVerdict: Hashable, Sendable {
     public let findings: [Finding]
 
     public init(_ report: SpeedReport) {
-        let freezes = report.over50MS
-        let kind = report.over100MS == 0 ? "short freeze" : "freeze"
+        let freezes = Self.freezes(report)
+        // With freezes, the longest frame is one of them.
+        let kind = report.longestMS <= 100 ? "short freeze" : "freeze"
         summary = "\(Self.number(report.averageFPS)) frames a second, "
             + (freezes == 0 ? "no freezes" : "\(freezes) \(kind)\(freezes == 1 ? "" : "s")")
 
@@ -55,17 +56,19 @@ public struct SpeedVerdict: Hashable, Sendable {
         self.findings = findings
     }
 
+    private static func freezes(_ report: SpeedReport) -> Int { report.freezes ?? report.over50MS }
+
     /// What kept it from running faster.
     private static func limit(_ report: SpeedReport) -> Finding {
         // The frames of a game that a limit holds nearly all take exactly as long as it allows.
         let limits = [30, 60, 120] + [report.refreshRate?.rounded()].compactMap { $0.map(Int.init) }
         // Freezes are told apart, so what a limit holds is judged by the other frames.
         let rest = report.seconds - (report.freezeSeconds ?? 0)
-        let betweenFreezes = report.freezeSeconds != nil && rest > 0 ? Double(report.frames - report.over50MS) / rest : report.averageFPS
+        let betweenFreezes = report.freezeSeconds != nil && rest > 0 ? Double(report.frames - freezes(report)) / rest : report.averageFPS
         if let limit = limits.first(where: { abs(report.medianMS * Double($0) / 1000 - 1) <= 0.02 && betweenFreezes >= 0.93 * Double($0) }) {
             return Finding(
                 cause: .nothing,
-                what: (report.over50MS > 0 ? "Apart from the freezes, nothing" : "Nothing") + " held it back: it kept to \(limit) frames a second, "
+                what: (freezes(report) > 0 ? "Apart from the freezes, nothing" : "Nothing") + " held it back: it kept to \(limit) frames a second, "
                     + "which is most likely a limit of the game, of its settings or of the display.",
                 advice: "")
         }

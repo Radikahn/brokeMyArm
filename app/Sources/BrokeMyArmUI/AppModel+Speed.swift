@@ -33,6 +33,12 @@ public struct SpeedStatus: Equatable, Sendable {
 extension AppModel {
     public func speed(_ key: SpeedKey) -> SpeedStatus { speeds[key] ?? SpeedStatus() }
 
+    /// Only what DXMT draws can be counted, and a launcher passes its method on.
+    func canMeasureSpeed(_ game: LauncherGame, of status: LauncherStatus) -> Bool {
+        guard game.isInstalled, let engine = engine(for: status.bottle) else { return false }
+        return engine.methods.contains(.dxmt) && [.automatic, .method(.dxmt)].contains(status.bottle.settings.graphicsMethod)
+    }
+
     /// Records the next time the game is played here.
     public func measureSpeed(_ key: SpeedKey) {
         speeds[key, default: SpeedStatus()].step = .waiting

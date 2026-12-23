@@ -43,11 +43,14 @@ private struct LauncherGameCommands: View {
         case .starting, .stopping: EmptyView()
         }
         Divider()
-        Button("Measure Speed Next Time") {
-            model.measureSpeed(SpeedKey(bottle: status.id, target: .launcherGame(game.id)))
-            model.selection = .launcher(status.id)
+        if model.canMeasureSpeed(game, of: status) {
+            let key = SpeedKey(bottle: status.id, target: .launcherGame(game.id))
+            Button("Measure Speed Next Time") {
+                model.measureSpeed(key)
+                model.selection = .launcher(status.id)
+            }
+            .disabled(model.speed(key).step != .idle)
         }
-        .disabled(!game.isInstalled)
         Button("Show \(status.recipe.name)") { model.selection = .launcher(status.id) }
         // Only shows it. See `Finder`.
         Button("Show in Finder") { if let folder = status.bottle.macURL(windowsPath: game.folder) { Finder.reveal(folder) } }.disabled(!game.isInstalled)
@@ -87,7 +90,7 @@ struct LauncherGameRow: View {
             }
             .help(game.folder)
             Spacer(minLength: 12)
-            if canMeasure {
+            if model.canMeasureSpeed(game, of: status) {
                 Button("Measure Speed of \(game.name)", systemImage: "gauge.with.needle") { model.measureSpeed(key) }
                     .labelStyle(.iconOnly).buttonStyle(.borderless)
                     .disabled(model.speed(key).step != .idle)
@@ -101,11 +104,6 @@ struct LauncherGameRow: View {
     }
 
     private var key: SpeedKey { SpeedKey(bottle: status.id, target: .launcherGame(game.id)) }
-    /// Only what DXMT draws can be counted, and a launcher passes its method on.
-    private var canMeasure: Bool {
-        guard game.isInstalled, let engine = model.engine(for: status.bottle) else { return false }
-        return engine.methods.contains(.dxmt) && [.automatic, .method(.dxmt)].contains(status.bottle.settings.graphicsMethod)
-    }
 
     /// How big it is, and on which drive if that isn't the usual one.
     private var place: String? {

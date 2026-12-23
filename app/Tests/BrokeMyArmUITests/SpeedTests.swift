@@ -81,6 +81,15 @@ struct SpeedTests {
         await app.model.refresh()
         let game = try #require(app.model.launcher(id)?.library.games.first { $0.name == "Lunar Drift" })
         let key = SpeedKey(bottle: id, target: .launcherGame(game.id))
+        // Only what DXMT draws can be measured.
+        #expect(app.model.canMeasureSpeed(game, of: try #require(app.model.launcher(id))))
+        app.model.updateBottle(id) { $0.graphicsMethod = .method(.wine) }
+        await app.model.finishSaving()
+        await app.model.refresh()
+        #expect(!app.model.canMeasureSpeed(game, of: try #require(app.model.launcher(id))))
+        app.model.updateBottle(id) { $0.graphicsMethod = .automatic }
+        await app.model.finishSaving()
+        await app.model.refresh()
         app.model.measureSpeed(key)
 
         // The launcher runs: nothing is started, and the wish stays.

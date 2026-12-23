@@ -31,7 +31,7 @@ extension Tool {
             ])
         }
         var launcher: JSON?
-        if settings.launcher != nil { launcher = .launcher(try await call.launcherStatus(bottle)) }
+        if settings.launcher != nil { launcher = .launcher(try await call.launcherStatus(bottle), call.workspace.bottles) }
         let hasFastSync = (try? call.workspace.engines.engine(settings.engine).hasFastSync) == true
         return .fields([
             "launcher": launcher,

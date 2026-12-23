@@ -107,7 +107,7 @@ extension AppModel {
         defer { startingGames.remove(key) }
         await finishSaving()
         do {
-            _ = try await workspace.runner.play(game.id, withLauncherIn: id)
+            _ = try await start(.launcherGame(game.id), in: id) { try await workspace.runner.play(game.id, withLauncherIn: id) }
             // A launcher may update itself first, which can take a while.
             for step in 0..<90 {
                 await refresh()

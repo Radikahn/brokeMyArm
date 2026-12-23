@@ -70,7 +70,7 @@ extension Tool {
                     "id": .string(bottle.id.description), "name": .name(bottle.name), "sandbox": .bool(bottle.settings.sandbox), "internet": .bool(bottle.settings.sandboxLevel.hasInternet),
                     "state": activity.isRunning ? "running" : "stopped", "last_started_program": program.map(JSON.name),
                     "installing": bottle.settings.installation.map { .name($0.installer) },
-                    "launcher": launchers.first { $0.id == bottle.id }.map(JSON.launcher),
+                    "launcher": launchers.first { $0.id == bottle.id }.map { .launcher($0, call.workspace.bottles) },
                     "games": .array(bottle.settings.games.map { game in
                         .fields([
                             "id": .string(game.id.uuidString), "name": .name(game.name),

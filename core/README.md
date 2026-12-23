@@ -72,7 +72,9 @@ $bma speed "My Game"                          # skips 30 s of loading, then reco
 $bma speed "Tiny Orbit" --seconds 0           # until it closes; also a game that a launcher installed
 ```
 
-It starts the game with Metal's overlay writing its frame times to the log, and keeps the overlay invisible. Nothing is put into the game. The report has frames per second, the slowest 1% of frames, freezes, and the processor cores used. It says when the Mac was busy, so that such numbers aren't compared. A launcher passes the setting on only to a game that it starts after it was opened this way, so quit it first. Only games that draw with Metal, such as with DXMT, can be recorded. Assistants have `measure_speed`.
+It starts the game with Metal's overlay writing its frame times to the log, and keeps the overlay invisible. Nothing is put into the game. The report has frames per second, the slowest 1% of frames, freezes, and the processor cores used. It says when the Mac was busy, so that such numbers aren't compared. A launcher passes the setting on only to a game that it starts after it was opened this way, so quit it first. Only games that draw with Metal, such as with DXMT, can be recorded.
+
+Under the numbers it says in plain words how the game ran, what held it back and what to try (`SpeedVerdict`): other programs that kept the Mac busy, the graphics chip, one program that kept a processor core busy, a limit that it kept to, and freezes. The last report of each game stays beside its bottle's settings: `bma speed "My Game" --last` shows it again, `get_game` and `list_library` tell it to assistants, and the game's page in the app shows it. Assistants record with `measure_speed`.
 
 `bma help` lists the other commands. `bma run` exits with the program's exit code, or 125 if the program couldn't be started.
 

@@ -41,6 +41,12 @@ let launcherChecks = [
         test.wine.state.withLock { $0.processes[prefix] = [TestLauncher.process(1), TestLauncher.process(2, game: "Lunar Drift")] }
         try app.see("Comet Chess")
         try app.checkLabels("a launcher's page")
+        try app.press("Measure Speed of Lunar Drift")
+        try app.see("Lunar Drift is measured the next time you press Play")
+        try app.see("Moonbase has to be quit then")
+        try app.checkLabels("a launcher's game that is to be measured")
+        try app.press("Don't measure Lunar Drift")
+        try app.seeNo("is measured the next time")
         try app.press("Advanced")
         try app.checkLabels("a launcher's advanced settings")
         try app.press("Show Logs")

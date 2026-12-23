@@ -803,14 +803,29 @@ LONG macdrv_ChangeDisplaySettings(LPDEVMODEW displays, LPCWSTR primary_name, HWN
 }
 
 
+static double get_mode_refresh(CGDisplayModeRef mode)
+{
+    double refresh = CGDisplayModeGetRefreshRate(mode);
+    return refresh ? refresh : 60;
+}
+
+/* A display that shows 60 frames a second evenly has a multiple of 60 as its
+ * rate. What the desktop's rate is a multiple of stays too, first of all the
+ * desktop's rate itself. */
+static BOOL is_even_mode(CGDisplayModeRef mode, double desktop)
+{
+    double times = get_mode_refresh(mode) / 60, parts = desktop / get_mode_refresh(mode);
+    return fabs(times - round(times)) < 0.02 || fabs(parts - round(parts)) < 0.02;
+}
+
 /***********************************************************************
  *              remove_uneven_modes
  *
  * Many displays offer 100 and 50 Hz beside 120 and 60. A game with 60 frames
  * a second can't be shown evenly on those: at 100 Hz, some frames stay for
  * 10 ms and others for 20. Games choose such a mode by themselves, as Need
- * for Speed: Hot Pursuit Remastered does. So leave out what neither 60 nor
- * the rate of the desktop can be divided into, unless a size has nothing else.
+ * for Speed: Hot Pursuit Remastered does. So leave those out, unless a size
+ * has nothing else.
  */
 static CFArrayRef remove_uneven_modes(CFArrayRef modes, const struct display_mode_descriptor *desc)
 {
@@ -818,26 +833,22 @@ static CFArrayRef remove_uneven_modes(CFArrayRef modes, const struct display_mod
     CFIndex count = CFArrayGetCount(modes), i, j;
     double desktop = desc && desc->refresh ? desc->refresh : 60;
 
-#define RATE(mode) (CGDisplayModeGetRefreshRate(mode) ? CGDisplayModeGetRefreshRate(mode) : 60)
-#define IS_EVEN(mode) (fabs(RATE(mode) - 60) < 1 || fabs(desktop / RATE(mode) - round(desktop / RATE(mode))) < 0.02)
     for (i = 0; i < count; i++)
     {
         CGDisplayModeRef mode = (CGDisplayModeRef)CFArrayGetValueAtIndex(modes, i);
-        BOOL keep = IS_EVEN(mode);
+        BOOL keep = is_even_mode(mode, desktop);
 
         for (j = 0; !keep && j < count; j++)
         {
             CGDisplayModeRef other = (CGDisplayModeRef)CFArrayGetValueAtIndex(modes, j);
-            if (IS_EVEN(other) &&
+            if (is_even_mode(other, desktop) &&
                 CGDisplayModeGetWidth(other) == CGDisplayModeGetWidth(mode) &&
                 CGDisplayModeGetHeight(other) == CGDisplayModeGetHeight(mode) &&
                 display_mode_bits_per_pixel(other) == display_mode_bits_per_pixel(mode)) break;
         }
         if (keep || j == count) CFArrayAppendValue(even, mode);
-        else TRACE("leaving out %zux%zu at %f Hz\n", CGDisplayModeGetWidth(mode), CGDisplayModeGetHeight(mode), RATE(mode));
+        else TRACE("leaving out %zux%zu at %f Hz\n", CGDisplayModeGetWidth(mode), CGDisplayModeGetHeight(mode), get_mode_refresh(mode));
     }
-#undef IS_EVEN
-#undef RATE
     CFRelease(modes);
     return even;
 }

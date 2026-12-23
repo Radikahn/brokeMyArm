@@ -11,6 +11,7 @@
 | `tests/connections-test.sh ENGINE_DIR` | That the list of network connections has the right ports, and that a program can offer hundreds of COM objects to others. Opens no window |
 | `tools/test-turn tests/sync-test.sh ENGINE_DIR [on\|off] [--soak SECONDS]` | That threads and programs that wait for each other never lose a wake-up, with [fast sync](../engine/README.md#fast-sync) and without it: programs and threads that are killed or suspended, tens of thousands of objects, two sandboxed prefixes at once. Opens no window |
 | `tools/test-turn tests/step-back-test.sh ENGINE_DIR [--sandbox]` | That a launcher steps back while a game is in front, and is back when it isn't. Also inside the sandbox with internet |
+| `tools/test-turn tests/display-test.sh ENGINE_DIR` | That the display stays on while a game is in front, but not for its launcher, and that macOS doesn't slow a covered launcher down. Takes the focus, so it only runs when nobody has used the Mac for five minutes |
 | `tests/avx-test.sh ENGINE_DIR` | That a program sees AVX only if it's asked for, and keeps its values in those registers. Opens no window |
 | `engine/window-test/*.sh ENGINE_DIR` | What macOS shows of a window: scaling, pictures from another process, flashing. See [engine/README.md](../engine/README.md) |
 | `tests/quiet-mac-test.sh` | That our builds pause during a speed test and always go on afterwards, also when it gets killed. Needs no engine and opens no window |

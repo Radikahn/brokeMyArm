@@ -99,6 +99,7 @@ struct LauncherTests {
         let running = try await runner.openLauncher(in: id)
         #expect(running.plan.program.name == "moonbase.exe" && running.plan.method.id == .dxmt)
         #expect(Array(lastArguments.suffix(1)) == ["-quiet"])
+        #expect(test.wine.state.withLock { $0.specs.last { $0.display != nil }?.display?.except } == ["moonbase.exe"])
         #expect(try store.bottle(id).settings.installation == nil)
         _ = try await runner.play("12", withLauncherIn: id)
         #expect(Array(lastArguments.suffix(3)) == ["-quiet", "-play", "moon://12"])

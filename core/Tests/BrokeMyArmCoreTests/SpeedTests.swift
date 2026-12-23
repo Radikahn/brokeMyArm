@@ -32,6 +32,32 @@ import Testing
         #expect(log.missing[100] == 3)
     }
 
+    /// The overlay left out a picture that stayed for 400 ms: the numbers skip one,
+    /// and the next line comes that much later.
+    @Test func findsAFreezeThatTheOverlayLeftOut() throws {
+        let log = FrameLog([line(3, [10, 10, 10]), line(7, [10, 10, 10], at: "12:00:10.430")].joined(separator: "\n"), timeZone: utc)
+        let frames = try #require(log.frames[100])
+        #expect(frames.map { $0.intervalMS.rounded() } == [10, 10, 10, 400, 10, 10, 10])
+        #expect(log.missing[100] == 0 && frames[3].gpuMS == 2)
+        #expect(zip(frames, frames.dropFirst()).allSatisfy { $0.shown <= $1.shown })
+    }
+
+    @Test func putsTheTimeOfSeveralLostFramesIntoOneFreeze() throws {
+        let log = FrameLog([line(3, [10, 10, 10]), line(10, [10, 10, 10], at: "12:00:12.530")].joined(separator: "\n"), timeZone: utc)
+        #expect(log.frames[100]?.map { $0.intervalMS.rounded() } == [10, 10, 10, 2470, 10, 10, 10])
+        #expect(log.missing[100] == 3)
+    }
+
+    /// Without a skipped number, a late line is no freeze. Nor is a lost line.
+    @Test func makesUpNoFreeze() {
+        let late = FrameLog([line(3, [10, 10, 10]), line(6, [10, 10, 10], at: "12:00:11.000")].joined(separator: "\n"), timeZone: utc)
+        #expect(late.frames[100]?.count == 6)
+        let lost = FrameLog([line(3, [10, 10, 10]), line(106, [10, 10, 10], at: "12:00:12.000")].joined(separator: "\n"), timeZone: utc)
+        #expect(lost.frames[100]?.count == 6 && lost.missing[100] == 100)
+        let onTime = FrameLog([line(3, [10, 10, 10]), line(7, [10, 10, 10], at: "12:00:10.040")].joined(separator: "\n"), timeZone: utc)
+        #expect(onTime.frames[100]?.count == 6 && onTime.missing[100] == 1)
+    }
+
     @Test(arguments: [
         "metal-HUD: 5,1,1,8,1", "2026-12-22 12:00:10.000 wine[1:2] metal-HUD: ", "2026-12-22 12:00:10.000 wine[1:2] metal-HUD: 5,1,1,8",
         "2026-12-22 12:00:10.000 wine[1:2] metal-HUD: 5,1,1", "2026-12-22 12:00:10.000 wine[1:2] metal-HUD: 99999999999999999999,1,1,8,1",

@@ -10,6 +10,10 @@ import Foundation
 /// After the number of the line's last frame and the memory for graphics and for the
 /// process come two numbers for each frame, in milliseconds: how long the picture
 /// before it was on the display, and how long the graphics chip worked on it.
+///
+/// The overlay leaves out a picture that stayed for longer than about 200 ms, so for
+/// a real freeze the line has no numbers. The frame numbers skip it, and the line comes
+/// later by its length, which is how it's found again.
 public struct FrameLog: Hashable, Sendable {
     public struct Frame: Hashable, Sendable {
         /// When it was shown, give or take the time until the line was written.
@@ -20,11 +24,13 @@ public struct FrameLog: Hashable, Sendable {
 
     /// By process ID on the Mac. A launcher and its game are two of them.
     public private(set) var frames: [Int32: [Frame]] = [:]
-    /// Frames that were shown but whose line is missing or damaged, because several
-    /// programs write to the same log.
+    /// Frames that were shown but whose time nobody knows: their line is missing or
+    /// damaged, because several programs write to the same log, or the overlay left out
+    /// more than one, and all their time went into one freeze.
     public private(set) var missing: [Int32: Int] = [:]
 
     private var lastNumber: [Int32: Int] = [:]
+    private var lastWritten: [Int32: Date] = [:]
     private let clock: DateFormatter
 
     public static func == (a: Self, b: Self) -> Bool { a.frames == b.frames && a.missing == b.missing }
@@ -61,8 +67,25 @@ public struct FrameLog: Hashable, Sendable {
         // Memory for graphics, memory for the process, then pairs.
         guard values.count == parts.count, values.count >= 4, values.count.isMultiple(of: 2) else { return }
         let count = (values.count - 2) / 2
-        if let before = lastNumber[process], last > before { missing[process, default: 0] += max(0, last - before - count) }
+        var frozen: Frame?
+        if let before = lastNumber[process], last > before {
+            var lost = max(0, last - before - count)
+            // A line that is lost as a whole takes many more frames with it than a freeze.
+            if (1...10).contains(lost), let then = lastWritten[process] {
+                func column(_ first: Int) -> [Double] { stride(from: first, to: values.count, by: 2).map { values[$0] } }
+                let listed = column(2).reduce(0, +)
+                let others = Double(lost - 1) * column(2).sorted()[count / 2]
+                let left = written.timeIntervalSince(then) * 1000 - listed - others
+                // Less than this is the lines' own unevenness, and the overlay lists such frames.
+                if left >= 150 {
+                    frozen = Frame(shown: written - listed / 1000, intervalMS: left, gpuMS: column(3).sorted()[count / 2])
+                    lost -= 1
+                }
+            }
+            missing[process, default: 0] += lost
+        }
         lastNumber[process] = last
+        lastWritten[process] = written
 
         var shown = written
         var new: [Frame] = []
@@ -70,7 +93,7 @@ public struct FrameLog: Hashable, Sendable {
             new.append(Frame(shown: shown, intervalMS: values[index], gpuMS: values[index + 1]))
             shown -= values[index] / 1000
         }
-        frames[process, default: []] += new.reversed()
+        frames[process, default: []] += (frozen.map { [$0] } ?? []) + new.reversed()
     }
 
     /// The process that showed the most frames: the game rather than its launcher.

@@ -12,7 +12,7 @@
 # last five minutes. Prints PASS or FAIL per check and exits 1 if any failed.
 set -euo pipefail
 
-[ $# = 1 ] || { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+[ $# = 1 ] || { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 engine=$(cd "$1" && pwd -P)
 idle=$(ioreg -c IOHIDSystem -r -d 1 | awk '/"HIDIdleTime"/ { print int($NF / 1e9); exit }')

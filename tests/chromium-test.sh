@@ -7,7 +7,9 @@
 #
 # A way is how a launcher's browser draws: with Steam's switches, with the EA app's, or from
 # a process of its own (see docs/launchers.md). Without one, it runs all three. CHROMIUM_BITS=32
-# runs the 32-bit Chromium. Opens windows for about half a minute per way. Downloads the pinned
+# runs the 32-bit Chromium, and then leaves out the EA app's way: that app is a 64-bit program,
+# and its way keeps Chromium's own sandbox, which ends the 32-bit one's page processes
+# (SBOX_FATAL_CLOSEHANDLES). Opens windows for about half a minute per way. Downloads the pinned
 # sample once, about 130 MB, to $BMA_CACHE/chromium-test. Needs the compiler that
 # tools/fetch-prebuilt-engine.sh installs. KEEP=1 keeps the work folder.
 #
@@ -19,11 +21,13 @@
 # Prints PASS or FAIL per check and exits 1 if any failed.
 set -euo pipefail
 
-[ $# -ge 1 ] || { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+[ $# -ge 1 ] || { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 source=$(cd "$1" && pwd -P)
 shift
-[ $# -gt 0 ] || set -- steam ea separate
+if [ $# = 0 ]; then
+  if [ "${CHROMIUM_BITS:-64}" = 32 ]; then set -- steam separate; else set -- steam ea separate; fi
+fi
 for way in "$@"; do case $way in steam|ea|separate) ;; *) echo "unknown way: $way" >&2; exit 64 ;; esac; done
 cache=${BMA_CACHE:-$HOME/Library/Caches/brokemyarm}
 cc=$cache/toolchains/llvm-mingw-20261215-ucrt-macos-universal/bin

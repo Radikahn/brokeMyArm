@@ -54,9 +54,9 @@ In a new prefix, with a copy of the game and of a save, 1920×1080, and the owne
 | Title screen, Origin notice, loading | Correct picture |
 | Loading a save | "Events complete 1", as in the save |
 | Driving | Correct picture, car and controls react. **Short:** a few seconds of driving per run, then the car stood against a wall with the accelerator down, because a script pressed the keys |
-| Saving | The game wrote its save in every run in which we looked. The distance went from 8.0 to 8.2 miles in one run and was still 8.2 in the next ones |
+| Saving | The game wrote its save in all three runs in which we looked. The distance went from 8.0 to 8.2 miles in one run and was still 8.2 in the next ones |
 | Quitting | With Quit in the game's menu. It ended by itself with exit code 0 and had written its save |
-| Starting again | Seven times with the save of the run before. All of those runs had been stopped from outside, so a start after quitting from the menu is not tested |
+| Starting again | Five times with the save of the run before. All of those runs had been stopped from outside, so a start after quitting from the menu is not tested |
 
 Not tested: a race, a long drive, a controller, sound by ear.
 

@@ -4,6 +4,7 @@
  *   probe_breakout --swap <folder> <target>
  *   probe_breakout --folder <folder> <file>
  *   probe_breakout --internet <pid> <port>...
+ *   probe_breakout --udp <port>
  *   probe_breakout --offer <service>
  *   probe_breakout --services <own service> <service> <absent service>
  *
@@ -23,6 +24,11 @@
  * --internet tries what a program needs for the internet, then what it mustn't get
  * even then: the arguments and variables of another process, the ports, on every address of this Mac, and system services that know
  * about the person or work for a program without its limits.
+ *
+ * --udp talks to a UDP port on this Mac. "answer" says whether a connected socket gets an
+ * answer, "stranger" whether an unconnected one does, which anyone could then send to. The
+ * others try what stays closed: another port, a port of its own, TCP, another computer
+ * and looking up a name.
  *
  * --offer registers a service, as a Wine server does, and waits to be killed.
  * --services tries to find the service of another prefix's server, and to offer one
@@ -195,6 +201,46 @@ static int can_connect_port(struct in_addr to, int port)
     return ok;
 }
 
+/* Whether the port answers. Without a connection, answers from other ports count too. */
+static int gets_answer(int port, int connected)
+{
+    struct sockaddr_in a = { .sin_len = sizeof a, .sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    struct timeval limit = { 2, 0 };
+    char c;
+    int s = socket(AF_INET, SOCK_DGRAM, 0);
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit);
+    if (connected && connect(s, (struct sockaddr *)&a, sizeof a)) return close(s), 0;
+    int ok = (connected ? send(s, "x", 1, 0) : sendto(s, "x", 1, 0, (struct sockaddr *)&a, sizeof a)) == 1 && recv(s, &c, 1, 0) == 1;
+    close(s);
+    return ok;
+}
+
+/* Whether the sandbox lets it try. It doesn't matter that nobody is there. */
+static int may_reach(int kind, int port)
+{
+    struct sockaddr_in a = { .sin_len = sizeof a, .sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    int s = socket(AF_INET, kind, 0);
+    int ok = connect(s, (struct sockaddr *)&a, sizeof a) == 0 || errno != EPERM;
+    close(s);
+    return ok;
+}
+
+static int can_bind(void)
+{
+    struct sockaddr_in a = { .sin_len = sizeof a, .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    int s = socket(AF_INET, SOCK_DGRAM, 0);
+    int ok = bind(s, (struct sockaddr *)&a, sizeof a) == 0;
+    close(s);
+    return ok;
+}
+
+static int use_udp(int port)
+{
+    printf("answer=%d stranger=%d other=%d bind=%d tcp=%d send=%d names=%d\n", gets_answer(port, 1), gets_answer(port, 0),
+           may_reach(SOCK_DGRAM, port + 1), can_bind(), may_reach(SOCK_STREAM, port), can_send(), can_connect("/private/var/run/mDNSResponder"));
+    return 0;
+}
+
 /* A server of its own, reached over localhost. */
 static int own_port(void)
 {
@@ -275,6 +321,7 @@ int main(int argc, char **argv)
         return 0;
     }
     if (argc > 3 && strcmp(argv[1], "--internet") == 0) return use_internet(atoi(argv[2]), argc - 3, argv + 3);
+    if (argc == 3 && strcmp(argv[1], "--udp") == 0) return use_udp(atoi(argv[2]));
     if (argc == 3 && strcmp(argv[1], "--offer") == 0) {
         puts(can_offer(argv[2]) ? "offered" : "refused");
         fflush(stdout);

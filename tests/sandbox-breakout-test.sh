@@ -85,6 +85,33 @@ check "outside, over the network" "send=1 names=1 own=1 ports=1 services=6 varia
 if [ ${#options[@]} -eq 0 ]; then inside="send=0 names=0 own=0 ports=0 services=6 variables=1"; else inside="send=1 names=1 own=1 ports=0 services=0 variables=0"; fi
 check "inside, over the network" "$inside" "$(sandbox --engine "$work/engine" --run-dir "$work/run" -- --internet "$outsider" "$(cat "$work/port")" 2>&1)"
 
+# One UDP port on this Mac, whose program also answers from another port.
+if [ ${#options[@]} -eq 0 ]; then
+  python3 -I -c '
+import random, socket
+listener, other = (socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(2))
+while True:
+    try: listener.bind(("127.0.0.1", random.randrange(20000, 40000))); break
+    except OSError: pass
+print(listener.getsockname()[1], flush=True)
+while True:
+    who = listener.recvfrom(1)[1]
+    listener.sendto(b"x", who)
+    other.sendto(b"y", who)' > "$work/udp" &
+  running+=($!)
+  for _ in $(seq 50); do [ -s "$work/udp" ] && break; sleep 0.1; done
+  port=$(cat "$work/udp")
+  udp() { sandbox --engine "$work/engine" --run-dir "$work/run" "$@" -- --udp "$port" 2>&1; }
+  check "outside, a UDP port" "answer=1 stranger=1 other=1 bind=1 tcp=1 send=1 names=1" "$("$work/engine/bin/wine" --udp "$port")"
+  check "inside, a UDP port" "answer=0 stranger=0 other=0 bind=0 tcp=0 send=0 names=0" "$(udp)"
+  check "inside, a UDP port that's open" "answer=1 stranger=0 other=0 bind=0 tcp=0 send=0 names=0" "$(udp --udp-port "$port")"
+  for wrong in '' 0 65536 '1") (allow default) ("'; do
+    status=0
+    udp --udp-port "$wrong" > "$work/wrong.out" || status=$?
+    check "\"$wrong\" isn't a port" "64 0" "$status $(grep -c answer= "$work/wrong.out")"
+  done
+fi
+
 # The names under which a prefix's programs find its server, and through it the
 # memory that they share. One other prefix's server runs, and another one doesn't.
 own=$(printf '%x-%x' $(stat -f '%d %i' "$work/run/prefix"))

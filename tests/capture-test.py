@@ -4,8 +4,8 @@
     tests/capture-test.py ENGINE_DIR [NAME...]
 
 The "matcher", "folders" and "stopping" cases need no Wine. Of the others, "events",
-"made" and "Wine's desktop" open no window, and the rest open small ones for a few
-seconds each. Names limit it to matching cases.
+"made", "UDP" and "Wine's desktop" open no window, and the rest open small ones for a
+few seconds each. Names limit it to matching cases.
 Prints one line per case:
 
     PASS
@@ -23,9 +23,11 @@ import os
 import runpy
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -54,6 +56,7 @@ PROGRAMS = {
     "events": ("writes_events.c", ["-municode"], (32, 64)),
     "desktop": ("needs_desktop.c", [], (64,)),
     "pad": ("shows_pad.c", ["-lxinput1_3"], (32, 64)),
+    "port": ("asks_port.c", ["-lws2_32"], (32,)),
 }
 
 
@@ -490,6 +493,24 @@ def hang_with_clock(suite):
     check(not report["pictures"] and report["warnings"] == ["no picture at 5 s"], f"{report['pictures']} {report['warnings']}")
 
 
+def udp_port(suite):
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = str(listener.getsockname()[1])
+
+        def answer():
+            with contextlib.suppress(OSError):  # closed at the end
+                while True:
+                    data, who = listener.recvfrom(100)
+                    listener.sendto(b"you said " + data, who)
+
+        threading.Thread(target=answer, daemon=True).start()
+        report = suite.run("port-32", [port], ["--udp-port", port])
+        check("answer: you said hello" in report["output"], report["output"])
+        report = suite.run("port-32", [port], expect_exit=1)
+        check("error 10013" in report["output"], report["output"])
+
+
 def desktop_stays(suite):
     run_dir = suite.work / "kept"
     for what in ("in a new prefix", "in the same prefix again"):
@@ -574,6 +595,7 @@ CASES = [
     ("steps that wait while a program stands still, 64-bit", standing_still(64)),
     ("steps that wait for a program's first frame", first_frame),
     ("steps that wait for a program that hangs", hang_with_clock),
+    ("one UDP port on this Mac, and no network without it", udp_port),
     ("a program has ended although Wine's desktop stays", desktop_stays),
     ("exit code", exit_code),
     ("crash", crash),

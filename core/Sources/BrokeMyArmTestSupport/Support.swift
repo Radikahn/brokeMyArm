@@ -162,12 +162,16 @@ public struct PEBuilder {
 }
 
 public final class FakeProcess: LaunchedProcess {
-    // Not a possible process ID, so the code under test can't signal anything real.
-    public let processIdentifier: Int32 = 99_999_999
+    /// Not a possible process ID, so the code under test can't signal anything real.
+    public static let nobody: Int32 = 99_999_999
+    public let processIdentifier: Int32
     private let state = Mutex<(status: ExitStatus?, waiters: [CheckedContinuation<ExitStatus, Never>])>((nil, []))
     public let signals = Mutex<[Int32]>([])
 
-    public init(status: ExitStatus? = nil) { state.withLock { $0.status = status } }
+    public init(status: ExitStatus? = nil, processIdentifier: Int32 = FakeProcess.nobody) {
+        self.processIdentifier = processIdentifier
+        state.withLock { $0.status = status }
+    }
 
     public func end(_ status: ExitStatus) {
         let waiters = state.withLock { state in
@@ -208,6 +212,9 @@ public final class FakeWine: ProcessLauncher, WineServerLocator, BottleProcessTa
         public var signals: [(pid: Int32, signal: Int32)] = []
         /// Programs that only end when they are killed.
         public var stubborn: Set<Int32> = []
+        /// The process that the next programs claim to be. Give them a real one that the
+        /// test made when it matters whether they still run.
+        public var processIdentifier = FakeProcess.nobody
         /// What `regedit` was given.
         public var registryFiles: [String] = []
     }
@@ -253,12 +260,12 @@ public final class FakeWine: ProcessLauncher, WineServerLocator, BottleProcessTa
             state.withLock { $0.registryFiles.append(text ?? "") }
             return FakeProcess(status: .exited(0))
         }
-        let process = FakeProcess()
-        state.withLock { state in
+        return state.withLock { state in
+            let process = FakeProcess(processIdentifier: state.processIdentifier)
             state.servers.insert(prefix)
             state.programs.append(process)
+            return process
         }
-        return process
     }
 
     private func makePrefix(_ prefix: String, home: String) throws {

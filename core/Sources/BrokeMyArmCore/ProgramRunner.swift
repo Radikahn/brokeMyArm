@@ -32,9 +32,17 @@ public struct ProgramRunner: Sendable {
     /// this process ends.
     @concurrent
     public func launch(_ request: LaunchRequest, in id: Bottle.ID) async throws -> RunningProgram {
+        try await launch(request, of: nil, in: id)
+    }
+
+    /// - Parameter game: The game that the request is for, so that it isn't started twice.
+    @concurrent
+    private func launch(_ request: LaunchRequest, of game: Game?, in id: Bottle.ID) async throws -> RunningProgram {
         let (_, lock) = try await store.lock(id)
         defer { lock.release() }
         let bottle = try store.bottle(id)
+        // Only now: of two starts at the same moment, the second one has to see the first.
+        if let game, wouldStartTwice(game, in: bottle) { throw CoreError.gameRunning(name: game.name) }
         try await checkCompatible(plan(request, in: id), with: bottle)
         // Plan again now that no program of another mode can be changing the bottle.
         let plan = try plan(request, in: id)
@@ -75,8 +83,8 @@ public struct ProgramRunner: Sendable {
         return await RunningProgram(bottle: id, plan: plan, log: log, headerLength: header.utf8.count, process: launched)
     }
 
-    /// Starts a game with its own settings. If it has a recipe and no settings file
-    /// yet, it gets one with the recommended settings.
+    /// Starts a game with its own settings, unless it already runs. If it has a recipe
+    /// and no settings file yet, it gets one with the recommended settings.
     @concurrent
     public func launch(game gameID: Game.ID, in id: Bottle.ID, logDetail: LogDetail? = nil, recordsSpeed: Bool = false) async throws -> RunningProgram {
         let game = try store.game(gameID, in: id)
@@ -90,9 +98,16 @@ public struct ProgramRunner: Sendable {
         var request = LaunchRequest(game)
         request.logDetail = logDetail
         request.recordsSpeed = recordsSpeed
-        let running = try await launch(request, in: id)
+        let running = try await launch(request, of: game, in: id)
         _ = try? await store.updateGame(gameID, in: id) { $0.lastPlayed = .now }
         return running
+    }
+
+    /// Only for games that need no launcher. A launcher decides itself what a second start
+    /// of its game does, and it often stays open when the game has ended.
+    private func wouldStartTwice(_ game: Game, in bottle: Bottle) -> Bool {
+        guard bottle.settings.launcher == nil else { return false }
+        return !store.running([game], in: bottle, activity: sessions.activity(bottle.paths), processes: nil, countsHandOver: false).isEmpty
     }
 
     /// Whether this game runs, as opposed to something else in its bottle. See

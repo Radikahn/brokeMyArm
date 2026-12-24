@@ -315,6 +315,10 @@ public final class AppModel {
             let running = try await start(.game(ref.game), in: ref.bottle) { try await workspace.runner.launch(game: ref.game, in: ref.bottle) }
             await refresh()
             follow(running, ref, name: entry.name)
+        } catch CoreError.gameRunning {
+            // `bma` or an assistant was faster. The game is there, which is what the person wants.
+            watched.insert(ref)
+            await refresh()
         } catch {
             reports[ref] = RunReport(name: entry.name, error: error, context: await context(of: ref))
         }

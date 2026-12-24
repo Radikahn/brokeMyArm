@@ -86,6 +86,96 @@ struct PlayTests {
         #expect(session([]).state(of: "/launcher") == .notStarted)
     }
 
+    // MARK: Not twice
+
+    private var programsStarted: Int { test.wine.state.withLock { $0.programs.count } }
+
+    /// Makes what starts from now on count as running, until the process that this returns ends.
+    private func startsRealPrograms() throws -> Process {
+        let sleeper = Process()
+        sleeper.executableURL = URL(filePath: "/bin/sleep")
+        sleeper.arguments = ["120"]
+        try sleeper.run()
+        test.wine.state.withLock { $0.processIdentifier = sleeper.processIdentifier }
+        return sleeper
+    }
+
+    @Test func aGameThatRunsIsntStartedAgain() async throws {
+        let ref = try await addGame(), sleeper = try startsRealPrograms()
+        defer { sleeper.terminate() }
+        _ = try await runner.launch(game: ref.game, in: ref.bottle)
+        let played = try store.game(ref.game, in: ref.bottle).lastPlayed
+        await #expect(throws: CoreError.gameRunning(name: "Tiny Orbit")) { try await runner.launch(game: ref.game, in: ref.bottle) }
+        #expect(programsStarted == 1 && runner.logs(ref.bottle).count == 1)
+        #expect(try store.game(ref.game, in: ref.bottle).lastPlayed == played)
+        // Whoever names a program instead of a game gets what they ask for.
+        _ = try await runner.launch(LaunchRequest(program: store.game(ref.game, in: ref.bottle).program), in: ref.bottle)
+        #expect(programsStarted == 2)
+
+        // Wine's server stays for a few seconds. That's no reason to wait.
+        sleeper.terminate()
+        sleeper.waitUntilExit()
+        #expect(store.activity(ref.bottle).isRunning)
+        _ = try await runner.launch(game: ref.game, in: ref.bottle)
+        #expect(programsStarted == 3)
+    }
+
+    /// The app, `bma` and an assistant press Play at the same moment.
+    @Test func ofSeveralStartsAtOnceOneWorks() async throws {
+        let ref = try await addGame(), sleeper = try startsRealPrograms()
+        defer { sleeper.terminate() }
+        let (_, lock) = try await store.lock(ref.bottle)
+        let starts = (0..<4).map { _ in Task { [runner] in try await runner.launch(game: ref.game, in: ref.bottle) } }
+        // Long enough for all of them to get as far as the lock, while nothing runs yet.
+        try await Task.sleep(for: .milliseconds(300))
+        lock.release()
+        var refused = 0
+        for start in starts {
+            do {
+                _ = try await start.value
+            } catch CoreError.gameRunning(name: "Tiny Orbit") { refused += 1 }
+        }
+        #expect(refused == 3 && programsStarted == 1)
+    }
+
+    /// Something other than BrokeMyArm started it, or a program in its bottle did.
+    @Test func aGameIsKnownByItsFile() async throws {
+        let ref = try await addGame(), prefix = store.paths(ref.bottle).prefix.path
+        test.wine.state.withLock {
+            $0.servers = [prefix]
+            $0.processes[prefix] = [BottleProcess(pid: 1, started: .now, program: #"C:\games\tiny orbit\ORBIT.exe"#)]
+        }
+        await #expect(throws: CoreError.gameRunning(name: "Tiny Orbit")) { try await runner.launch(game: ref.game, in: ref.bottle) }
+        #expect(programsStarted == 0)
+    }
+
+    /// Steam or the EA app stays open when its game has ended, and it decides itself what
+    /// a second start of the game does.
+    @Test func gamesThatNeedALauncherAreLeftToIt() async throws {
+        let ref = try await addGame(), prefix = store.paths(ref.bottle).prefix.path
+        _ = try await runner.launch(game: ref.game, in: ref.bottle)
+        // The game has passed itself on to a launcher that someone installed next to it.
+        test.wine.state.withLock { $0.processes[prefix] = [BottleProcess(pid: 1, started: .now, program: #"C:\Moonbase\moonbase.exe"#)] }
+        let folder = store.paths(ref.bottle).driveC.appending(path: "Moonbase")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try PEBuilder().build().write(to: folder.appending(path: "moonbase.exe"))
+        #expect(try isRunning(store.game(ref.game, in: ref.bottle), ref))
+        _ = try await runner.launch(game: ref.game, in: ref.bottle)
+        #expect(programsStarted == 2)
+
+        // In the bottle of a launcher, not even the game itself keeps a second start back.
+        _ = try await store.updateSettings(ref.bottle) { $0.launcher = BottleLauncher(recipe: "moonbase") }
+        test.wine.state.withLock { $0.processes[prefix] = [BottleProcess(pid: 1, started: .now, program: #"C:\Games\Tiny Orbit\orbit.exe"#)] }
+        let launchers = ProgramRunner(store: store, sandboxTool: runner.sandboxTool, recipes: try launcherRecipes())
+        _ = try await launchers.launch(game: ref.game, in: ref.bottle)
+        #expect(programsStarted == 3)
+    }
+
+    private func launcherRecipes() throws -> RecipeStore {
+        try test.directory.file("recipes/a-launcher/launcher.json", Data(LauncherTests.recipe.utf8))
+        return RecipeStore(directory: test.directory.path("recipes"))
+    }
+
     // MARK: Changing the engine
 
     @Test func changeEngine() async throws {

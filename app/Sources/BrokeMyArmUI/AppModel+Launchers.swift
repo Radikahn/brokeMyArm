@@ -6,10 +6,30 @@ extension AppModel {
     public func launcher(_ id: Bottle.ID) -> LauncherStatus? { launchers.first { $0.id == id } }
 
     /// Reads each launcher's games and looks at what runs.
+    ///
+    /// Their folders can be on a disk that sleeps, or that macOS first asks the person about.
+    /// Nothing else has to wait for that, so this returns after a moment. What it finds shows
+    /// up once it's there, and until then nobody asks the disk again.
     func readLaunchers() async {
-        let found = await workspace.bottles.launcherStatuses(workspace.recipes, of: bottles, processes: monitor.processes)
-        if found != launchers { launchers = found }
-        if case .launcher(let id) = selection, launcher(id) == nil { selection = .library }
+        guard !isWaitingForLaunchers else { return }
+        let read = launcherReader, bottles = bottles, processes = monitor.processes
+        let (end, isOver) = AsyncStream.makeStream(of: Void.self)
+        var isDone = false
+        Task {
+            let found = await read(bottles, processes)
+            if found != launchers { launchers = found }
+            if case .launcher(let id) = selection, launcher(id) == nil { selection = .library }
+            isDone = true
+            isWaitingForLaunchers = false
+            isOver.finish()
+        }
+        let limit = Task { [launcherPatience] in
+            try? await Task.sleep(for: launcherPatience)
+            isOver.finish()
+        }
+        for await _ in end {}
+        limit.cancel()
+        if !isDone { isWaitingForLaunchers = true }
     }
 
     public func state(of game: LauncherGame, in id: Bottle.ID) -> GameState {

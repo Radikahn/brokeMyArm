@@ -73,6 +73,14 @@ public final class AppModel {
     public var launcherInstall: LauncherInstallModel?
     /// Each bottle that has a game launcher, with its games.
     public internal(set) var launchers: [LauncherStatus] = []
+    /// Whether reading them takes long, such as while macOS asks the person about a disk.
+    var isWaitingForLaunchers = false
+    /// Reads what launchers have. Tests replace it.
+    @ObservationIgnored lazy var launcherReader: @Sendable ([Bottle], [Bottle.ID: [BottleProcess]]) async -> [LauncherStatus] = { [workspace] bottles, processes in
+        await workspace.bottles.launcherStatuses(workspace.recipes, of: bottles, processes: processes)
+    }
+    /// How long everything else waits for that.
+    @ObservationIgnored var launcherPatience = Duration.seconds(2)
     var startingGames: Set<LauncherGameKey> = []
     var quittingGames: Set<LauncherGameKey> = []
     var openingLaunchers: Set<Bottle.ID> = []
@@ -113,6 +121,19 @@ public final class AppModel {
     }
 
     // MARK: Keeping up with the disk
+
+    /// Call once when the app starts.
+    public func launch() async {
+        await reloadEngines()
+        await reload()
+        // A new version that gets this far works. See `UpdateHelper`. This comes before anything
+        // outside the app's own folders: macOS may ask the person whether we may open another
+        // disk, and with nobody there the old version would come back.
+        workspace.updater.reportStart()
+        await refresh()
+        adoptRunningGames()
+        start()
+    }
 
     /// Reads everything now, then keeps looking for changes, such as ones made by `bma`.
     public func start() {

@@ -268,8 +268,9 @@ public struct Updater: Sendable {
 
     // MARK: For the app
 
-    /// The app calls this once it has read its library: a new version that gets this far
-    /// works. Without it, the helper brings the old version back.
+    /// The app calls this once it has read its engines and bottles: a new version that gets
+    /// this far works. Without it, the helper brings the old version back. Call it before
+    /// anything that may wait for a person, such as a look at another disk.
     public func reportStart() {
         guard helperLock.isHeld, let identity = ProcessIdentity(pid: getpid()) else { return }
         try? write(LifeSign(process: identity, commit: AppVersion.commit), to: lifeSignFile)

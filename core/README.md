@@ -422,7 +422,7 @@ if let update = try await workspace.updater.check() {         // seconds
 
 1. **Look and get** (`UpdateSource.swift`). `RepoUpdates` keeps a small clone of the repo in `$BMA_CACHE/update`, without `third_party/`, and builds `main` there with `app/build.sh`. No other checkout is touched. A change that isn't in the app, such as a document or a test, is no update. This is the only part that knows about Git and Xcode: something that downloads a finished app can be another `UpdateSource`.
 2. **Check.** It has to be the version that was wanted, with a whole signature, and its `bma` has to run.
-3. **Swap** (`UpdateHelper.swift`). The installed app is opened a second time, without windows. This helper asks the app to quit, swaps the two in one step, opens the new one and waits until that has read its library (`reportStart`) and stayed open for three seconds. If it doesn't, the old one is put back and opened. macOS lets an app change itself but may stop other programs, so it's always BrokeMyArm that does this, also when `bma` or an assistant asked for it.
+3. **Swap** (`UpdateHelper.swift`). The installed app is opened a second time, without windows. This helper asks the app to quit, swaps the two in one step, opens the new one and waits until that has read its engines and bottles (`reportStart`) and stayed open for three seconds. If it doesn't, the old one is put back and opened. macOS lets an app change itself but may stop other programs, so it's always BrokeMyArm that does this, also when `bma` or an assistant asked for it.
 4. **Say how it went.** `lastOutcome` reads it from a file, because the app that asked has quit by then.
 
 While the app is being replaced it has to quit when asked, also with a sheet open, which would keep it open otherwise.
@@ -433,7 +433,7 @@ A `bma mcp` that runs during an update stays the old version until the assistant
 
 **What it brings** comes from [`WhatsNew.md`](../app/bundle/WhatsNew.md): the lines that the installed app doesn't have yet. The version is in [`Info.plist`](../app/bundle/Info.plist) and nowhere else.
 
-**Every new version has to call `reportStart` and understand `--finish-update`,** or it can't be installed or updated any more. `app/update-test.sh` finds that out.
+**Every new version has to call `reportStart` and understand `--finish-update`,** or it can't be installed or updated any more. `app/update-test.sh` finds that out. Call `reportStart` before anything that opens a path outside the library and the cache, such as a launcher's games or a bottle's folders. macOS may ask the person whether BrokeMyArm may open another disk, and until somebody answers, the app waits. The old version would come back after a minute though nothing is wrong. `LaunchTests` checks the order.
 
 ### The signature
 

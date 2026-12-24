@@ -71,7 +71,7 @@ def build():
                 clang
                 + ["-shared", "-o", str(work / f"bma-hook{bits}.dll")]
                 + [str(HARNESS / name) for name in
-                   ("hook.c", "keys.c", "silence.c", "capture_d3d8.c", "capture_d3d9.c", "capture_dxgi.c")]
+                   ("hook.c", "keys.c", "pad.c", "silence.c", "capture_d3d8.c", "capture_d3d9.c", "capture_dxgi.c")]
                 + ["-ldxguid", "-luuid", "-lgdi32", "-luser32", "-lpsapi"],
                 check=True,
             )
@@ -450,6 +450,7 @@ class Run:
             config += [f"limit_ms={int(options.time_limit * 1000)}"]
             config += [f"shot_ms={ms}" for ms in options.shots_ms]
             config += [f"key={ms} {what} {key}" for ms, what, key in options.keys]
+            config += [f"pad={ms} {what} {control} {value:g}" for ms, what, control, value in options.pad]
             config += ["silent=1"] if options.silent else []
             write_new(self.session_fd, "config.txt", ("\n".join(config) + "\n").encode())
 
@@ -625,6 +626,11 @@ class Run:
         pressed = [e for e in of("key") if e.get("pressed") and e.get("in_front")]
         if len(pressed) < len(self.options.keys):
             self.warnings.append(f"only {len(pressed)} of {len(self.options.keys)} keys reached the program")
+        # Each process of the program has the controller, so count a step only once.
+        moved = {(e.get("due_ms"), e.get("what"), e.get("control")) for e in of("pad")}
+        wanted = {step[:3] for step in self.options.pad}
+        if len(moved) < len(wanted):
+            self.warnings.append(f"only {len(moved)} of {len(wanted)} steps of the controller reached the program")
         missing = [ms for ms in self.options.shots_ms
                    if f"t{ms}ms" not in {p["label"] for p in self.pictures}]
         for ms in missing:
@@ -653,6 +659,7 @@ class Run:
             },
             "windows": [{k: v for k, v in e.items() if k != "event"} for e in of("window")],
             "keys": [{k: v for k, v in e.items() if k != "event"} for e in of("key")],
+            "pad": [{k: v for k, v in e.items() if k != "event"} for e in of("pad")],
             "silenced": sorted(number(e.get("pid")) for e in of("silenced") if e.get("hr") == "0x00000000"),
             "pictures": self.pictures,
             "harness_faults": harness_faults,
@@ -726,6 +733,22 @@ def key_step(text):
     return int(round(float(match[1]) * 1000)), match[2], match[3]
 
 
+def pad_step(text):
+    """22:tap:A, or tap, down or up and a button or trigger, or 22:set:LX=-0.5: what
+    happens on the made-up controller how many seconds after the start."""
+    buttons = "A|B|X|Y|LB|RB|LT|RT|LS|RS|BACK|START|UP|DOWN|LEFT|RIGHT"
+    match = re.fullmatch(rf"([0-9.]+):(?:(tap|down|up):({buttons})|set:([LR][TXY])=(-?[0-9.]+))", text)
+    if not match:
+        raise argparse.ArgumentTypeError(f"{text!r} isn't like 22:tap:A or 22:set:LX=-0.5")
+    ms = int(round(float(match[1]) * 1000))
+    if match[2]:
+        return ms, match[2], match[3], float(match[2] != "up")
+    value, least = float(match[5]), 0 if match[4] in ("LT", "RT") else -1
+    if not least <= value <= 1:
+        raise argparse.ArgumentTypeError(f"{match[4]} goes from {least} to 1, not to {value:g}")
+    return ms, "set", match[4], value
+
+
 def main():
     parser = argparse.ArgumentParser(prog="game-test", description=__doc__.split("\n")[0])
     commands = parser.add_subparsers(dest="action")
@@ -743,6 +766,9 @@ def main():
     run.add_argument("--stop-after-shots", action="store_true", help="end the run once those are saved")
     run.add_argument("--key", action="append", default=[], type=key_step, metavar="S:tap|down|up:KEY", dest="keys",
                      help="press a key this many seconds after the program starts, such as 22:tap:ENTER")
+    run.add_argument("--pad", action="append", default=[], type=pad_step, metavar="S:tap|down|up:BUTTON|set:AXIS=VALUE",
+                     help="use a made-up controller this many seconds after the program starts, such as "
+                          "22:tap:A or 22:set:LX=-0.5")
     run.add_argument("--silent", action="store_true",
                      help="play silence, but let the program have a sound device")
     run.add_argument("--time-limit", type=float, default=60, help="seconds the program may run (default 60)")
@@ -772,6 +798,7 @@ def main():
     if not options.command:
         parser.error("name a program after --")
     options.keys.sort()
+    options.pad.sort(key=lambda step: step[0])
     options.shots_ms = sorted({ms for group in options.shot_at for ms in group})
     if options.engine is None:
         fetched = subprocess.run([str(ROOT / "tools/fetch-prebuilt-engine.sh")],

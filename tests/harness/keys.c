@@ -15,7 +15,8 @@ void bma_add_key(const char *text)
         nsteps++;
 }
 
-static int bring_to_front(HWND w)
+/* Makes it the window that gets the input, as if someone had clicked in it. */
+int bma_bring_to_front(HWND w)
 {
     take_input();
     if (GetForegroundWindow() == w) return 1;
@@ -35,7 +36,7 @@ void bma_press_keys(const wchar_t *session, HWND window, ULONGLONG elapsed_ms)
 {
     while (next_step < nsteps && elapsed_ms >= steps[next_step].at_ms) {
         const char *what = steps[next_step].what, *key = steps[next_step].key;
-        int front = bring_to_front(window), pressed;
+        int front = bma_bring_to_front(window), pressed;
         if (!strcmp(what, "tap")) {
             pressed = press(key, 0);
             Sleep(80);

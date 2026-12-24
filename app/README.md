@@ -61,9 +61,21 @@ swift run --package-path app click-through        # uses every page as a person 
 swift run --package-path app pictures FOLDER      # every page as a PNG file, light and dark
 core/integration-test.sh "$engine"                # adding and playing with a real engine, through bma
 tools/test-turn app/play-check.sh GAME_FOLDER     # a real game through the app's models, in a scratch library
+tools/test-turn app/update-test.sh                # updates a real app a few times, in about five minutes
 ```
 
 The pictures show invented games in windows that never open, so drawing them disturbs nobody. macOS draws some controls in them as if the window weren't active.
+
+### Trying an update for real
+
+`app/update-test.sh` builds BrokeMyArm from what is committed, puts it in a scratch folder and updates it there with `bma update`. The repo it gets new versions from, the library, the cache and the signing key are scratch too, so it never touches the installed app or your games. It needs no internet, but it opens the app's window. It checks:
+
+- one version to the next, with a sheet open in the app, and on to a third
+- that nothing is swapped while a pretend game runs, and that the update works once the game has quit
+- a version that doesn't build, and one that doesn't start: the old one stays, or comes back
+- a lost signing key, and no internet
+
+`KEEP=1` leaves the scratch folder there to look at. Run the test when you change `app/build.sh`, how the app starts, or anything about updates.
 
 ### Clicking through the app
 

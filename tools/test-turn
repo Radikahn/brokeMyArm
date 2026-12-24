@@ -21,7 +21,9 @@ usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 
 # One place per user, also for tests that set BMA_CACHE or HOME to a scratch folder.
 turn=$(getconf DARWIN_USER_CACHE_DIR)brokemyarm-test-turn
-holder() { cat "$turn.holder" 2>/dev/null || echo "another test"; }
+holder() { head -1 "$turn.holder" 2>/dev/null || echo "another test"; }
+# Whoever waits for the owner has the turn already, but hasn't started a game yet.
+waits_for_owner() { [ "$(sed -n 2p "$turn.holder" 2>/dev/null)" = "waits for the owner" ]; }
 
 # Matches Most Wanted and what Steam or the EA app installed, but not a shell or script
 # that has such a name in an argument. Tests that start one of these hold the turn, so
@@ -35,12 +37,13 @@ quiet_mac=$(cd "$(dirname "$0")" && pwd -P)/quiet-mac
 [ $# -gt 0 ] || usage
 exec 9>>"$turn.lock"
 speed=false
-what=$(printf '%s ' "$@" | cut -c1-150)
+what=$(printf '%s ' "$@" | tr '\n' ' ' | cut -c1-150)
 case $1 in
   --speed) speed=true; shift; [ $# -gt 0 ] || usage ;;
   --status)
-    if ! lockf -s -t 0 9; then echo "taken by $(holder)"
-    elif owner_plays; then echo "the owner is playing"
+    if lockf -s -t 0 9; then taken=false; else taken=true; fi
+    if { ! $taken || waits_for_owner; } && owner_plays; then echo "the owner is playing"
+    elif $taken; then echo "taken by $(holder)"
     else echo "free"
     fi
     exit ;;
@@ -54,16 +57,20 @@ take_turn() {
     perl -MFcntl=:flock -e 'open my $lock, ">>&=", 9 or die "$!\n"; flock $lock, LOCK_EX or die "$!\n"'
   fi
   trap 'rm -f "$turn.holder"' EXIT
-  echo "$(basename "$PWD"), since $(date +%H:%M): $what" > "$turn.holder"
+  local us
+  us="$(basename "$PWD"), since $(date +%H:%M): $what"
+  echo "$us" > "$turn.holder"
 
   if owner_plays; then
     echo "test-turn: waiting for the owner to finish playing" >&2
+    echo "waits for the owner" >> "$turn.holder"  # for --status
     # A minute of quiet, because people often start a game again right away.
     quiet=0
     while [ "$quiet" -lt 12 ]; do
       if owner_plays; then quiet=0; else quiet=$((quiet + 1)); fi
       sleep 5
     done
+    echo "$us" > "$turn.holder"
   fi
 }
 

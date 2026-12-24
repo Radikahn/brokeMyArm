@@ -15,6 +15,7 @@
 | `tools/test-turn tests/display-test.sh ENGINE_DIR` | That the display stays on while a game is in front, but not for its launcher. Takes the focus, so it only runs when nobody has used the Mac for five minutes |
 | `tests/avx-test.sh ENGINE_DIR` | That a program sees AVX only if it's asked for, and keeps its values in those registers. Opens no window |
 | `engine/window-test/*.sh ENGINE_DIR` | What macOS shows of a window: scaling, pictures from another process, flashing. See [engine/README.md](../engine/README.md) |
+| `tests/test-turn-test.sh` | That turns run one at a time and wait while the owner plays, and what `--status` says. Uses a copy of `tools/test-turn` with a lock of its own, so it's never in the way. Needs no engine and opens no window |
 | `tests/quiet-mac-test.sh` | That our builds pause during a speed test and always go on afterwards, also when it gets killed. Needs no engine and opens no window |
 | `tests/speed-test-test.py` | That `tools/speed-test` tells a real difference from chance, and what disturbs a run. Needs no engine and opens no window |
 | `tests/speed/where.py check --engine ENGINE_DIR` | That `where.py`, below, is right about a program that knows its own answer. Opens no window |

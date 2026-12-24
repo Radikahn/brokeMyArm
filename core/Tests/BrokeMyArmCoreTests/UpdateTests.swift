@@ -119,6 +119,18 @@ struct UpdateTests {
         #expect(try await updater.check() == nil)
     }
 
+    /// The same, but `main` went on without that branch.
+    @Test func neverAnOlderVersion() async throws {
+        let main = try repo.newest
+        try repo.release("0.10", news: [])
+        _ = try repo.install(in: app.deletingLastPathComponent())
+        try repo.git("reset", "-q", "--hard", main)
+        try repo.release("0.9", news: [])
+        #expect(try await updater.check() == nil)
+        try repo.release("0.11", news: [])
+        #expect(try await updater.check()?.version == "0.11")
+    }
+
     @Test func offline() async throws {
         let source = "https://localhost:1/repo.git"
         try setSource(source)

@@ -98,6 +98,8 @@ struct RepoUpdates: UpdateSource {
         }
         let info = InstalledApp.information(Data(try await git(["show", "\(newest):app/bundle/Info.plist"], in: clone).utf8))
         guard let version = info?["CFBundleShortVersionString"] as? String else { throw CoreError.updateFailed(reason: "the newest version doesn't say which one it is") }
+        // Somebody built this app from a branch that isn't on main yet.
+        if version.compare(app.version, options: .numeric) == .orderedAscending { return nil }
         let known = Set(app.news)
         let news = (try? await git(["show", "\(newest):app/bundle/WhatsNew.md"], in: clone)).map(InstalledApp.news) ?? []
         return AppUpdate(version: version, commit: newest, news: news.filter { !known.contains($0) })

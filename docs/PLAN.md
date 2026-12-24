@@ -84,6 +84,8 @@ It also added games on any disk and moving them, what takes space, snapshots, en
 
 Hot Pursuit Remastered itself hasn't been measured, because it only starts through its launcher. A small program with threads like its own stands in for it.
 
+**Since then:** BrokeMyArm [updates itself](../core/README.md#updates), from its menu, with `bma update` or through an assistant.
+
 **Later:**
 
 13. **More with launchers.** A button that gives a launcher a game that is already on the Mac, which takes [commands](launchers.md#a-game-that-is-already-on-the-mac) so far. A try of GOG Galaxy, the Epic Games Launcher, Ubisoft Connect and Battle.net.
@@ -118,6 +120,11 @@ Still open:
 
 - **Needs a person or the display:** see [What to check in person](#what-to-check-in-person).
 - **GOG Galaxy, the Epic Games Launcher, Ubisoft Connect and Battle.net** haven't been tried. See [launchers.md](launchers.md#setting-one-up).
+- **An update brings a newer app, not a newer engine.** For that, build it with `engine/build.sh` and choose it for each bottle. To bring it with the same button:
+  1. Know that there is one. An engine's name ends in a hash of `third_party/` and three scripts in `engine/`, which the updater could work out for `main` too.
+  2. Get it. Best is to build it once and let each Mac download it, pinned by SHA-256 like the ready-made ones. `EngineInstaller` can do that. It takes a place to put engines, and a look at what the licences ask for when we hand out builds.
+  3. Test it first: `tests/run-probes.sh` and the window tests.
+  4. Ask which bottles should move. `ProgramRunner.changeEngine` moves one by way of a copy, and the old engine stays to go back to. It should never happen by itself.
 - **Hot Pursuit Remastered** crashes as it quits, each time at the same place and after it has saved, so nothing is lost.
 - **`tools/game-test`** doesn't record sound or test full screen. Nobody has needed it enough to build it.
 - **Keys sent into Wine** during a `tools/game-test` run with the screen locked didn't reach the game, and we don't know why.
@@ -152,7 +159,6 @@ Do these with the display on, with the app from `app/build.sh` and an engine fro
 8. **Hot Pursuit Remastered at an even rate.** On a 120 Hz display it chose 100 Hz, where 60 frames a second move unevenly. With an engine that lists `even-display-rates`, it should only offer 60 and 120. Is driving smoother?
 9. **A launcher beside a game.** Let a launcher download something while a game is in front. The launcher steps back then: does the download still go on well?
 10. **A controller and the display.** Play with only a controller for longer than the display's sleep time. The display should stay on, and sleep as usual after you quit.
-11. **Permissions after an update.** Let the app open something on an external disk or in Downloads, and click Allow when macOS asks. Then update the app and do the same again. macOS shouldn't ask a second time. The signature is made for this ([Updates](../core/README.md#updates)), but only a person can click Allow, so nobody has seen it yet.
 
 ### Before the repo goes public
 

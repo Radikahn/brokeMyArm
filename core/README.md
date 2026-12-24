@@ -437,7 +437,7 @@ A `bma mcp` that runs during an update stays the old version until the assistant
 
 ### The signature
 
-`app/build.sh` signs with a certificate that [`signing-identity.sh`](../app/signing-identity.sh) makes on this Mac the first time. macOS remembers permissions, such as for an external disk, for the signature. So with the same certificate it should keep them over an update, and without one it asks again each time.
+`app/build.sh` signs with a certificate that [`signing-identity.sh`](../app/signing-identity.sh) makes on this Mac the first time. macOS remembers permissions, such as for an external disk, for the signature. So with the same certificate they last over an update, and without one it asks again each time. Seen on 23 December 2026 with an external disk: macOS asked about it for the first version with this certificate. After that was answered, the next update brought no new question.
 
 - The key is in `~/Library/Application Support/BrokeMyArm Signing`, which only the user can open. Whoever has it can sign a program that macOS takes for BrokeMyArm. No sandboxed program can read it, whatever folders are opened to it: `tests/signing-key-test.sh` checks that. A program without a sandbox can, like all your files.
 - If it's lost, the next build makes a new one. Updates still work, and macOS asks for the permissions once more.

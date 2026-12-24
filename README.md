@@ -18,6 +18,7 @@ An open source macOS app for running Windows games and programs on Apple silicon
 - **Snapshots.** Keep how a game, its saves and its settings are now, and go back to that after a mod.
 - **Logs.** See what runs and what it says, live or later, and filter, search and save it.
 - **Storage.** See what takes space, and move a game to another folder or disk.
+- **Updates.** Choose **Check for Updates…** in the BrokeMyArm menu. It shows what's new and builds it on your Mac when you say so.
 - **Assistants.** Claude and others can do all of this through the [MCP server](core/README.md#tools-for-assistants), and debug a game that doesn't start. The app asks you before anything risky.
 
 ## First steps
@@ -28,6 +29,8 @@ You need an Apple silicon Mac with macOS 27, Rosetta 2 and Xcode.
 app/build.sh                       # prints where the app is
 open app/build/BrokeMyArm.app
 ```
+
+You can move the app to Applications. Wherever it is, it can update itself from its menu.
 
 Press **Install Engine** in the window (a 308 MB download), then **Add Game…** and choose the folder of an installed game. **Help > BrokeMyArm Help** (⌘?) has short answers for everything after that: launchers, windows, mods, logs and more.
 

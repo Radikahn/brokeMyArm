@@ -34,7 +34,7 @@ is_version() { [ "$(version)" = "$1" ]; }
 says() { grep -qF -- "$1" "$work/said"; }
 runs_once() { [ "$(app_pids | wc -l | tr -d ' ')" = 1 ]; }
 is_alone() { [ "$(ls -A "$work/Applications")" = BrokeMyArm.app ]; }
-unchanged() { [ "$(find "$BMA_BOTTLES" -type f -name settings.json -exec shasum {} +)" = "$library" ]; }
+unchanged() { [ "$(find "$BMA_BOTTLES" -type f -name bottle.json -exec shasum {} +)" = "$library" ]; }
 update() { # Runs the installed bma, as an assistant or a terminal does.
   local status=0
   "$app/Contents/MacOS/bma" update "${@:---yes}" > "$work/said" 2>&1 || status=$?
@@ -59,8 +59,8 @@ release() { # version, what's new
 bottle=$BMA_BOTTLES/6F0E6E0C-6C55-4C0B-9E44-0B1D3C1B7A01
 mkdir -p "$bottle/data/prefix"
 chmod 700 "$BMA_BOTTLES" "$bottle"
-echo '{"version": 1, "name": "Pretend Game"}' > "$bottle/settings.json"
-library=$(find "$BMA_BOTTLES" -type f -name settings.json -exec shasum {} +)
+echo '{"version": 1, "name": "Pretend Game"}' > "$bottle/bottle.json"
+library=$(find "$BMA_BOTTLES" -type f -name bottle.json -exec shasum {} +)
 start_game() {
   python3 -I -c '
 import fcntl, os, sys, time

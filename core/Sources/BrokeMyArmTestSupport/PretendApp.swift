@@ -87,7 +87,7 @@ public final class PretendRepo: Sendable {
         #!/bin/bash
         set -euo pipefail
         cd "$(dirname "$0")/.."
-        if [ -f app/mistake ]; then echo "[1/2] Compiling"; echo "$PWD/app/Main.swift:1:1: error: $(cat app/mistake)"; exit 1; fi
+        if [ -f app/mistake ]; then echo "[1/2] Compiling"; echo "error: SwiftCompile failed"; echo "$PWD/app/Main.swift:1:1: error: $(cat app/mistake)"; exit 1; fi
         app=$1/BrokeMyArm.app
         rm -rf "${app:?}"
         mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"

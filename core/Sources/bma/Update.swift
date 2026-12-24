@@ -21,6 +21,7 @@ struct Update: AsyncParsableCommand {
         }
         print(update.title(installed: updater.installed?.version))
         for line in update.whatItBrings { print("  - \(line)") }
+        fflush(stdout)
         if check { return }
         if !yes {
             guard isatty(STDIN_FILENO) != 0 else { throw ValidationError("Add --yes to install it without being asked.") }

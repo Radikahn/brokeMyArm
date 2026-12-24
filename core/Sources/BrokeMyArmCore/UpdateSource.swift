@@ -148,8 +148,9 @@ struct RepoUpdates: UpdateSource {
         try Task.checkCancellation()
         guard status != .exited(0) else { return nil }
         if lines.contains(where: Self.isAboutTheInternet) { return .offline }
-        let reason = lines.first { $0.contains("error:") } ?? lines.last { !$0.isEmpty } ?? "it stopped without saying why"
-        return .code(PlainText.clean(reason.replacingOccurrences(of: clone.path + "/", with: ""), limit: 300))
+        // The mistake itself, rather than what failed because of it.
+        let reason = lines.first { $0.contains(/\.swift:\d+:\d+: error:/) } ?? lines.first { $0.contains("error:") } ?? lines.last { !$0.isEmpty } ?? "it stopped without saying why"
+        return .code(PlainText.clean(reason.replacing(/\u{1B}\[[0-9;]*m/, with: "").replacingOccurrences(of: clone.path + "/", with: ""), limit: 300))
     }
 
     /// How far a build is, from lines such as `[12/240] Compiling …`. There are two builds,

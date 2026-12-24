@@ -63,6 +63,8 @@ directory or a `--read` one), a Windows path, or a name Wine can find, such as
 | `--key S:tap\|down\|up:KEY` | Press a key this many seconds after the program starts, such as `22:tap:ENTER`. Repeatable. It has the names of the keys from `recipes/nfs-most-wanted-2012/sendkeys.c`. Only once the program has drawn something |
 | `--pad S:tap\|down\|up:BUTTON` | Press a button of a made-up controller, such as `22:tap:A` or `30:down:RT`. Repeatable. See [A controller](#a-controller) |
 | `--pad S:set:AXIS=VALUE` | Move one of its sticks or triggers, such as `40:set:LX=-0.5` |
+| `--longest-frame MS` | Let the times of `--shot-at`, `--key` and `--pad` wait while the program stands still. See [When the program stands still](#when-the-program-stands-still) |
+| `--first-frame-at MS` | With `--longest-frame`: what the time is at the program's first frame, however long that took |
 | `--silent` | Play silence. The program still has a sound device, so its sound code does all its work. `silenced` in the report lists the processes this worked for |
 | `--time-limit S` | How long the program may run (default 60) |
 | `--boot-limit S` | How long Wine may take to start it (default 180) |
@@ -112,6 +114,28 @@ still find a real one, and no made-up one. To hide it from those as well, set `E
 to 0 and `DisableHidraw` to 1, both `REG_DWORD`, in
 `HKLM\System\CurrentControlSet\Services\winebus` of the run directory's prefix. They count
 from Wine's next start.
+
+### When the program stands still
+
+The times of `--shot-at`, `--key` and `--pad` count from the program's start. On a busy Mac a
+game may load for some seconds longer than usual, and then all that follows comes too early.
+With `--longest-frame MS` these times go on with each frame that the program presents, by the
+time since the frame before, but by no more than MS.
+
+- For a program that never takes longer than MS for a frame nothing changes. A pause of nine
+  seconds counts as MS.
+- Nothing is due while the program stands still. A picture is always a frame, the first one
+  once its time has come, and not what the window holds. If the program hangs, the run ends at
+  `--time-limit`, which still goes by the real time, with a warning for each missing picture.
+- Up to the first frame these times are the real ones, so that a program that only shows a
+  message still gets its pictures. How long the first frame takes depends on the Mac too. With
+  `--first-frame-at MS` the time is always MS then, and goes on from there.
+- Each process that draws has times of its own.
+- It's for programs that draw all the time. One that only draws when something changes gets
+  its keys late or never.
+
+In the report, `at_ms` is always the real time since the start, and `clock_ms` is what it
+counts as. Without the option they are the same.
 
 ### The report
 
@@ -168,8 +192,8 @@ and `--out` can't be inside the run directory.
 Programs outside this repo use these tools too, some of them an older copy, and they share this Mac's test turns with us. Adding something is fine. Before you change or remove any of this, tell the owner, so that those programs can follow:
 
 - **`tools/game-test run`:** its options and exit codes, and that its first line is `report: DIR`. Also the names of the files in that folder.
-- **`report.json`:** `outcome` with `state`, `exit_code`, `error` and `fault`; `pictures` with `label`, `path`, `width`, `height`, `at_ms` and `source`; `keys`, `pad`, `graphics.frames` and `warnings`.
-- **`events.log`:** the `frames` events with `pid`, `api`, `count` and `at_ms`. Others read them while the program runs, in the folder `bma-session-*` of the run directory.
+- **`report.json`:** `outcome` with `state`, `exit_code`, `error` and `fault`; `pictures` with `label`, `path`, `width`, `height`, `at_ms`, `clock_ms` and `source`; `keys`, `pad`, `graphics.frames` and `warnings`.
+- **`events.log`:** the `frames` events with `pid`, `api`, `count`, `at_ms` and `clock_ms`. Others read them while the program runs, in the folder `bma-session-*` of the run directory.
 - **`tools/test-turn`:** a turn is an exclusive `flock` on `brokemyarm-test-turn.lock` in the folder that `getconf DARWIN_USER_CACHE_DIR` names. Others take the same lock shared, so that several silent test games run at once, but never during a turn of ours. The first line of `brokemyarm-test-turn.holder` beside it says who has the turn, and `--status` always prints one line.
 - **`bma game play`** and the [tools for assistants](../core/README.md#tools-for-assistants).
 

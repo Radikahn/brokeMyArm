@@ -5,13 +5,13 @@
 #include "keys.h"
 
 #define MAX_KEYS 64
-static struct { ULONGLONG at_ms; char what[8], key[16]; } steps[MAX_KEYS];
+static struct { ULONGLONG due_ms; char what[8], key[16]; } steps[MAX_KEYS];
 static int nsteps, next_step;
 
 /* A line such as "key=22000 tap ENTER" in config.txt, without its first word. */
 void bma_add_key(const char *text)
 {
-    if (nsteps < MAX_KEYS && sscanf(text, "%llu %7s %15s", &steps[nsteps].at_ms, steps[nsteps].what, steps[nsteps].key) == 3)
+    if (nsteps < MAX_KEYS && sscanf(text, "%llu %7s %15s", &steps[nsteps].due_ms, steps[nsteps].what, steps[nsteps].key) == 3)
         nsteps++;
 }
 
@@ -32,9 +32,10 @@ int bma_bring_to_front(HWND w)
 }
 
 /* Presses what is due. `window` is the program's largest one. */
-void bma_press_keys(const wchar_t *session, HWND window, ULONGLONG elapsed_ms)
+void bma_press_keys(const wchar_t *session, HWND window)
 {
-    while (next_step < nsteps && elapsed_ms >= steps[next_step].at_ms) {
+    ULONGLONG at_ms = bma_elapsed(), clock_ms = bma_clock();
+    while (next_step < nsteps && clock_ms >= steps[next_step].due_ms) {
         const char *what = steps[next_step].what, *key = steps[next_step].key;
         int front = bma_bring_to_front(window), pressed;
         if (!strcmp(what, "tap")) {
@@ -44,13 +45,13 @@ void bma_press_keys(const wchar_t *session, HWND window, ULONGLONG elapsed_ms)
         } else {
             pressed = press(key, !strcmp(what, "up"));
         }
-        bma_event(session, "{\"event\":\"key\",\"what\":\"%s\",\"key\":\"%s\",\"pressed\":%s,\"in_front\":%s,\"at_ms\":%llu}",
-                  what, key, pressed ? "true" : "false", front ? "true" : "false", elapsed_ms);
+        bma_event(session, "{\"event\":\"key\",\"what\":\"%s\",\"key\":\"%s\",\"pressed\":%s,\"in_front\":%s,\"at_ms\":%llu,\"clock_ms\":%llu}",
+                  what, key, pressed ? "true" : "false", front ? "true" : "false", at_ms, clock_ms);
         next_step++;
     }
 }
 
 int bma_has_keys(void) { return next_step < nsteps; }
 
-/* When the next key is due, in milliseconds since the start. */
-ULONGLONG bma_next_key(void) { return next_step < nsteps ? steps[next_step].at_ms : ~0ull; }
+/* When the next key is due, by bma_clock. */
+ULONGLONG bma_next_key(void) { return next_step < nsteps ? steps[next_step].due_ms : ~0ull; }

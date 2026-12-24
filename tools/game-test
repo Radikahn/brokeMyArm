@@ -367,7 +367,7 @@ class Run:
         partial.write_bytes(png.encode(picture))
         os.replace(partial, target)  # `shot` never sees half a picture
         info = {"path": str(target), "width": picture.width, "height": picture.height}
-        for key in ("label", "source", "api", "at_ms", "pid"):
+        for key in ("label", "source", "api", "at_ms", "clock_ms", "pid"):
             info[key] = event.get(key)
         info.update(picture.summary())
         self.pictures.append(info)
@@ -452,6 +452,8 @@ class Run:
             config += [f"key={ms} {what} {key}" for ms, what, key in options.keys]
             config += [f"pad={ms} {what} {control} {value:g}" for ms, what, control, value in options.pad]
             config += ["silent=1"] if options.silent else []
+            config += [f"longest_frame_ms={options.longest_frame}"] if options.longest_frame else []
+            config += [f"first_frame_ms={options.first_frame_at}"] if options.first_frame_at else []
             write_new(self.session_fd, "config.txt", ("\n".join(config) + "\n").encode())
 
             command = [str(SANDBOX), "--engine", str(engine), "--run-dir", str(run_dir)]
@@ -719,6 +721,12 @@ def seconds_list(text):
     return [int(round(float(part) * 1000)) for part in text.split(",") if part]
 
 
+def milliseconds(text):
+    if not re.fullmatch(r"[1-9]\d{0,6}", text):
+        raise argparse.ArgumentTypeError(f"{text!r} isn't a number of milliseconds")
+    return int(text)
+
+
 def desktop_size(text):
     if not re.fullmatch(r"\d{3,4}x\d{3,4}", text):
         raise argparse.ArgumentTypeError(f"{text!r} isn't like 1280x720")
@@ -769,6 +777,11 @@ def main():
     run.add_argument("--pad", action="append", default=[], type=pad_step, metavar="S:tap|down|up:BUTTON|set:AXIS=VALUE",
                      help="use a made-up controller this many seconds after the program starts, such as "
                           "22:tap:A or 22:set:LX=-0.5")
+    run.add_argument("--longest-frame", type=milliseconds, metavar="MS",
+                     help="count no more than this for one frame in the times of --key, --pad and --shot-at, "
+                          "so that they wait while the program stands still")
+    run.add_argument("--first-frame-at", type=milliseconds, metavar="MS",
+                     help="with --longest-frame: what the time is at the program's first frame, however long that took")
     run.add_argument("--silent", action="store_true",
                      help="play silence, but let the program have a sound device")
     run.add_argument("--time-limit", type=float, default=60, help="seconds the program may run (default 60)")
@@ -797,6 +810,8 @@ def main():
         options.command = options.command[1:]
     if not options.command:
         parser.error("name a program after --")
+    if options.first_frame_at and not options.longest_frame:
+        parser.error("--first-frame-at needs --longest-frame")
     options.keys.sort()
     options.pad.sort(key=lambda step: step[0])
     options.shots_ms = sorted({ms for group in options.shot_at for ms in group})

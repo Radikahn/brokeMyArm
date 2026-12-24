@@ -3,7 +3,7 @@
 | Command | What it checks |
 |---|---|
 | `tests/run-probes.sh ENGINE_DIR` | An engine: Direct3D, windows and both sandbox tests |
-| `tests/sandbox-breakout-test.sh [--internet]` | That nothing gets out of the sandbox, also through a folder it may write to, or with the internet. Needs no engine and opens no window |
+| `tests/sandbox-breakout-test.sh [--internet]` | That nothing gets out of the sandbox, also through a folder it may write to, with one open UDP port, or with the internet. Needs no engine and opens no window |
 | `tests/signing-key-test.sh` | That a sandboxed program can't read the key that BrokeMyArm is signed with, or sign with it. Needs no engine and opens no window |
 | `tests/engine-install-test.sh` | That installing a ready-made engine leaves nothing half done: cancelled, offline, a full disk, a wrong checksum, killed, two at once. Needs no engine, opens no window and downloads nothing |
 | `tests/launcher-test.sh ENGINE_DIR [32\|64] [--sandbox]` | An engine with a pretend game launcher: updates, services, HTTPS, downloads, starting a game. Also inside the sandbox with internet |
@@ -56,6 +56,7 @@ directory or a `--read` one), a Windows path, or a name Wine can find, such as
 | `--engine DIR` | Wine install. Default: the one `tools/fetch-prebuilt-engine.sh` gives |
 | `--run-dir DIR` | Keep the Wine prefix here. Default: a new one, deleted afterwards |
 | `--read DIR` | Another directory the program may read. Repeatable |
+| `--udp-port PORT` | Let the program talk to what waits at this UDP port on this Mac. It has to connect its socket to `127.0.0.1` without binding it first, and gets answers only from there. Default: no network at all |
 | `--cwd PATH` | Working directory inside Wine. Default: the program's |
 | `--desktop WIDTHxHEIGHT` | Run it in a Wine desktop of this size, in a window called TEST-do-not-play |
 | `--shot-at S[,S...]` | Save a picture this many seconds after the program starts |

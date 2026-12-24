@@ -3,7 +3,7 @@
 # can't read your files, can't touch your other programs, and can only write inside
 # its own run directory and the folders you name with --write.
 #
-#   sandboxed-wine --engine DIR --run-dir DIR [--read DIR]... [--write DIR]... [--internet] -- PROGRAM [ARGS...]
+#   sandboxed-wine --engine DIR --run-dir DIR [--read DIR]... [--write DIR]... [--internet] [--udp-port PORT] -- PROGRAM [ARGS...]
 #
 # --engine   Wine install to use (the directory that contains bin/wine)
 # --run-dir  Holds everything the program may write: Wine prefix, home, temp files
@@ -11,6 +11,8 @@
 # --write    Extra directory the program may read and change, such as one for games.
 #            Give its real path, without links. Repeatable.
 # --internet Lets the program use the network, for launchers and online games
+# --udp-port Lets the program talk to what waits at this UDP port on this Mac, and to
+#            nothing else. It has to connect its socket there, without binding it first.
 #
 # A folder that several sandboxed programs may write to is a way for them to reach
 # each other, and whatever else runs the programs in it. Never run a file from such
@@ -32,11 +34,12 @@
 # - It reaches programs on this Mac that begin to wait for connections after it
 #   started, and those on ports from 49152. The others are closed to it.
 # In return it may use only the few system services that it needs. The list is below.
-# Every program in a prefix has to be started the same way, with or without this: the
-# connections are made by Wine's server, which keeps the rules of the first one.
+# Every program in a prefix has to be started the same way, with or without this or
+# --udp-port: the connections are made by Wine's server, which keeps the rules of the
+# first one.
 set -euo pipefail
 
-usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 realdir() { (cd "$1" && pwd -P); }
 quote() { printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')"; }
 
@@ -44,7 +47,7 @@ quote() { printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')"; }
 within() { case "$1/" in "${2%/}"/*) return 0 ;; *) return 1 ;; esac; }
 refuse() { echo "$1. Nothing was started." >&2; exit 1; }
 
-engine='' run='' internet='' reads=() writes=()
+engine='' run='' internet='' udp_port='' reads=() writes=()
 while [ $# -gt 0 ]; do
   case $1 in
     --engine)  [ $# -ge 2 ] || usage; engine=$2; shift 2 ;;
@@ -52,6 +55,7 @@ while [ $# -gt 0 ]; do
     --read)    [ $# -ge 2 ] || usage; reads+=("$2"); shift 2 ;;
     --write)   [ $# -ge 2 ] || usage; writes+=("$2"); shift 2 ;;
     --internet) internet=1; shift ;;
+    --udp-port) [[ ${2:-} =~ ^[1-9][0-9]{0,4}$ ]] && [ "$2" -le 65535 ] || usage; udp_port=$2; shift 2 ;;
     --) shift; break ;;
     *) usage ;;
   esac
@@ -135,6 +139,9 @@ EOF
   # is started here would follow a link that this one puts in their place.
   for dir in "$run" "$server_dir" ${writable[@]+"${writable[@]}"}; do echo "(deny file-write* (literal $(quote "$dir")))"; done
   echo "(allow network-outbound network-inbound network-bind (subpath $(quote "$server_dir")))"
+  # "localhost" is this Mac, at any of its addresses. Only a connected socket gets answers,
+  # and only from there: to receive anything else would need network-inbound.
+  [ -z "$udp_port" ] || echo "(allow network-outbound (remote udp \"localhost:$udp_port\"))"
   for dir in "${readable[@]}"; do
     echo "(allow file-read* (subpath $(quote "$dir")))"
     # Resolving a path needs metadata, but not contents, for each parent directory.

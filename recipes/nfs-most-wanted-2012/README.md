@@ -24,7 +24,7 @@ recipes/nfs-most-wanted-2012/play.sh
 
 The [app](../../app/README.md) can play it too: add the folder `run/game`. That makes a copy with a prefix of its own, so your progress doesn't come along unless you copy the saves (see below).
 
-Keys: any key at the title screen, then **A** accelerates, **Z** brakes and reverses, the arrow keys steer. The Up arrow does nothing.
+Keys: any key at the title screen, then **A** accelerates, **Z** brakes and reverses, the arrow keys steer. The Up arrow does nothing. In the game, **6** on the number pad opens the EasyDrive menu at the top left and goes into an entry, and **2** goes down. For `tools/game-test`, those are the keys `0x66` and `0x62`.
 
 `play.sh` settings, all optional: `BMA_DESKTOP=1920x1080` for a bigger window, `BMA_AUDIO=off` for no sound, `BMA_SECONDS=60` to stop by itself (for tests: the window is then called `TEST-do-not-play`), `BMA_HUD=1` for Metal's frame rate overlay. Its header lists the rest.
 
@@ -131,7 +131,6 @@ The game also runs on the engine we build from source, with its fix for the 32-b
 
 - **On Wine 8.16, the random 32-bit crash could hit the game too.** It didn't in about 15 minutes of running across five starts, but the game makes the same kind of system calls as the programs that do crash.
 - **The slow seconds** in the table above have no explanation yet.
-- **`game-test shot`** (a picture on request) never produced one for this game; pictures at set times (`--shot-at`) work. That is the harness's to fix.
 
 ## Files
 

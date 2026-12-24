@@ -409,6 +409,38 @@ Measured on an M-series Mac with the display off, with [`tests/programs/prints_l
 
 How fast a game then draws hasn't been measured.
 
+## Updates
+
+`workspace.updater` replaces the installed app with a newer version. `bma update` does the same.
+
+```swift
+if let update = try await workspace.updater.check() {         // seconds
+    print(update.title(installed: "0.4"), update.whatItBrings)
+    _ = try await workspace.updater.install(update, inFront: true) { print($0.message) }
+}
+```
+
+1. **Look and get** (`UpdateSource.swift`). `RepoUpdates` keeps a small clone of the repo in `$BMA_CACHE/update`, without `third_party/`, and builds `main` there with `app/build.sh`. No other checkout is touched. A change that isn't in the app, such as a document or a test, is no update. This is the only part that knows about Git and Xcode: something that downloads a finished app can be another `UpdateSource`.
+2. **Check.** It has to be the version that was wanted, with a whole signature, and its `bma` has to run.
+3. **Swap** (`UpdateHelper.swift`). The installed app is opened a second time, without windows. This helper asks the app to quit, swaps the two in one step, opens the new one and waits until that has read its library (`reportStart`) and stayed open for three seconds. If it doesn't, the old one is put back and opened. macOS lets an app change itself but may stop other programs, so it's always BrokeMyArm that does this, also when `bma` or an assistant asked for it.
+4. **Say how it went.** `lastOutcome` reads it from a file, because the app that asked has quit by then.
+
+While something runs in a bottle, nothing is swapped (`CoreError.updateWaits`). If it started during the build, the finished version is kept, and installing it takes seconds later. The replaced version stays in `$BMA_CACHE/update/previous`. To go back by hand, copy it to Applications as `BrokeMyArm.app`. `build.log` in the same folder is from the last build.
+
+A `bma mcp` that runs during an update stays the old version until the assistant's program starts it again. `updater.isOutdated` tells.
+
+**What it brings** comes from [`WhatsNew.md`](../app/bundle/WhatsNew.md): the lines that the installed app doesn't have yet. The version is in [`Info.plist`](../app/bundle/Info.plist) and nowhere else.
+
+**Every new version has to call `reportStart` and understand `--finish-update`,** or it can't be installed or updated any more. `app/update-test.sh` finds that out.
+
+### The signature
+
+`app/build.sh` signs with a certificate that [`signing-identity.sh`](../app/signing-identity.sh) makes on this Mac the first time. macOS remembers permissions, such as for an external disk, for the signature. So with the same certificate it should keep them over an update, and without one it asks again each time.
+
+- The key is in `~/Library/Application Support/BrokeMyArm Signing`, which only the user can open. Whoever has it can sign a program that macOS takes for BrokeMyArm. No sandboxed program can read it, whatever folders are opened to it: `tests/signing-key-test.sh` checks that. A program without a sandbox can, like all your files.
+- If it's lost, the next build makes a new one. Updates still work, and macOS asks for the permissions once more.
+- It isn't in the cache, so that emptying the cache doesn't lose it. The login keychain isn't used.
+
 ## Recipes
 
 `recipes/*/game.json` says which of a game's own settings matter here and where the game keeps them. The app shows them as switches and menus on the game's page. A new game needs a new file, no code.

@@ -152,6 +152,7 @@ Do these with the display on, with the app from `app/build.sh` and an engine fro
 8. **Hot Pursuit Remastered at an even rate.** On a 120 Hz display it chose 100 Hz, where 60 frames a second move unevenly. With an engine that lists `even-display-rates`, it should only offer 60 and 120. Is driving smoother?
 9. **A launcher beside a game.** Let a launcher download something while a game is in front. The launcher steps back then: does the download still go on well?
 10. **A controller and the display.** Play with only a controller for longer than the display's sleep time. The display should stay on, and sleep as usual after you quit.
+11. **Permissions after an update.** Let the app open something on an external disk or in Downloads, and click Allow when macOS asks. Then update the app and do the same again. macOS shouldn't ask a second time. The signature is made for this ([Updates](../core/README.md#updates)), but only a person can click Allow, so nobody has seen it yet.
 
 ### Before the repo goes public
 

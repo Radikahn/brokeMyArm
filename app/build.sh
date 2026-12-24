@@ -4,6 +4,10 @@
 # is in the app.
 #
 #   app/build.sh [FOLDER]     default: app/build
+#
+# It's signed with a certificate made on this Mac: see app/signing-identity.sh. The app
+# also notes which commit it is and where the repo is, so that it can update itself.
+# BMA_SOURCE says where to look for updates instead.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:-$root/app/build}
@@ -26,6 +30,14 @@ cp "$binaries/BrokeMyArm" "$binaries/bma-log" "$new/Contents/MacOS/"
 # app's resources as its own.
 cp "$bma" "$new/Contents/MacOS/"
 cp "$root/app/bundle/Info.plist" "$new/Contents/"
+cp "$root/app/bundle/WhatsNew.md" "$new/Contents/Resources/"
+# With changes that aren't committed, it's no commit that an update could compare with.
+commit=$(git -C "$root" rev-parse HEAD 2>/dev/null || true)
+[ -z "$(git -C "$root" status --porcelain --untracked-files=no 2>/dev/null)" ] || commit="$commit with changes"
+remote=$(git -C "$root" config branch.main.remote || git -C "$root" remote | head -1 || true)
+source=${BMA_SOURCE:-$(git -C "$root" remote get-url "${remote:-origin}" 2>/dev/null || true)}
+plutil -insert BMACommit -string "$commit" "$new/Contents/Info.plist"
+plutil -insert BMASource -string "$source" "$new/Contents/Info.plist"
 cp "$root/tools/sandbox/sandboxed-wine" "$root/tools/fetch-prebuilt-engine.sh" "$new/Contents/Resources/"
 chmod 755 "$new/Contents/Resources"/{sandboxed-wine,fetch-prebuilt-engine.sh}
 for recipe in "$root"/recipes/*/{game,launcher}.json; do
@@ -37,9 +49,11 @@ swift "$root/app/bundle/draw-icon.swift" "$work/AppIcon.iconset"
 iconutil -c icns -o "$new/Contents/Resources/AppIcon.icns" "$work/AppIcon.iconset"
 plutil -lint -s "$new/Contents/Info.plist"
 # Signed for this Mac only, without a developer account.
-codesign --force --sign - --identifier org.brokemyarm.bma "$new/Contents/MacOS/bma"
-codesign --force --sign - "$new/Contents/MacOS/bma-log"
-codesign --force --sign - "$new"
+identity=$("$root/app/signing-identity.sh")
+sign() { codesign --force --keychain "${identity#*$'\t'}" --sign "${identity%%$'\t'*}" "$@" 2>&1 | { grep -v 'replacing existing signature' >&2 || true; }; }
+sign --identifier org.brokemyarm.bma "$new/Contents/MacOS/bma"
+sign --identifier org.brokemyarm.bma-log "$new/Contents/MacOS/bma-log"
+sign "$new"
 codesign --verify --strict "$new"
 
 rm -rf "$app"

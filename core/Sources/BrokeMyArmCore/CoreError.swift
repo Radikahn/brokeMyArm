@@ -70,6 +70,14 @@ public enum CoreError: Error, Equatable, Sendable {
 
     // The app
     case appNotOpened(reason: String)
+    /// This copy can't update itself at all.
+    case updateUnavailable(reason: String)
+    case updateOffline
+    /// Names of what still runs.
+    case updateWaits(running: [String])
+    case updateFailed(reason: String)
+    /// The new version was in place already, and the old one is back.
+    case updateUndone(version: String, reason: String)
 }
 
 extension CoreError: LocalizedError, CustomStringConvertible {
@@ -179,6 +187,16 @@ extension CoreError: LocalizedError, CustomStringConvertible {
             "\"\(bottle)\" has no logs yet. They appear after you run a program."
         case .appNotOpened(let reason):
             "The BrokeMyArm app couldn't be opened: \(reason)."
+        case .updateUnavailable(let reason):
+            "BrokeMyArm can't update itself: \(reason)."
+        case .updateOffline:
+            "The place where the new versions are can't be reached. Check the internet connection and try again. Nothing was changed."
+        case .updateWaits(let running):
+            "BrokeMyArm can't be replaced while something runs in it: \(running.joined(separator: ", ")). Quit \(running.count == 1 ? "it" : "them") first, then update."
+        case .updateFailed(let reason):
+            "BrokeMyArm wasn't updated: \(reason). You still have the version from before, and nothing was changed."
+        case .updateUndone(let version, let reason):
+            "BrokeMyArm \(version) didn't start: \(reason). So the version from before is back, and your games weren't touched."
         }
     }
 }

@@ -53,29 +53,12 @@ struct Engines: AsyncParsableCommand {
             } else {
                 wanted = try await workspace.engineInstaller.available().first?.name ?? ""
             }
-            let isTerminal = isatty(STDERR_FILENO) != 0
-            let shown = Shown()
+            let shown = ProgressLine()
             let engine = try await workspace.engineInstaller.install(wanted) { step in
-                var line = step.message
-                if case .downloading(let progress) = step { line += " \(Int(progress.fraction * 100))%" }
-                // On a terminal, one line that changes. Elsewhere, one line for each step.
-                guard shown.changed(to: isTerminal ? line : step.message) else { return }
-                let text = isTerminal ? "\r\u{1B}[K\(line)" : "\(step.message)\n"
-                try? FileHandle.standardError.write(contentsOf: Data(text.utf8))
+                if case .downloading(let progress) = step { shown.show(step.message, detail: " \(Int(progress.fraction * 100))%") } else { shown.show(step.message) }
             }
-            if isTerminal { printError("") }
+            shown.end()
             print("Installed \(engine.id)")
-        }
-
-        private final class Shown: @unchecked Sendable {
-            private let lock = NSLock()
-            private var last = ""
-            func changed(to text: String) -> Bool {
-                lock.withLock {
-                    defer { last = text }
-                    return last != text
-                }
-            }
         }
     }
 

@@ -18,7 +18,8 @@ struct BMA: AsyncParsableCommand {
               bma game add ~/Games/MyGame
               bma game play "My game"
             """,
-        subcommands: [Engines.self, Methods.self, Inspect.self, GameCommand.self, BottleCommand.self, FolderCommand.self, LauncherCommand.self, StorageCommand.self, Run.self, Processes.self, Quit.self, Stop.self, Logs.self, Speed.self, MCP.self, SpeedReportCommand.self])
+        version: AppVersion.running,
+        subcommands: [Engines.self, Methods.self, Inspect.self, GameCommand.self, BottleCommand.self, FolderCommand.self, LauncherCommand.self, StorageCommand.self, Run.self, Processes.self, Quit.self, Stop.self, Logs.self, Speed.self, Update.self, MCP.self, SpeedReportCommand.self])
 }
 
 let workspace = Workspace.standard()

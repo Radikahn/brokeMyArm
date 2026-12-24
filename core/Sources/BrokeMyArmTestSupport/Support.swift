@@ -286,7 +286,8 @@ public struct TestWorkspace: Sendable {
     /// - Parameters:
     ///   - recipe: The `game.json` of one game.
     ///   - launcher: The `launcher.json` of one launcher.
-    public init(engines: [String] = ["engine-1"], recipe: String? = nil, launcher: String? = nil) throws {
+    ///   - app: The app that updates replace.
+    public init(engines: [String] = ["engine-1"], recipe: String? = nil, launcher: String? = nil, app: URL? = nil, updates: (any UpdateSource)? = nil) throws {
         if let launcher { try directory.file("recipes/a-launcher/launcher.json", Data(launcher.utf8)) }
         if let recipe { try directory.file("recipes/a-game/game.json", Data(recipe.utf8)) }
         for engine in engines { try Self.addEngine(engine, in: directory) }
@@ -296,7 +297,7 @@ public struct TestWorkspace: Sendable {
             enginesDirectory: directory.path("engines"), bottlesDirectory: directory.path("bottles"),
             sandboxTool: directory.path("sandboxed-wine"), recipesDirectory: directory.path("recipes"),
             engineTool: directory.path("fetch-prebuilt-engine.sh"),
-            runtime: WineRuntime(processes: wine, servers: wine, table: wine))
+            runtime: WineRuntime(processes: wine, servers: wine, table: wine), app: app, updates: updates)
     }
 
     public static func addEngine(_ name: String, dxmt: Bool = true, windows: Bool = true, manifest: String? = nil, in directory: TemporaryDirectory) throws {

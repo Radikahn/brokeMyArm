@@ -51,6 +51,32 @@ PATH=$build/tools:$PATH:$mingw/bin make -C $build/wine dlls/d3d9/i386-windows/d3
 
 Keep each change to upstream code in its own commit and say which game or problem it's for. To update Wine or DXMT, import the new version as one unmodified commit, then reapply our changes.
 
+### Faults we fixed that belong upstream
+
+These faults are in code that we imported, and we haven't reported them. **When you update Wine, msync or DXMT, check first whether a release has a fix for each one.** If it has, take theirs, leave ours out, and run our test. If it hasn't, reapply ours. Then bring this table up to date.
+
+| Fault | Our fix | Test | Released upstream? (23 December 2026) |
+|---|---|---|---|
+| DXMT takes `SetMaximumFrameLatency(0)` literally instead of as the default of 3 | `7b93998f` | `latency-32`, `latency-64` in `tests/run-probes.sh` | No: not in [DXMT](https://github.com/3Shain/dxmt/releases) 0.81, nor in its `main` (`f9bff574`) |
+| msync: a killed thread can keep a mutex for good | `41684792` | `crowded` | Not in msync itself. `e1b7a606`, in Mach9 0.8.1, frees the mutexes once more when the thread has ended. That may make it rarer, but we haven't tested it |
+| msync: a killed thread takes its wait back too late and disturbs a new object | `40bb7dd1` | `alerts` | Perhaps: `e1b7a606`, in Mach9 0.8.1, keeps a killed thread's objects until it has ended, for a second at most. That looks like a fix, but we haven't tested it |
+| msync: a wait for all objects that puts some back wakes nobody and gives away mutexes the thread already had | `6f58c3a9` | `put-back`, `owned` | No |
+| msync: a wait for all objects spins on an abandoned mutex | `2c2ea826` | `abandoned` | No |
+| msync: `ReleaseSemaphore` with a negative count takes one away | `e4b8bd18` | `objects` | No |
+| Wine: a thread killed during a call to the server keeps `fd_cache_mutex` | `452ad4fa` | `terminated` | Not in Wine (`master` at `8233e7e4`). Yes in Mach9 0.8.1, by `ad4ab964` |
+
+msync has no releases of its own. Our copy comes from the branch `arm64-patched` of [athei/wine](https://github.com/athei/wine), and the same author releases it in [Mach9](https://github.com/athei/mach9/releases). The Wine source of each release has a tag such as `mach9-v0.8.1`. In 0.8.1 and 0.9.0-rc.1, both `msync.c` files are the same as the ones we imported. The branch gets rewritten, so look for a commit by its title:
+
+- `ff1c7e91`: "server, ntdll: Add msync."
+- `e1b7a606`: "server, ntdll: End a thread killed inside a unix call when the call returns."
+- `ad4ab964`: "ntdll: Unlock fd_cache_mutex and virtual_mutex when a thread is killed in a server call."
+
+The last column comes from reading their code. We haven't run our tests on their builds. The msync and `fd_cache_mutex` tests are in `tests/programs/sync_stress.c`:
+
+```sh
+tools/test-turn tests/sync-test.sh "$engine" on --only put-back,owned,abandoned,crowded,objects,terminated,alerts
+```
+
 ## Game windows of any size
 
 A game in a Wine desktop makes one window that fills the desktop. Our Mac driver *presents* such a window: it gets a title bar, and the person may drag it to any size or send it to full screen. Windows isn't told. It keeps the size and position it asked for, the driver scales the picture into the Mac window with black bars where the shapes differ, and it converts pointer positions both ways. The code is in `third_party/wine/dlls/winemac.drv`: `-[WineWindow setPresented:fullScreen:]` and `-[WineContentView applyPresentation]` in `cocoa_window.m`, and `should_present_window` in `window.c`.

@@ -11,6 +11,7 @@ BrokeMyArm is an open source macOS app for running Windows games and programs on
 - **Run programs we don't trust only through `tools/sandbox/sandboxed-wine`.** Wine is not a sandbox: a Windows program can normally reach every file you can.
 - **Fix compatibility, not copy protection.** Don't remove, patch or work around a game's licence checks. If one stops a game, report it.
 - **Every new feature has to be usable through the MCP server.** What a person can do in the app, an assistant can do with a tool of `bma mcp`. Add the tool and its test in the same pull request: see [Tools for assistants](core/README.md#tools-for-assistants).
+- **Before you update Wine, msync or DXMT, check whether upstream has released a fix** for the faults we patched ourselves: see [Faults we fixed that belong upstream](engine/README.md#faults-we-fixed-that-belong-upstream).
 - **Pin every download** by exact version and SHA-256, as `tools/fetch-prebuilt-engine.sh` does.
 
 ## Setup

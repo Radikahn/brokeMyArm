@@ -98,6 +98,22 @@ static void report_exit(DWORD pid, DWORD main_pid)
     tracked[i].handle = NULL;
 }
 
+/* Wine's own desktops in our job. The first program of a prefix that needs one starts it,
+ * and it stays for as long as we do. */
+static DWORD running_desktops(DWORD main_pid)
+{
+    DWORD found = 0;
+    for (int i = 0; i < ntracked; i++) {
+        wchar_t path[BMA_PATH], *name;
+        DWORD length = BMA_PATH;
+        if (!tracked[i].handle || tracked[i].pid == main_pid) continue;
+        if (!QueryFullProcessImageNameW(tracked[i].handle, 0, path, &length)) continue;
+        name = wcsrchr(path, L'\\');
+        if (name && !_wcsicmp(name, L"\\explorer.exe")) found++;
+    }
+    return found;
+}
+
 static int run(void)
 {
     static wchar_t cmd[32768];
@@ -162,7 +178,7 @@ static int run(void)
         JOBOBJECT_BASIC_ACCOUNTING_INFORMATION info;
         if (QueryInformationJobObject(job, JobObjectBasicAccountingInformation, &info, sizeof info,
                                       NULL) &&
-            info.ActiveProcesses == 0)
+            info.ActiveProcesses == running_desktops(pi.dwProcessId))
             break;
         if (GetTickCount64() - start >= limit_ms) {
             bma_event(session, "{\"event\":\"time_limit\",\"after_ms\":%llu}",

@@ -125,52 +125,17 @@ public struct EngineInstaller: Sendable {
     private func run(_ arguments: [String], line: (String) -> Void) async throws -> ExitStatus {
         // The script always uses a folder with this name.
         guard let tool, engines.directory.lastPathComponent == "engines" else { throw CoreError.engineToolMissing }
-        let process = Process(), pipe = Pipe()
-        process.executableURL = URL(filePath: "/bin/bash")
-        process.arguments = [tool.path] + arguments
         let inherited = ProcessInfo.processInfo.environment
-        let passedOn = ["HOME", "TMPDIR", "http_proxy", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY"]
-        process.environment = inherited.filter { passedOn.contains($0.key) }.merging([
+        let environment = inherited.filter { LineReader.passedOn.contains($0.key) }.merging([
             "BMA_CACHE": engines.directory.deletingLastPathComponent().path,
             "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
             // An app has no language set, and then `tar` can't unpack every name.
             "LC_ALL": "en_US.UTF-8",
         ]) { $1 }
-        process.currentDirectoryURL = URL(filePath: "/")
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = pipe
-        process.standardError = pipe
-
-        let (output, continuation) = AsyncStream<Data>.makeStream()
-        pipe.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
-            if data.isEmpty {
-                handle.readabilityHandler = nil
-                continuation.finish()
-            } else {
-                continuation.yield(data)
-            }
-        }
-        let launched = SystemProcess(process)
         do {
-            try process.run()
+            return try await LineReader.run(URL(filePath: "/bin/bash"), [tool.path] + arguments, environment: environment, line: line)
         } catch {
-            pipe.fileHandleForReading.readabilityHandler = nil
             throw CoreError.engineInstallFailed(engine: "The engine", reason: error.localizedDescription)
-        }
-        return await withTaskCancellationHandler {
-            var rest = Data()
-            for await data in output {
-                rest += data
-                while let end = rest.firstIndex(of: 10) {
-                    line(String(decoding: rest[..<end], as: UTF8.self))
-                    rest = Data(rest[(end + 1)...])
-                }
-            }
-            if !rest.isEmpty { line(String(decoding: rest, as: UTF8.self)) }
-            return await launched.waitForExit()
-        } onCancel: {
-            launched.send(signal: SIGTERM)
         }
     }
 }

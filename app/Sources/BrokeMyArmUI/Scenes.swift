@@ -68,6 +68,8 @@ open class AppDelegate: NSObject, NSApplicationDelegate {
         Task {
             await model.reloadEngines()
             await model.refresh()
+            // A new version that gets this far works. See `UpdateHelper`.
+            model.workspace.updater.reportStart()
             model.adoptRunningGames()
             model.start()
         }
@@ -80,6 +82,9 @@ open class AppDelegate: NSObject, NSApplicationDelegate {
     public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let isAdding = model.additions.contains { $0.error == nil }, isMoving = !model.moves.isEmpty
         guard isAdding || isMoving else { return .terminateNow }
+        // An update wants to replace the app, and gives up when it stays open. Nobody has to
+        // be asked for that.
+        guard !model.workspace.updater.isInstalling else { return .terminateCancel }
         let alert = NSAlert()
         alert.messageText = isMoving ? "A game is still being moved" : "A game or bottle is still being made"
         alert.informativeText = !isMoving ? "If you quit now, you have to start it again."

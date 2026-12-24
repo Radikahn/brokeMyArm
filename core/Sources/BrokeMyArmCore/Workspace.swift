@@ -6,22 +6,26 @@ public struct Workspace: Sendable {
     public let bottles: BottleStore
     public let runner: ProgramRunner
     public let engineInstaller: EngineInstaller
+    public let updater: Updater
     public var recipes: RecipeStore { runner.recipes }
 
     /// - Parameters:
     ///   - enginesDirectory: Has to be called `engines` for installing engines to work.
     ///   - engineTool: `tools/fetch-prebuilt-engine.sh`.
+    ///   - app: The BrokeMyArm.app that updates replace.
     public init(enginesDirectory: URL, bottlesDirectory: URL, sandboxTool: URL?, recipesDirectory: URL? = nil, engineTool: URL? = nil,
-                runtime: WineRuntime = WineRuntime()) {
+                runtime: WineRuntime = WineRuntime(), app: URL? = nil, updates: (any UpdateSource)? = nil) {
         engines = EngineStore(directory: enginesDirectory)
         engineInstaller = EngineInstaller(engines: engines, tool: engineTool)
         bottles = BottleStore(directory: bottlesDirectory, engines: engines, runtime: runtime)
+        updater = Updater(app: app, directory: enginesDirectory.deletingLastPathComponent().appending(path: "update", directoryHint: .isDirectory),
+                          source: updates ?? RepoUpdates(), bottles: bottles)
         runner = ProgramRunner(store: bottles, sandboxTool: sandboxTool, recipes: RecipeStore(directory: recipesDirectory))
     }
 
     /// The standard directories, unless these variables say otherwise:
     /// `BMA_CACHE` (engines are in its `engines` folder), `BMA_BOTTLES`, `BMA_SANDBOX_TOOL`,
-    /// `BMA_RECIPES`, `BMA_ENGINE_TOOL`.
+    /// `BMA_RECIPES`, `BMA_ENGINE_TOOL`, `BMA_APP` (what an update replaces).
     public static func standard(environment: [String: String] = ProcessInfo.processInfo.environment) -> Workspace {
         func directory(_ variable: String) -> URL? {
             environment[variable].flatMap { $0.isEmpty ? nil : URL(filePath: $0, directoryHint: .isDirectory) }
@@ -33,7 +37,8 @@ public struct Workspace: Sendable {
             bottlesDirectory: bottles,
             sandboxTool: environment["BMA_SANDBOX_TOOL"].map { URL(filePath: $0) } ?? find("sandboxed-wine", inRepo: "tools/sandbox/sandboxed-wine"),
             recipesDirectory: directory("BMA_RECIPES") ?? find("recipes", inRepo: "recipes"),
-            engineTool: environment["BMA_ENGINE_TOOL"].map { URL(filePath: $0) } ?? find("fetch-prebuilt-engine.sh", inRepo: "tools/fetch-prebuilt-engine.sh"))
+            engineTool: environment["BMA_ENGINE_TOOL"].map { URL(filePath: $0) } ?? find("fetch-prebuilt-engine.sh", inRepo: "tools/fetch-prebuilt-engine.sh"),
+            app: Updater.app(environment: environment))
     }
 
     /// Looks in the app's resources, then in the repo that contains this program.

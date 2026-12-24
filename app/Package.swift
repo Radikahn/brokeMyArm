@@ -9,7 +9,7 @@ let package = Package(
         // Models and views. A library, so that tests and `pictures` can use them.
         .target(name: "BrokeMyArmUI", dependencies: [.product(name: "BrokeMyArmCore", package: "core")]),
         // bma-log has to be next to it, because it writes the logs.
-        .executableTarget(name: "BrokeMyArm", dependencies: ["BrokeMyArmUI", .product(name: "bma-log", package: "core")]),
+        .executableTarget(name: "BrokeMyArm", dependencies: ["BrokeMyArmUI", .product(name: "bma-log", package: "core"), .product(name: "BrokeMyArmCore", package: "core")]),
         // Invented games, for the two programs below.
         .target(name: "AppSamples", dependencies: ["BrokeMyArmUI", .product(name: "BrokeMyArmTestSupport", package: "core")]),
         // Draws the windows with invented games into PNG files. See app/README.md.

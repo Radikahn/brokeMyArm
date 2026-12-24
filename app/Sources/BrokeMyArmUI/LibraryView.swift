@@ -18,6 +18,7 @@ struct LibraryView: View {
                 grid
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { UpdateLine(model: model) }
         .navigationTitle("All Games")
         .navigationSubtitle(count == 0 ? "" : count == 1 ? "1 game" : "\(count) games")
     }

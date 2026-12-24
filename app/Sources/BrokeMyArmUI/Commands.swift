@@ -9,6 +9,12 @@ public struct AppCommands: Commands {
     public init(model: AppModel) { self.model = model }
 
     public var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            Button("Check for Updates…") {
+                inMainWindow { model.checkForUpdates() }
+                openWindow(id: "update")
+            }
+        }
         CommandGroup(replacing: .newItem) {
             Button("Add Game…") { inMainWindow { AddGamePanel.show(for: model) } }.keyboardShortcut("o").disabled(model.newGame != nil)
             Button("Install a Launcher…") { inMainWindow { model.startInstallingLauncher() } }.disabled(model.launcherInstall != nil || model.workspace.recipes.launchers.isEmpty)

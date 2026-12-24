@@ -21,6 +21,16 @@ public struct AppScenes: Scene {
         .defaultSize(width: 940, height: 560)
         .commandsRemoved()
 
+        Window("Software Update", id: "update") {
+            UpdateView(model: model)
+                .modifier(ClosesWithNothingToShow(model: model))
+                .opensMainWindow(for: model)
+        }
+        .windowResizability(.contentSize)
+        // Without what it was about, a window that macOS brings back would be empty.
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
+
         Window("BrokeMyArm Help", id: "help") {
             HelpView(model: model)
                 .opensMainWindow(for: model)
@@ -32,6 +42,19 @@ public struct AppScenes: Scene {
     }
 }
 
+/// The update window goes away once there's nothing left to say, and closing it is a no
+/// to what it offered.
+private struct ClosesWithNothingToShow: ViewModifier {
+    let model: AppModel
+    @Environment(\.dismissWindow) private var dismissWindow
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: model.appUpdates.screen == nil) { _, isClosed in if isClosed { dismissWindow(id: "update") } }
+            .onDisappear { model.closeUpdate() }
+    }
+}
+
 /// Questions and notices are shown on the main window. Without one, nobody would see
 /// them, and an assistant would wait for an answer in vain.
 private struct MainWindowOpener: ViewModifier {
@@ -39,6 +62,7 @@ private struct MainWindowOpener: ViewModifier {
     @Environment(\.openWindow) private var openWindow
 
     func body(content: Content) -> some View {
+        // The update window opens the main one too, so that closing it doesn't end the app.
         content.onChange(of: model.questions.first != nil || model.notice != nil, initial: true) { _, isNeeded in
             guard isNeeded, !NSApp.isHidden else { return }
             let hasMain = NSApp.windows.contains { ($0.isVisible || $0.isMiniaturized) && $0.identifier?.rawValue.hasPrefix("main") == true }
@@ -81,10 +105,10 @@ open class AppDelegate: NSObject, NSApplicationDelegate {
     /// Games carry on without the app. Only a game that is still being added or moved would be stopped.
     public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let isAdding = model.additions.contains { $0.error == nil }, isMoving = !model.moves.isEmpty
-        guard isAdding || isMoving else { return .terminateNow }
         // An update wants to replace the app, and gives up when it stays open. Nobody has to
         // be asked for that.
-        guard !model.workspace.updater.isInstalling else { return .terminateCancel }
+        if model.workspace.updater.isInstalling, isAdding || isMoving || model.engineList.task != nil { return .terminateCancel }
+        guard isAdding || isMoving else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = isMoving ? "A game is still being moved" : "A game or bottle is still being made"
         alert.informativeText = !isMoving ? "If you quit now, you have to start it again."

@@ -47,6 +47,7 @@ public final class AppModel {
     public let workspace: Workspace
     public let icons = IconStore()
     public let engineList = EnginesModel()
+    public let appUpdates = UpdatesModel()
     public private(set) var games: [GameEntry] = []
     /// Bottles where an installer runs, or ran without anyone picking the game yet.
     public private(set) var installations: [Bottle] = []
@@ -117,6 +118,7 @@ public final class AppModel {
     public func start() {
         guard updates == nil else { return }
         watchDisks()
+        startLookingForUpdates()
         updates = Task { [weak self] in
             await self?.reloadEngines()
             while !Task.isCancelled {
@@ -138,6 +140,7 @@ public final class AppModel {
         await readLaunchers()
         await loadAssistants()
         noticeEndings()
+        await noticeUpdates()
     }
 
     private func reload() async {

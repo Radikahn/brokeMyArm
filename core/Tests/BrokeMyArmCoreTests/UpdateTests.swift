@@ -316,6 +316,40 @@ struct UpdateTests {
         #expect(installed == "0.5" && steps.withLock { $0 } == [.installing])
     }
 
+    /// The library can't be read any more when the app has quit already.
+    @Test func saysOnceThatItWasNotUpdated() async throws {
+        _ = try await test.bottles.create(name: "Playing")
+        try repo.release("0.5", news: [])
+        let update = try await newest(), library = test.bottles.directory.path
+        defer { chmod(library, 0o700) }
+        control.state.withLock { $0.afterQuit = { chmod(library, 0) } }
+        await #expect { _ = try await updater.install(update, inFront: true) } throws: {
+            let said = ($0 as? CoreError)?.description ?? ""
+            return said.contains("library can't be read") && said.components(separatedBy: "wasn't updated").count == 2
+        }
+        #expect(installed == "0.4")
+    }
+
+    /// The app looks right after it starts, and `bma update` in that moment has to wait for it.
+    @Test func waitsForSomebodyWhoOnlyLooks() async throws {
+        try repo.release("0.5", news: [])
+        try FileManager.default.createDirectory(at: updater.directory, withIntermediateDirectories: true)
+        let held = try #require(updater.workLock.take())
+        var impatient = updater
+        impatient.patience = .milliseconds(200)
+        await #expect(throws: CoreError.self) { _ = try await impatient.check() }
+        let release = Task { try await Task.sleep(for: .milliseconds(300)); held.release() }
+        #expect(try await updater.check()?.version == "0.5")
+        try await release.value
+
+        // Who replaces the app is not waited for.
+        let helper = try #require(updater.helperLock.take())
+        defer { helper.release() }
+        let start = ContinuousClock.now
+        await #expect(throws: CoreError.self) { _ = try await updater.check() }
+        #expect(ContinuousClock.now - start < .seconds(5))
+    }
+
     @Test func anAppThatStaysOpen() async throws {
         try repo.release("0.5", news: [])
         let update = try await newest()

@@ -25,7 +25,7 @@ struct Update: AsyncParsableCommand {
         if check { return }
         if !yes {
             guard isatty(STDIN_FILENO) != 0 else { throw ValidationError("Add --yes to install it without being asked.") }
-            print("\nInstall it? BrokeMyArm quits and opens again. [y/N] ", terminator: "")
+            print("\n\(AppUpdate.whatHappens)\nInstall it? [y/N] ", terminator: "")
             fflush(stdout)
             guard ["y", "yes"].contains(readLine()?.lowercased()) else {
                 print("Nothing was changed.")

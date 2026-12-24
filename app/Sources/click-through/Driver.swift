@@ -191,6 +191,15 @@ final class Driver: Sendable {
         return menu
     }
 
+    /// Picks from the app's own menu, whose name is the program's. Expects it right after "About".
+    func appMenu(_ item: String) throws {
+        try expect("\"\(item)\" right after About in the app's menu") {
+            let items = NSApp.mainMenu?.items.first?.submenu?.items.filter { !$0.isSeparatorItem }.map(\.title) ?? []
+            return items.first?.hasPrefix("About") == true && items.dropFirst().first == item
+        }
+        try pick([item]) { NSApp.mainMenu?.items.first?.submenu }
+    }
+
     /// Picks from the menu bar.
     func menu(_ title: String, _ path: String...) throws {
         try pick(path) { NSApp.mainMenu?.items.first { $0.title == title }?.submenu }

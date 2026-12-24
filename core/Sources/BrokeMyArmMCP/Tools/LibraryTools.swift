@@ -59,6 +59,7 @@ extension Tool {
         let processes = call.workspace.bottles.processes(in: listing.bottles.map(\.id))
         let launchers = await call.workspace.bottles.launcherStatuses(call.workspace.recipes, of: listing.bottles, processes: processes)
         return .fields([
+            "note": call.workspace.updater.isOutdated ? .string(ToolCall.oldServer) : nil,
             "engines": .array(call.workspace.engines.all().map { engine in
                 ["id": .string(engine.id), "runs": .strings(engine.bitness.sorted().map(\.description))]
             }),

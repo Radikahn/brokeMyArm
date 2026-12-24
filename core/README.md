@@ -411,7 +411,7 @@ How fast a game then draws hasn't been measured.
 
 ## Updates
 
-`workspace.updater` replaces the installed app with a newer version. `bma update` does the same.
+`workspace.updater` replaces the installed app with a newer version. The app uses it, and so do `bma update` and the assistant's tool `update_app`.
 
 ```swift
 if let update = try await workspace.updater.check() {         // seconds
@@ -424,6 +424,8 @@ if let update = try await workspace.updater.check() {         // seconds
 2. **Check.** It has to be the version that was wanted, with a whole signature, and its `bma` has to run.
 3. **Swap** (`UpdateHelper.swift`). The installed app is opened a second time, without windows. This helper asks the app to quit, swaps the two in one step, opens the new one and waits until that has read its library (`reportStart`) and stayed open for three seconds. If it doesn't, the old one is put back and opened. macOS lets an app change itself but may stop other programs, so it's always BrokeMyArm that does this, also when `bma` or an assistant asked for it.
 4. **Say how it went.** `lastOutcome` reads it from a file, because the app that asked has quit by then.
+
+While the app is being replaced it has to quit when asked, also with a sheet open, which would keep it open otherwise.
 
 While something runs in a bottle, nothing is swapped (`CoreError.updateWaits`). If it started during the build, the finished version is kept, and installing it takes seconds later. The replaced version stays in `$BMA_CACHE/update/previous`. To go back by hand, copy it to Applications as `BrokeMyArm.app`. `build.log` in the same folder is from the last build.
 

@@ -83,7 +83,11 @@ check "nothing is new" update --check
 check "it says so" says "BrokeMyArm $first is up to date."
 env_arguments=()
 for name in BMA_CACHE BMA_BOTTLES BMA_SIGNING BMA_APP; do env_arguments+=(--env "$name=${!name}"); done
-open -n -g "${env_arguments[@]}" "$app"
+# With a game that is about to be added, so that a sheet is open. A sheet keeps an app
+# from quitting, and the update has to get past that.
+mkdir -p "$work/Some Game"
+printf 'MZ' > "$work/Some Game/Game.exe"
+open -n -g "${env_arguments[@]}" -a "$app" "$work/Some Game"
 sleep 3
 check "it runs" runs_once
 before=$(app_pids)

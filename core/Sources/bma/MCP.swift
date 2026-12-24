@@ -1,4 +1,5 @@
 import ArgumentParser
+import BrokeMyArmCore
 import BrokeMyArmMCP
 
 struct MCP: AsyncParsableCommand {
@@ -12,5 +13,8 @@ struct MCP: AsyncParsableCommand {
               claude mcp add brokemyarm -- /path/to/bma mcp
             """)
 
-    func run() async throws { await MCPServer(workspace: workspace).serveStandardIO() }
+    func run() async throws {
+        AppVersion.note()
+        await MCPServer(workspace: workspace).serveStandardIO()
+    }
 }

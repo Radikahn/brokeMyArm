@@ -9,6 +9,8 @@
  *   --exit-code N   exit with this code
  *   --crash-at N    write through a null pointer after N seconds
  *   --hang-at N     stop presenting and never exit after N seconds
+ *   --until-a       exit once A is pressed on a controller. Like many games, it only asks
+ *                   for that while its window is in front
  *   --spawn         start a copy of itself without --spawn, then exit
  *   --spawn PATH    start PATH with --seconds only, then exit
  */
@@ -17,6 +19,7 @@
 
 #define _WIN32_WINNT 0x0601
 #include <windows.h>
+#include <xinput.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +35,8 @@ static const RECT green_rect = {224, 176, 304, 224};
 
 static double seconds = 6, switch_at = -1, crash_at = -1, hang_at = -1;
 static int exit_code, spawn;
+static HWND window_of_ours;
+static DWORD(WINAPI *ask_controller)(DWORD, XINPUT_STATE *);
 
 static int option(int argc, char **argv, const char *name)
 {
@@ -89,6 +94,9 @@ static HWND open_window(int argc, char **argv, const char *title)
     HWND w = CreateWindowA("bma-test", title, style, 80, 80, r.right - r.left, r.bottom - r.top,
                            NULL, NULL, wc.hInstance, NULL);
     ShowWindow(w, SW_SHOWNOACTIVATE);
+    window_of_ours = w;
+    if (option(argc, argv, "--until-a"))
+        ask_controller = (void *)GetProcAddress(LoadLibraryA("xinput1_3.dll"), "XInputGetState");
     return w;
 }
 
@@ -104,7 +112,10 @@ static int frame_loop(int (*frame)(DWORD background))
             DispatchMessageA(&msg);
         }
         double t = (GetTickCount64() - start) / 1000.0;
+        XINPUT_STATE pad;
         if (t >= seconds) break;
+        if (ask_controller && GetForegroundWindow() == window_of_ours && !ask_controller(0, &pad) &&
+            pad.Gamepad.wButtons & XINPUT_GAMEPAD_A) break;
         if (crash_at >= 0 && t >= crash_at) {
             printf("crashing\n");
             fflush(stdout);

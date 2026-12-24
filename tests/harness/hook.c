@@ -14,6 +14,7 @@ static DWORD depth_slot;
 static int silent;
 
 static ULONGLONG elapsed(void) { return GetTickCount64() - start_ms; }
+ULONGLONG bma_elapsed(void) { return elapsed(); }
 
 /* ---- vtable patching ---------------------------------------------------- */
 
@@ -167,6 +168,7 @@ static void CALLBACK on_dll(ULONG reason, const void *data, void *context)
     (void)context;
     if (reason != 1) return; /* not loaded */
     patch_modules();
+    bma_replace_xinput(session);
     if (silent) bma_silence(session);
 }
 
@@ -734,10 +736,11 @@ static DWORD WINAPI watch(void *unused)
             if (now - want.since >= 10000) want.pending = 0;
         }
 
-        if (frames && bma_has_keys()) {
+        if (frames && (bma_has_keys() || bma_pad_waits())) {
             HWND w = NULL;
             EnumWindows(largest_window, (LPARAM)&w);
             if (w) bma_press_keys(session, w, elapsed());
+            if (w && bma_pad_waits()) bma_bring_to_front(w);
         }
 
         if (tick % 5 == 0) EnumWindows(report_window, 0);
@@ -769,6 +772,7 @@ static void read_settings(void)
     while (fgets(line, sizeof line, f)) {
         if (!strncmp(line, "shot_ms=", 8) && nshots < MAX_SHOTS) shots[nshots++] = strtoull(line + 8, NULL, 10);
         if (!strncmp(line, "key=", 4)) bma_add_key(line + 4);
+        if (!strncmp(line, "pad=", 4)) bma_add_pad(line + 4);
         if (!strncmp(line, "silent=1", 8)) silent = 1;
     }
     fclose(f);
@@ -809,6 +813,7 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, void *reserved)
     void *cookie;
     if (reg) reg(0, on_dll, NULL, &cookie);
     patch_modules();
+    bma_replace_xinput(session);
     if (silent) bma_silence(session);
 
     CloseHandle(CreateThread(NULL, 0, watch, NULL, 0, NULL));

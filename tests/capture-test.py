@@ -3,9 +3,9 @@
 
     tests/capture-test.py ENGINE_DIR [NAME...]
 
-The "matcher", "folders" and "stopping" cases need no Wine. Of the others, "events"
-and "Wine's desktop" open no window, and the rest open small ones for a few seconds
-each. Names limit it to matching cases.
+The "matcher", "folders" and "stopping" cases need no Wine. Of the others, "events",
+"made" and "Wine's desktop" open no window, and the rest open small ones for a few
+seconds each. Names limit it to matching cases.
 Prints one line per case:
 
     PASS
@@ -53,6 +53,7 @@ PROGRAMS = {
     "gdi": ("window_gdi.c", [], (32,)),
     "events": ("writes_events.c", ["-municode"], (32, 64)),
     "desktop": ("needs_desktop.c", [], (64,)),
+    "pad": ("shows_pad.c", ["-lxinput1_3"], (32, 64)),
 }
 
 
@@ -132,6 +133,7 @@ class Suite:
         report_path = out / "report.json"
         check(report_path.exists(), f"no report, exit {code}:\n{output}")
         report = json.loads(report_path.read_text())
+        report["output"] = (out / "output.log").read_text(errors="replace")
         self.known_limits(program, report, out)
         crashes = [report["outcome"]] + report["harness_faults"]
         for crash in crashes:
@@ -419,6 +421,41 @@ def events_case(bits):
     return lambda suite: suite.run(f"events-{bits}")
 
 
+def pad_case(bits):
+    def run(suite):
+        # Two steps are due before the program asks for the first time, and two at the same time.
+        steps = ["0:tap:B", "0:down:LB", "3:down:RT", "3:set:LX=-0.5", "3.5:up:RT", "3.6:up:LB", "4:set:LX=0", "4.5:tap:START"]
+        report = suite.run(f"pad-{bits}", options=[text for step in steps for text in ("--pad", step)])
+        wanted = ["controller 0: 0"] + [f"controller {n}: 1167" for n in (1, 2, 3)] + [
+            f"buttons {buttons} triggers 0 {trigger} sticks {stick} 0 0 0 changed 1"
+            for buttons, trigger, stick in (("2000", 0, 0), ("0000", 0, 0), ("0100", 0, 0), ("0100", 255, 0), ("0100", 255, -16383),
+                                            ("0100", 0, -16383), ("0000", 0, -16383), ("0000", 0, 0), ("0010", 0, 0), ("0000", 0, 0))]
+        found = [line for line in report["output"].splitlines() if line.startswith(("controller", "buttons"))]
+        check(found == wanted, "found instead:\n" + "\n".join(found))
+        given = [(step["due_ms"], step["what"], step["control"], step["value"]) for step in report["pad"]]
+        check(given == [(0, "tap", "B", 1), (0, "down", "LB", 1), (3000, "down", "RT", 1), (3000, "set", "LX", -0.5),
+                        (3500, "up", "RT", 0), (3600, "up", "LB", 0), (4000, "set", "LX", 0), (4500, "tap", "START", 1)],
+              f"in the report: {given}")
+        late = [step["at_ms"] - step["due_ms"] for step in report["pad"][2:]]
+        check(max(late) < 1000, f"late by {late} ms")
+        check(not report["warnings"], f"warnings: {report['warnings']}")
+
+    return run
+
+
+def pad_in_window(suite):
+    report = suite.run("d3d9-64", ["--until-a", "--seconds", "20"], ["--desktop", "640x480", "--pad", "2:tap:A"])
+    check(not report["warnings"], f"warnings: {report['warnings']}")
+    check(report["pad"][0]["at_ms"] < 5000, f"late: {report['pad']}")
+
+
+def no_pad(suite):
+    """Not even a real one that is on."""
+    report = suite.run("pad-32")
+    for n in range(4):
+        check(f"controller {n}: 1167" in report["output"], report["output"])
+
+
 def desktop_stays(suite):
     run_dir = suite.work / "kept"
     for what in ("in a new prefix", "in the same prefix again"):
@@ -495,6 +532,10 @@ CASES = [
     ("child process, 64 to 32-bit", child_case(64, 32)),
     ("events from several threads and programs at once, 32-bit", events_case(32)),
     ("events from several threads and programs at once, 64-bit", events_case(64)),
+    ("a made-up controller, 32-bit", pad_case(32)),
+    ("a made-up controller, 64-bit", pad_case(64)),
+    ("no controller unless one is made up", no_pad),
+    ("a window that has to be in front for a controller", pad_in_window),
     ("a program has ended although Wine's desktop stays", desktop_stays),
     ("exit code", exit_code),
     ("crash", crash),

@@ -61,6 +61,8 @@ directory or a `--read` one), a Windows path, or a name Wine can find, such as
 | `--shot-at S[,S...]` | Save a picture this many seconds after the program starts |
 | `--stop-after-shots` | End the run once those are saved |
 | `--key S:tap\|down\|up:KEY` | Press a key this many seconds after the program starts, such as `22:tap:ENTER`. Repeatable. It has the names of the keys from `recipes/nfs-most-wanted-2012/sendkeys.c`. Only once the program has drawn something |
+| `--pad S:tap\|down\|up:BUTTON` | Press a button of a made-up controller, such as `22:tap:A` or `30:down:RT`. Repeatable. See [A controller](#a-controller) |
+| `--pad S:set:AXIS=VALUE` | Move one of its sticks or triggers, such as `40:set:LX=-0.5` |
 | `--silent` | Play silence. The program still has a sound device, so its sound code does all its work. `silenced` in the report lists the processes this worked for |
 | `--time-limit S` | How long the program may run (default 60) |
 | `--boot-limit S` | How long Wine may take to start it (default 180) |
@@ -85,6 +87,31 @@ frame.
 
 By default the run has no Mono (.NET), no Gecko and no crash dialog. A program
 that needs Mono wants `--env WINEDLLOVERRIDES=mscoree=b`.
+
+### A controller
+
+With `--pad` the program finds an Xbox controller that the harness makes up. Each run has
+its own, so several can go on at once, and nothing has to be plugged in.
+
+- Buttons: `A` `B` `X` `Y`, `LB` `RB`, `BACK` `START`, `UP` `DOWN` `LEFT` `RIGHT` for the
+  D-pad, and `LS` `RS` for pressing the sticks in. `LT` and `RT` can be pressed like a
+  button too.
+- Axes: `LX` `LY` `RX` `RY` go from -1 to 1, and `LY=1` is forwards. `LT` and `RT` go from
+  0 to 1.
+- `tap` holds a button for a tenth of a second.
+- The program gets one step each time it asks, so it notices all of them, also those that
+  were due while it was still loading. `pad` in the report has the time at which it got each
+  one. A step that it never got gives a warning.
+- Many games don't ask while their window isn't in front, so the harness brings it there when
+  a step is due.
+
+The harness answers in place of XInput, so the program never finds a real controller there,
+with or without `--pad`. Otherwise the person who plays with it would steer the test, and
+the test would make it rumble. Programs that use DirectInput or raw input for controllers
+still find a real one, and no made-up one. To hide it from those as well, set `Enable SDL`
+to 0 and `DisableHidraw` to 1, both `REG_DWORD`, in
+`HKLM\System\CurrentControlSet\Services\winebus` of the run directory's prefix. They count
+from Wine's next start.
 
 ### The report
 
@@ -141,7 +168,7 @@ and `--out` can't be inside the run directory.
 Programs outside this repo use these tools too, some of them an older copy, and they share this Mac's test turns with us. Adding something is fine. Before you change or remove any of this, tell the owner, so that those programs can follow:
 
 - **`tools/game-test run`:** its options and exit codes, and that its first line is `report: DIR`. Also the names of the files in that folder.
-- **`report.json`:** `outcome` with `state`, `exit_code`, `error` and `fault`; `pictures` with `label`, `path`, `width`, `height`, `at_ms` and `source`; `keys`, `graphics.frames` and `warnings`.
+- **`report.json`:** `outcome` with `state`, `exit_code`, `error` and `fault`; `pictures` with `label`, `path`, `width`, `height`, `at_ms` and `source`; `keys`, `pad`, `graphics.frames` and `warnings`.
 - **`events.log`:** the `frames` events with `pid`, `api`, `count` and `at_ms`. Others read them while the program runs, in the folder `bma-session-*` of the run directory.
 - **`tools/test-turn`:** a turn is an exclusive `flock` on `brokemyarm-test-turn.lock` in the folder that `getconf DARWIN_USER_CACHE_DIR` names. Others take the same lock shared, so that several silent test games run at once, but never during a turn of ours. The first line of `brokemyarm-test-turn.holder` beside it says who has the turn, and `--status` always prints one line.
 - **`bma game play`** and the [tools for assistants](../core/README.md#tools-for-assistants).

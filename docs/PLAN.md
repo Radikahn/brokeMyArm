@@ -2,7 +2,7 @@
 
 ## Goal
 
-Play Need for Speed: Most Wanted (2012) on an Apple silicon Mac. The way there is an open source app that does what CrossOver does: install Windows programs into isolated environments ("bottles"), run them with sensible settings, and let people change those settings per game. Modding the game comes later, as a project of its own.
+Play Need for Speed: Most Wanted (2012) on an Apple silicon Mac. The way there is an open source app that does what CrossOver does: install Windows programs into isolated environments ("bottles"), run them with sensible settings, and let people change those settings per game. Mods for the game are a project of their own.
 
 For now the only user is the repo owner. It becomes a public open source project later.
 
@@ -92,7 +92,7 @@ Hot Pursuit Remastered itself hasn't been measured, because it only starts throu
 14. **Breadth.** DXVK, D3DMetal import, Silent Hill 2, packaged builds.
 15. **An ARM64 engine of our own,** before macOS 28. [What it would take](arm64-engine.md#an-arm64-engine-of-our-own) starts with a permission from Apple.
 
-**Mods for Most Wanted** aren't on this list: the owner wants to start them later, as a new project. What this app already has for them: DLLs that replace the game's own, such as an ASI loader's `dinput8.dll`, other programs in the game's bottle, and snapshots as the way back.
+**Mods for Most Wanted** aren't on this list: they've been a project of their own since 23 December 2026. What this app already has for them: DLLs that replace the game's own, such as an ASI loader's `dinput8.dll`, other programs in the game's bottle, and snapshots as the way back.
 
 ### Smaller fixes for later
 

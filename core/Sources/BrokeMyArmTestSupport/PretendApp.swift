@@ -57,6 +57,14 @@ public final class PretendRepo: Sendable {
         try Self.run("/usr/bin/git", ["-c", "core.hooksPath=/dev/null"] + arguments, in: folder ?? url)
     }
 
+    /// Forgets all but the newest commit, as `git clone --depth 1` does.
+    public func forgetHistory() throws {
+        try change("docs/PLAN.md", "The last plan")
+        try Data((newest + "\n").utf8).write(to: url.appending(path: ".git/shallow"))
+        try git("reflog", "expire", "--expire=now", "--all")
+        try git("gc", "-q", "--prune=now")
+    }
+
     private struct Failed: Error { let output: String }
 
     private static func run(_ tool: String, _ arguments: [String], in folder: URL, environment: [String: String] = [:]) throws -> String {

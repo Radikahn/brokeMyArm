@@ -7,6 +7,8 @@
 # Takes about five minutes, most of it for building. Compiles what's committed here. Never
 # touches the installed app, its library or another checkout.
 set -euo pipefail
+# So that a mistake in here can't use up all the processes that this Mac allows.
+ulimit -u $(($(ps -ax | wc -l) + 700))
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 cache=${BMA_CACHE:-$HOME/Library/Caches/brokemyarm}
 mkdir -p "$cache/app"
@@ -43,10 +45,10 @@ fails() { if update "$@"; then return 1; fi; }
 
 # A repo with one commit, which is what's committed here.
 repo=$work/repo
-git clone -q --no-local --no-checkout --depth 1 "file://$root" "$repo"
-git -C "$repo" sparse-checkout set app core recipes tools
-git -C "$repo" checkout -q -B main
-commit() { git -C "$repo" -c core.hooksPath=/dev/null -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false commit -qam "$1"; }
+git init -q -b main "$repo"
+git -C "$root" archive HEAD app core recipes tools .gitignore | tar -x -C "$repo"
+commit() { git -C "$repo" add -A; git -C "$repo" -c core.hooksPath=/dev/null -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false commit -qm "$1"; }
+commit First
 release() { # version, what's new
   plutil -replace CFBundleShortVersionString -string "$1" "$repo/app/bundle/Info.plist"
   perl -0pi -e 's/\n## /\n## '"$1"'\n\n- '"$2"'\n\n## /' "$repo/app/bundle/WhatsNew.md"

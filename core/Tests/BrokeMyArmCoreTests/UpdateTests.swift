@@ -146,6 +146,16 @@ struct UpdateTests {
         #expect(try await newest().version == "0.5")
     }
 
+    /// With such a repo, Git once started one fetch inside the other until the Mac ran out
+    /// of processes.
+    @Test func aRepoWithoutHistory() async throws {
+        try repo.release("0.5", news: ["Games start faster."])
+        try repo.forgetHistory()
+        let update = try await newest()
+        #expect(update.version == "0.5" && update.news == ["Games start faster."])
+        #expect(try await updater.install(update, inFront: false).result == .installed)
+    }
+
     @Test func programsThatCannotBeUpdated() async throws {
         func isUnavailable(_ updater: Updater) async -> Bool {
             do { _ = try await updater.check() } catch CoreError.updateUnavailable { return true } catch {}

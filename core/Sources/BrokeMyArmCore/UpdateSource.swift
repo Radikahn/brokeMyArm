@@ -233,9 +233,14 @@ struct RepoUpdates: UpdateSource {
         // connection counts as none.
         let options = ["-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "advice.detachedHead=false", "-c", "http.lowSpeedLimit=100", "-c", "http.lowSpeedTime=30"]
         var environment = Self.environment, lines: [String] = []
-        // What isn't in the clone counts as unknown, instead of being fetched.
-        if arguments.first == "cat-file" { environment["GIT_NO_LAZY_FETCH"] = "1" }
-        let status = try await LineReader.run(URL(filePath: "/usr/bin/git"), options + arguments, environment: environment, directory: folder, endsChildren: true) { lines.append($0) }
+        // The clone has no contents of files, and Git fetches what it misses. Only these two
+        // need that. Elsewhere, what is missing counts as unknown.
+        if !["show", "checkout"].contains(arguments.first) { environment["GIT_NO_LAZY_FETCH"] = "1" }
+        // A fetch can miss something too, and then it starts another one, without an end:
+        // that once used up all the processes that this Mac allows. So Git gets a limit.
+        let limit = Int(proc_listallpids(nil, 0)) + 200
+        let status = try await LineReader.run(URL(filePath: "/bin/bash"), ["-c", "ulimit -u \(limit) 2>/dev/null; exec /usr/bin/git \"$@\"", "git"] + options + arguments,
+                                              environment: environment, directory: folder, endsChildren: true) { lines.append($0) }
         try Task.checkCancellation()
         return (status, lines)
     }

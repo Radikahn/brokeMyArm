@@ -81,11 +81,16 @@ server_dir=$servers/$(printf 'server-%x-%x' "$device" "$inode")
 # their place, so nothing that decides what runs next may be in one. A path that
 # leads through a link isn't the folder that someone chose.
 tool=$(realdir "$(dirname "$0")")
+# What signs BrokeMyArm (app/signing-identity.sh). A program that can read it could make
+# another that macOS takes for BrokeMyArm, so it stays closed whatever else is opened.
+signing=${BMA_SIGNING:-$HOME/Library/Application Support/BrokeMyArm Signing}
+if [ -d "$signing" ]; then signing=$(realdir "$signing"); fi
+
 writable=()
 for dir in ${writes[@]+"${writes[@]}"}; do
   real=$(realdir "$dir")
   [ "$real" = "$dir" ] || refuse "$dir is really $real"
-  for other in "$engine" "$run" "$servers" "$tool" ${writable[@]+"${writable[@]}"}; do
+  for other in "$engine" "$run" "$servers" "$tool" "$signing" ${writable[@]+"${writable[@]}"}; do
     if within "$other" "$real" || within "$real" "$other"; then refuse "$real can't be a folder to write to, because of $other"; fi
   done
   writable+=("$real")
@@ -139,6 +144,7 @@ EOF
       parent=$(dirname "$parent")
     done
   done
+  echo "(deny file-read* file-write* (subpath $(quote "$signing")))"
   [ -z "$internet" ] || internet_profile
   # Wine's programs find their server by two names, made from the prefix's device and
   # inode. Through the second one they get memory with everything that threads wait

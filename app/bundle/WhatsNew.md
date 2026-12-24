@@ -1,0 +1,8 @@
+# What's new
+
+What people notice about each version, the newest first. The app shows the lines that an update adds, so write each for somebody who doesn't program: one short sentence on one line, about what they can do now.
+
+## 0.4
+
+- BrokeMyArm can update itself: choose Check for Updates in the BrokeMyArm menu, or ask an assistant.
+- macOS remembers the permissions you gave BrokeMyArm when it's updated.

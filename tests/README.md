@@ -4,6 +4,7 @@
 |---|---|
 | `tests/run-probes.sh ENGINE_DIR` | An engine: Direct3D, windows and both sandbox tests |
 | `tests/sandbox-breakout-test.sh [--internet]` | That nothing gets out of the sandbox, also through a folder it may write to, or with the internet. Needs no engine and opens no window |
+| `tests/signing-key-test.sh` | That a sandboxed program can't read the key that BrokeMyArm is signed with, or sign with it. Needs no engine and opens no window |
 | `tests/engine-install-test.sh` | That installing a ready-made engine leaves nothing half done: cancelled, offline, a full disk, a wrong checksum, killed, two at once. Needs no engine, opens no window and downloads nothing |
 | `tests/launcher-test.sh ENGINE_DIR [32\|64] [--sandbox]` | An engine with a pretend game launcher: updates, services, HTTPS, downloads, starting a game. Also inside the sandbox with internet |
 | `tools/test-turn tests/chromium-test.sh ENGINE_DIR [steam\|ea\|separate]...` | An engine with real Chromium, as built into launchers: its page, clicks, typing, resizing, a second window. Downloads a pinned sample once |

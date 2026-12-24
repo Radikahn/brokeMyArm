@@ -73,7 +73,9 @@ extension BottleStore {
         running(bottle.settings.games, in: bottle, activity: activity, processes: processes)
     }
 
-    func running(_ games: [Game], in bottle: Bottle, activity: BottleActivity, processes: [BottleProcess]?) -> Set<Game.ID> {
+    /// - Parameter countsHandOver: Whether a program that has ended counts too, because it
+    ///   may have started what runs now.
+    func running(_ games: [Game], in bottle: Bottle, activity: BottleActivity, processes: [BottleProcess]?, countsHandOver: Bool = true) -> Set<Game.ID> {
         guard case .running(let session) = activity, !games.isEmpty else { return [] }
         let paths = bottle.paths
         let programs = (processes ?? self.processes(in: bottle.id)).filter { !$0.isPartOfWindows }
@@ -87,7 +89,7 @@ extension BottleStore {
             case .running: true
             case .notStarted: false
             // While a bottle starts or winds down, only parts of Windows run.
-            case .ended: programs.isEmpty || !isOnlyGames
+            case .ended: countsHandOver && (programs.isEmpty || !isOnlyGames)
             }
         }.map(\.id))
     }

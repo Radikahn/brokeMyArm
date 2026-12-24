@@ -16,6 +16,7 @@ public enum CoreError: Error, Equatable, Sendable {
     case noPrograms(folder: String)
     case notEnoughSpace(needed: Int64, available: Int64)
     case gameNotFound(bottle: String)
+    case gameRunning(name: String)
     case gameNotMovable(name: String, reason: String)
     case snapshotNotFound
     /// Without a period at the end.
@@ -103,6 +104,8 @@ extension CoreError: LocalizedError, CustomStringConvertible {
             "There isn't enough free space. This needs \(needed.formatted(.byteCount(style: .file))), and \(available.formatted(.byteCount(style: .file))) is free."
         case .gameNotFound(let bottle):
             "This game isn't in the bottle \"\(bottle)\" any more."
+        case .gameRunning(let name):
+            "\"\(name)\" is already running, and two at once could spoil its saved games. Quit it first, or stop its bottle."
         case .gameNotMovable(let name, let reason):
             "\"\(name)\" can't be moved: \(reason)."
         case .snapshotNotFound:

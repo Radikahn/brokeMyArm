@@ -1,4 +1,4 @@
-import BrokeMyArmCore
+@testable import BrokeMyArmCore
 import BrokeMyArmTestSupport
 import Foundation
 import Testing
@@ -140,6 +140,24 @@ struct ToolTests {
         _ = try await test.person(says: true)
         #expect(try await stopped["result"]?["was_running"] == true)
         #expect(try await test.call("get_game", ["game": "Tiny Orbit"])["last_run"]?["ended"] == "ended, and its log shows no crash")
+    }
+
+    /// The tool looks before it starts the game, but the person can press Play right after that.
+    @Test func aGameThatSomeoneStartsAtTheSameMoment() async throws {
+        let test = try await TestServer(), prefix = test.store.paths(test.ref.bottle).prefix.path
+        let (_, lock) = try await test.store.lock(test.ref.bottle)
+        let playing = try await test.call("play_game", ["game": "Tiny Orbit", "watch_seconds": 0])
+        #expect(playing["state"] == "working")
+        // Long enough for it to get as far as the lock.
+        try await Task.sleep(for: .milliseconds(300))
+        test.test.wine.state.withLock {
+            $0.servers = [prefix]
+            $0.processes[prefix] = [BottleProcess(pid: 1, started: .now, program: #"C:\Games\Tiny Orbit\orbit.exe"#)]
+        }
+        lock.release()
+        let message = try await test.error("wait_for_job", ["job": playing["job"]!, "seconds": 30])
+        #expect(message.contains("already running") && message.contains("stop_bottle"))
+        #expect(test.test.wine.state.withLock { $0.programs.isEmpty })
     }
 
     @Test func stoppingIsntACrash() async throws {

@@ -402,7 +402,10 @@ struct GameCommand: AsyncParsableCommand {
     struct Play: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Play a game with its settings.",
-            discussion: "Waits until it ends and says what happened if it didn't go well. `bma stop BOTTLE` ends it.")
+            discussion: """
+                Waits until it ends and says what happened if it didn't go well. `bma stop BOTTLE` ends it. \
+                If the game already runs, it isn't started again and the exit code is 125.
+                """)
         @Argument(help: "The game's name.") var game: String
         @Option(help: "The bottle it's in, when several games have this name.") var bottle: String?
         @Flag(help: "Log more, to find out why something fails. This can slow the game down a lot.") var detailedLog = false

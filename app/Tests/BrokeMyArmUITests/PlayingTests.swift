@@ -88,6 +88,23 @@ struct PlayingTests {
         #expect(later.state(of: try #require(later.entry(ref))) == .stopped)
     }
 
+    /// `bma` started it a moment ago, and the app hasn't noticed yet.
+    @Test func aGameThatSomethingElseJustStarted() async throws {
+        let app = try await TestApp(), ref = try await app.game(), model = app.model
+        let game = try #require(model.entry(ref)?.game), prefix = app.test.bottles.paths(ref.bottle).prefix.path
+        _ = try await app.test.runner.launch(game: ref.game, in: ref.bottle)
+        app.test.wine.state.withLock { $0.processes[prefix] = [BottleProcess(pid: 1, started: .now, program: game.program)] }
+        #expect(try app.state(ref) == .stopped)
+        await model.play(ref)
+        #expect(app.test.wine.state.withLock { $0.programs.count } == 1)
+        #expect(try app.state(ref) == .running && model.reports.isEmpty && model.notice == nil)
+        // The app explains its end all the same.
+        app.test.wine.state.withLock { $0.processes = [:] }
+        try app.end(.exited(5), in: ref, log: Self.crash)
+        await model.refresh()
+        try await eventually("a report") { model.reports[ref]?.outcome == .crashed }
+    }
+
     @Test func anotherProgramInTheBottle() async throws {
         let app = try await TestApp(), ref = try await app.game(), model = app.model
         let tool = URL(filePath: try app.test.program("tools/tool.exe"))

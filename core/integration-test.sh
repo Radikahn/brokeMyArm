@@ -229,6 +229,7 @@ for bits in 32 64; do
   sleep 3
   check "$bits-bit game runs in a desktop" pgrep -qf "explorer(\.exe)? /desktop=TEST-do-not-play-$bits,1280x720 C:"
   check "$bits-bit game is still running" wait_for_game "$game" running
+  expect "$bits-bit game isn't started a second time" 125 "is already running" "$bma" game play "$game"
   expect "$bits-bit game is stopped" 0 "Stopped" "$bma" stop "$game"
   wait "$player" 2>/dev/null || true
   check "$bits-bit game shows as stopped" wait_for_game "$game" stopped

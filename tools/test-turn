@@ -20,6 +20,8 @@ set -euo pipefail
 usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 
 # One place per user, also for tests that set BMA_CACHE or HOME to a scratch folder.
+# Other projects on this Mac share the lock, see "What other programs rely on" in
+# tests/README.md.
 turn=$(getconf DARWIN_USER_CACHE_DIR)brokemyarm-test-turn
 holder() { head -1 "$turn.holder" 2>/dev/null || echo "another test"; }
 # Whoever waits for the owner has the turn already, but hasn't started a game yet.

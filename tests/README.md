@@ -15,7 +15,7 @@
 | `tools/test-turn tests/display-test.sh ENGINE_DIR` | That the display stays on while a game is in front, but not for its launcher. Takes the focus, so it only runs when nobody has used the Mac for five minutes |
 | `tests/avx-test.sh ENGINE_DIR` | That a program sees AVX only if it's asked for, and keeps its values in those registers. Opens no window |
 | `engine/window-test/*.sh ENGINE_DIR` | What macOS shows of a window: scaling, pictures from another process, flashing. See [engine/README.md](../engine/README.md) |
-| `tests/test-turn-test.sh` | That turns run one at a time and wait while the owner plays, and what `--status` says. Uses a copy of `tools/test-turn` with a lock of its own, so it's never in the way. Needs no engine and opens no window |
+| `tests/test-turn-test.sh` | That turns run one at a time and wait while the owner plays and for others who share the lock, and what `--status` says. Uses a copy of `tools/test-turn` with a lock of its own, so it's never in the way. Needs no engine and opens no window |
 | `tests/quiet-mac-test.sh` | That our builds pause during a speed test and always go on afterwards, also when it gets killed. Needs no engine and opens no window |
 | `tests/speed-test-test.py` | That `tools/speed-test` tells a real difference from chance, and what disturbs a run. Needs no engine and opens no window |
 | `tests/speed/where.py check --engine ENGINE_DIR` | That `where.py`, below, is right about a program that knows its own answer. Opens no window |
@@ -135,6 +135,16 @@ and `--out` can't be inside the run directory.
   appear or disappear.
 - It doesn't say how fast a program runs, which is what [speed-test](#speed-test) is for,
   and it doesn't record sound.
+
+## What other programs rely on
+
+Programs outside this repo use these tools too, some of them an older copy, and they share this Mac's test turns with us. Adding something is fine. Before you change or remove any of this, tell the owner, so that those programs can follow:
+
+- **`tools/game-test run`:** its options and exit codes, and that its first line is `report: DIR`. Also the names of the files in that folder.
+- **`report.json`:** `outcome` with `state`, `exit_code`, `error` and `fault`; `pictures` with `label`, `path`, `width`, `height`, `at_ms` and `source`; `keys`, `graphics.frames` and `warnings`.
+- **`events.log`:** the `frames` events with `pid`, `api`, `count` and `at_ms`. Others read them while the program runs, in the folder `bma-session-*` of the run directory.
+- **`tools/test-turn`:** a turn is an exclusive `flock` on `brokemyarm-test-turn.lock` in the folder that `getconf DARWIN_USER_CACHE_DIR` names. Others take the same lock shared, so that several silent test games run at once, but never during a turn of ours. The first line of `brokemyarm-test-turn.holder` beside it says who has the turn, and `--status` always prints one line.
+- **`bma game play`** and the [tools for assistants](../core/README.md#tools-for-assistants).
 
 ## Engine limits you will meet
 

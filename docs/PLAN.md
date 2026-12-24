@@ -2,7 +2,7 @@
 
 ## Goal
 
-Play Need for Speed: Most Wanted (2012) on an Apple silicon Mac, then mod it. The way there is an open source app that does what CrossOver does: install Windows programs into isolated environments ("bottles"), run them with sensible settings, and let people change those settings per game.
+Play Need for Speed: Most Wanted (2012) on an Apple silicon Mac. The way there is an open source app that does what CrossOver does: install Windows programs into isolated environments ("bottles"), run them with sensible settings, and let people change those settings per game. Modding the game comes later, as a project of its own.
 
 For now the only user is the repo owner. It becomes a public open source project later.
 
@@ -86,10 +86,24 @@ Hot Pursuit Remastered itself hasn't been measured, because it only starts throu
 
 **Later:**
 
-13. **Mods for Most Wanted.** This is what the owner wants to do with it. Files that replace the game's own, DLLs such as an ASI loader's `dinput8.dll`, and mod tools in the game's bottle. Snapshots already are the way back.
-14. **More with launchers.** A button that gives a launcher a game that is already on the Mac, which takes [commands](launchers.md#a-game-that-is-already-on-the-mac) so far. A try of GOG Galaxy, the Epic Games Launcher, Ubisoft Connect and Battle.net.
-15. **Breadth.** DXVK, D3DMetal import, Silent Hill 2, packaged builds.
-16. **An ARM64 engine of our own,** before macOS 28. [What it would take](arm64-engine.md#an-arm64-engine-of-our-own) starts with a permission from Apple.
+13. **More with launchers.** A button that gives a launcher a game that is already on the Mac, which takes [commands](launchers.md#a-game-that-is-already-on-the-mac) so far. A try of GOG Galaxy, the Epic Games Launcher, Ubisoft Connect and Battle.net.
+14. **Breadth.** DXVK, D3DMetal import, Silent Hill 2, packaged builds.
+15. **An ARM64 engine of our own,** before macOS 28. [What it would take](arm64-engine.md#an-arm64-engine-of-our-own) starts with a permission from Apple.
+
+**Mods for Most Wanted** aren't on this list: the owner wants to start them later, as a new project. What this app already has for them: DLLs that replace the game's own, such as an ASI loader's `dinput8.dll`, other programs in the game's bottle, and snapshots as the way back.
+
+### Smaller fixes for later
+
+What the owner wants to try later, one small fix at a time. Ask them before you start one. Smaller faults that we know of are under [Left over](#left-over).
+
+- **Reverberation in Most Wanted, with [x87sidecar](https://github.com/athei/x87sidecar).** With Reverberation on, three quarters of the game's sound [repeats on our engine](arm64-engine.md#reverberation), so its recipe turns the setting off. We think the reason is old floating point code (x87), which Rosetta is slow at: 1,300 ns for one sample of a reverberation in a small program. Mach9 needs 23 ns, and the game's sound is right there. x87sidecar is a small helper that runs such code faster for programs in Rosetta. Nobody has tried it here.
+  1. Ask the owner before the download. On 23 December 2026 they said: not now. It's version 1.9.1, `x87sidecar.tar.xz`, 182,240 bytes, SHA-256 `e18d1c2443f1440ae5a8e137dd0c85ec33e53506b67604675826094122106615`.
+  2. Try it with the scene `x87-32` of `tools/speed-test`, and with Wine's own floating point tests, because it calculates less exactly than the original.
+  3. Make it work in the sandbox, for one bottle and only while the game runs. Its way called `--cooperative` needs no password and no special rights, but Wine has to start it, so our Wine needs a change.
+  4. Drive for ten minutes with Reverberation on and count the repeated sounds.
+  5. Then make it a setting of each game, off by default, in the app, `bma` and the MCP server.
+
+  The same kind of code is the next that could [hold the game's frames up](most-wanted-speed.md#what-is-left), so a race with many cars may gain from it too. The other way is to offer Mach9 as the engine of a single game.
 
 ### Left over
 
@@ -104,7 +118,6 @@ Still open:
 
 - **Needs a person or the display:** see [What to check in person](#what-to-check-in-person).
 - **GOG Galaxy, the Epic Games Launcher, Ubisoft Connect and Battle.net** haven't been tried. See [launchers.md](launchers.md#setting-one-up).
-- **Most Wanted with Reverberation on** repeats its sounds on our engine, so its recipe turns the setting off. A reverberation like that calculates with the old floating point unit (x87), and Rosetta is slow at it: 1,300 ns for each sample in a small program, and 23 ns on Mach9, where the game's sound is right. Two ways are open: offer Mach9 as the engine of a single game, or try [x87sidecar](https://github.com/athei/x87sidecar), a helper that does this for programs in Rosetta.
 - **Hot Pursuit Remastered** crashes as it quits, each time at the same place and after it has saved, so nothing is lost.
 - **`tools/game-test`** doesn't record sound or test full screen. Nobody has needed it enough to build it.
 - **Keys sent into Wine** during a `tools/game-test` run with the screen locked didn't reach the game, and we don't know why.

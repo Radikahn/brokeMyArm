@@ -9,6 +9,8 @@
  *   --exit-code N   exit with this code
  *   --crash-at N    write through a null pointer after N seconds
  *   --hang-at N     stop presenting and never exit after N seconds
+ *   --pause-at N    stand still after N seconds, for as many seconds as --pause-for says. Its
+ *                   own time stands still too, like that of a game that loads something
  *   --until-a       exit once A is pressed on a controller. Like many games, it only asks
  *                   for that while its window is in front
  *   --spawn         start a copy of itself without --spawn, then exit
@@ -33,7 +35,7 @@
 static const RECT orange_rect = {16, 16, 96, 64};
 static const RECT green_rect = {224, 176, 304, 224};
 
-static double seconds = 6, switch_at = -1, crash_at = -1, hang_at = -1;
+static double seconds = 6, switch_at = -1, crash_at = -1, hang_at = -1, pause_at = -1, pause_for;
 static int exit_code, spawn;
 static HWND window_of_ours;
 static DWORD(WINAPI *ask_controller)(DWORD, XINPUT_STATE *);
@@ -75,6 +77,8 @@ static HWND open_window(int argc, char **argv, const char *title)
     switch_at = number(argc, argv, "--switch-at", -1);
     crash_at = number(argc, argv, "--crash-at", -1);
     hang_at = number(argc, argv, "--hang-at", -1);
+    pause_at = number(argc, argv, "--pause-at", -1);
+    pause_for = number(argc, argv, "--pause-for", 0);
     exit_code = (int)number(argc, argv, "--exit-code", 0);
     spawn = option(argc, argv, "--spawn");
     if (spawn) {
@@ -125,6 +129,12 @@ static int frame_loop(int (*frame)(DWORD background))
             printf("hanging\n");
             fflush(stdout);
             for (;;) Sleep(1000);
+        }
+        if (pause_at >= 0 && t >= pause_at) {
+            ULONGLONG since = GetTickCount64();
+            Sleep((DWORD)(pause_for * 1000));
+            start += GetTickCount64() - since;
+            pause_at = -1;
         }
         if (!frame(switch_at >= 0 && t >= switch_at ? BACKGROUND2 : BACKGROUND)) {
             printf("FAIL frame\n");

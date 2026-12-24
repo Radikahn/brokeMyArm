@@ -16,6 +16,34 @@ static int silent;
 static ULONGLONG elapsed(void) { return GetTickCount64() - start_ms; }
 ULONGLONG bma_elapsed(void) { return elapsed(); }
 
+/* ---- the clock ---------------------------------------------------------- */
+
+/* What keys, the controller and pictures at set times go by. With --longest-frame it goes
+ * on with each frame, by the time since the one before but by no more than that. So nothing
+ * is due while the program stands still. */
+static LONGLONG longest_frame, ticks_per_ms;  /* longest_frame is 0 without that option */
+static ULONGLONG first_frame_at;              /* --first-frame-at in ms, 0 without that option */
+static volatile LONG frame_clock = -1;        /* in ms, at the last frame; -1 before the first */
+
+ULONGLONG bma_clock(void)
+{
+    LONG at = frame_clock;
+    return at < 0 ? elapsed() : (ULONGLONG)at;
+}
+
+/* Call this for each frame, from one thread at a time. */
+static void move_clock(void)
+{
+    static LONGLONG clock, last;
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now); /* GetTickCount64 is too coarse for single frames */
+    LONGLONG passed = now.QuadPart - last;
+    if (last) clock += passed < longest_frame ? passed : longest_frame;
+    else clock = (first_frame_at ? first_frame_at : elapsed()) * ticks_per_ms;
+    last = now.QuadPart;
+    frame_clock = (LONG)(clock / ticks_per_ms);
+}
+
 /* ---- vtable patching ---------------------------------------------------- */
 
 static CRITICAL_SECTION patch_lock;
@@ -386,9 +414,9 @@ static void save_rgb(const char *label, const char *source, const char *api,
     int ok = write_png(path, rgb, width, height);
     bma_event(session,
               "{\"event\":\"picture\",\"pid\":%lu,\"file\":\"%s\",\"label\":\"%s\",\"source\":\"%s\","
-              "\"api\":\"%s\",\"width\":%d,\"height\":%d,\"at_ms\":%llu,\"saved\":%s}",
+              "\"api\":\"%s\",\"width\":%d,\"height\":%d,\"at_ms\":%llu,\"clock_ms\":%llu,\"saved\":%s}",
               (unsigned long)GetCurrentProcessId(), name, label, source, api, width, height, elapsed(),
-              ok ? "true" : "false");
+              bma_clock(), ok ? "true" : "false");
 }
 
 static float half_to_float(unsigned short h)
@@ -496,6 +524,24 @@ static volatile LONG frames;
 static ULONGLONG last_present_ms;
 static const char *present_api = "";
 
+#define MAX_SHOTS 64
+static ULONGLONG shots[MAX_SHOTS];
+static int nshots, next_shot;
+
+/* Whether the next picture at a set time is due, and its label. Call with capture_lock held. */
+static int shot_due(char label[32])
+{
+    if (next_shot >= nshots || bma_clock() < shots[next_shot]) return 0;
+    snprintf(label, 32, "t%llums", shots[next_shot++]);
+    return 1;
+}
+
+static void report_frames(LONG count)
+{
+    bma_event(session, "{\"event\":\"frames\",\"pid\":%lu,\"api\":\"%s\",\"count\":%ld,\"at_ms\":%llu,\"clock_ms\":%llu}",
+              (unsigned long)GetCurrentProcessId(), present_api, count, elapsed(), bma_clock());
+}
+
 void bma_present_begin(bma_present *p, const char *api)
 {
     ULONG_PTR depth = (ULONG_PTR)TlsGetValue(depth_slot);
@@ -513,12 +559,15 @@ void bma_present_begin(bma_present *p, const char *api)
                   (unsigned long)GetCurrentProcessId(), api, elapsed(),
                   GetModuleHandleW(L"winemetal.dll") ? "true" : "false",
                   GetModuleHandleW(L"wined3d.dll") ? "true" : "false");
-    if (!want.pending) return;
+    if (!want.pending && !longest_frame) return;
     EnterCriticalSection(&capture_lock);
+    if (longest_frame) move_clock();
     if (want.pending) {
         want.pending = 0;
         p->capture = 1;
         memcpy(p->label, want.label, sizeof p->label);
+    } else if (longest_frame) {
+        p->capture = shot_due(p->label);
     }
     LeaveCriticalSection(&capture_lock);
 }
@@ -667,10 +716,6 @@ static int something_to_picture(void)
     return w != NULL;
 }
 
-#define MAX_SHOTS 64
-static ULONGLONG shots[MAX_SHOTS];
-static int nshots, next_shot;
-
 static void ask_for_picture(const char *label)
 {
     EnterCriticalSection(&capture_lock);
@@ -704,15 +749,17 @@ static DWORD WINAPI watch(void *unused)
     unsigned long last_request = 0;
     LONG reported = 0;
     for (unsigned tick = 0;; tick++) {
-        /* Keys are due to the millisecond, everything else can wait. */
-        ULONGLONG key = frames ? bma_next_key() : ~0ull, at = elapsed();
-        Sleep(key <= at ? 1 : key - at < 100 ? (DWORD)(key - at) : 100);
+        /* Keys are due to the millisecond, everything else can wait. With --longest-frame
+         * the clock may stand still right before one. */
+        ULONGLONG key = frames ? bma_next_key() : ~0ull, at = bma_clock();
+        DWORD wait = key <= at ? 1 : key - at < 100 ? (DWORD)(key - at) : 100;
+        Sleep(longest_frame && wait < 5 ? 5 : wait);
 
-        if (!want.pending && next_shot < nshots && elapsed() >= shots[next_shot]) {
-            char label[32];
-            snprintf(label, sizeof label, "t%llums", shots[next_shot++]);
-            ask_for_picture(label);
-        }
+        /* With --longest-frame, the frame that comes at the right time sees to this. */
+        char due[32];
+        EnterCriticalSection(&capture_lock);
+        if (!want.pending && !(longest_frame && frames) && shot_due(due)) ask_for_picture(due);
+        LeaveCriticalSection(&capture_lock);
         /* A request stays unanswered until there is something to picture: this
          * process may still be starting, or may only be starting another one. */
         unsigned long request = read_request();
@@ -739,15 +786,14 @@ static DWORD WINAPI watch(void *unused)
         if (frames && (bma_has_keys() || bma_pad_waits())) {
             HWND w = NULL;
             EnumWindows(largest_window, (LPARAM)&w);
-            if (w) bma_press_keys(session, w, elapsed());
+            if (w) bma_press_keys(session, w);
             if (w && bma_pad_waits()) bma_bring_to_front(w);
         }
 
         if (tick % 5 == 0) EnumWindows(report_window, 0);
         if (tick % 10 == 0 && frames != reported) {
             reported = frames;
-            bma_event(session, "{\"event\":\"frames\",\"pid\":%lu,\"api\":\"%s\",\"count\":%ld,\"at_ms\":%llu}",
-                      (unsigned long)GetCurrentProcessId(), present_api, reported, elapsed());
+            report_frames(reported);
         }
     }
     return 0;
@@ -774,6 +820,8 @@ static void read_settings(void)
         if (!strncmp(line, "key=", 4)) bma_add_key(line + 4);
         if (!strncmp(line, "pad=", 4)) bma_add_pad(line + 4);
         if (!strncmp(line, "silent=1", 8)) silent = 1;
+        if (!strncmp(line, "longest_frame_ms=", 17)) longest_frame = strtoull(line + 17, NULL, 10) * ticks_per_ms;
+        if (!strncmp(line, "first_frame_ms=", 15)) first_frame_at = strtoull(line + 15, NULL, 10);
     }
     fclose(f);
 }
@@ -781,9 +829,7 @@ static void read_settings(void)
 BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, void *reserved)
 {
     (void)reserved;
-    if (reason == DLL_PROCESS_DETACH && frames)
-        bma_event(session, "{\"event\":\"frames\",\"pid\":%lu,\"api\":\"%s\",\"count\":%ld,\"at_ms\":%llu}",
-                  (unsigned long)GetCurrentProcessId(), present_api, frames, elapsed());
+    if (reason == DLL_PROCESS_DETACH && frames) report_frames(frames);
     if (reason != DLL_PROCESS_ATTACH) return TRUE;
 
     self = instance;
@@ -799,6 +845,9 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, void *reserved)
         for (int k = 0; k < 8; k++) c = c & 1 ? 0xedb88320u ^ (c >> 1) : c >> 1;
         crc_table[i] = c;
     }
+    LARGE_INTEGER per_second;
+    QueryPerformanceFrequency(&per_second);
+    ticks_per_ms = per_second.QuadPart / 1000;
     read_settings();
 
     wchar_t exe[BMA_PATH];

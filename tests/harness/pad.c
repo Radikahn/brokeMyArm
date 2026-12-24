@@ -52,7 +52,7 @@ static void move(const char *control, double value)
  * those that were due while it was loading. */
 static void go_on(void)
 {
-    ULONGLONG now = bma_elapsed();
+    ULONGLONG now = bma_clock();
     if (tapped) {
         if (now < tap_end) return;
         move(tapped, 0);
@@ -64,15 +64,15 @@ static void go_on(void)
             tapped = control;
             tap_end = now + TAP_MS;
         }
-        bma_event(session, "{\"event\":\"pad\",\"pid\":%lu,\"what\":\"%s\",\"control\":\"%s\",\"value\":%g,\"due_ms\":%llu,\"at_ms\":%llu}",
-                  (unsigned long)GetCurrentProcessId(), what, control, steps[next_step].value, steps[next_step].due_ms, now);
+        bma_event(session, "{\"event\":\"pad\",\"pid\":%lu,\"what\":\"%s\",\"control\":\"%s\",\"value\":%g,\"due_ms\":%llu,\"at_ms\":%llu,\"clock_ms\":%llu}",
+                  (unsigned long)GetCurrentProcessId(), what, control, steps[next_step].value, steps[next_step].due_ms, bma_elapsed(), now);
         next_step++;
     }
 }
 
 /* Whether a step is due that the program hasn't asked for. Many games don't ask while
  * their window isn't in front. */
-int bma_pad_waits(void) { return next_step < nsteps && bma_elapsed() >= steps[next_step].due_ms; }
+int bma_pad_waits(void) { return next_step < nsteps && bma_clock() >= steps[next_step].due_ms; }
 
 /* ---- XInput's functions --------------------------------------------------- */
 

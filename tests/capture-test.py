@@ -456,6 +456,40 @@ def no_pad(suite):
         check(f"controller {n}: 1167" in report["output"], report["output"])
 
 
+def standing_still(bits):
+    """The program stands still for six seconds, and its own time does too."""
+    def run(suite):
+        # As in `timed`, leave several seconds for a slow start.
+        report = suite.run(f"d3d9-{bits}", ["--pause-at", "2", "--pause-for", "6", "--switch-at", "7.5", "--until-a", "--seconds", "20"],
+                           ["--desktop", "640x480", "--longest-frame", "300", "--shot-at", "1,7.5,7.6,13", "--key", "7.6:tap:F5",
+                            "--pad", "14:tap:A"])
+        check(not report["warnings"], f"warnings: {report['warnings']}")
+        pictures = report["pictures"]
+        check([p["label"] for p in pictures] == ["t1000ms", "t7500ms", "t7600ms", "t13000ms"], f"pictures: {pictures}")
+        for picture, background in zip(pictures, (BACKGROUND, BACKGROUND, BACKGROUND, BACKGROUND2)):
+            check_pattern(picture_of(report, picture["label"])[0], background)
+        check(pictures[0]["at_ms"] - pictures[0]["clock_ms"] < 500, f"not on time before the pause: {pictures[0]}")
+        for step, due in [*zip(pictures[1:], (7500, 7600, 13000)), (report["keys"][0], 7600), (report["pad"][0], 14000)]:
+            check(0 <= step["clock_ms"] - due < 1000, f"not on time after it: {step}")
+            check(5500 < step["at_ms"] - step["clock_ms"] < 7500, f"the pause didn't count as 300 ms: {step}")
+
+    return run
+
+
+def first_frame(suite):
+    """However long the start took, it's 20 s at the first frame, so 21 s come one second later."""
+    report = suite.run("d3d9-64", ["--seconds", "4"], ["--longest-frame", "1000", "--first-frame-at", "20000", "--shot-at", "21"])
+    picture_of(report, "t21000ms")
+    picture = report["pictures"][0]
+    check(0 <= picture["clock_ms"] - 21000 < 1000 and picture["at_ms"] < 15000, f"{picture}")
+
+
+def hang_with_clock(suite):
+    report = suite.run("d3d9-64", ["--hang-at", "1"], ["--time-limit", "8", "--longest-frame", "300", "--shot-at", "5"], expect_exit=2)
+    check(report["outcome"]["state"] == "time_limit", f"{report['outcome']}")
+    check(not report["pictures"] and report["warnings"] == ["no picture at 5 s"], f"{report['pictures']} {report['warnings']}")
+
+
 def desktop_stays(suite):
     run_dir = suite.work / "kept"
     for what in ("in a new prefix", "in the same prefix again"):
@@ -536,6 +570,10 @@ CASES = [
     ("a made-up controller, 64-bit", pad_case(64)),
     ("no controller unless one is made up", no_pad),
     ("a window that has to be in front for a controller", pad_in_window),
+    ("steps that wait while a program stands still, 32-bit", standing_still(32)),
+    ("steps that wait while a program stands still, 64-bit", standing_still(64)),
+    ("steps that wait for a program's first frame", first_frame),
+    ("steps that wait for a program that hangs", hang_with_clock),
     ("a program has ended although Wine's desktop stays", desktop_stays),
     ("exit code", exit_code),
     ("crash", crash),

@@ -12,6 +12,9 @@ struct LibraryView: View {
         Group {
             if !model.hasLoaded {
                 Color.clear
+            } else if count == 0 && model.isWaitingForLaunchers {
+                ContentUnavailableView("Reading your launchers", systemImage: "hourglass",
+                                       description: Text("If macOS asks whether BrokeMyArm may open a disk, choose Allow. The games on it show up then."))
             } else if count == 0 && model.damaged.isEmpty {
                 EmptyLibrary(model: model)
             } else {

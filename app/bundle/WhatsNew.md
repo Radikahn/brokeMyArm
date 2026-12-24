@@ -6,3 +6,4 @@ What people notice about each version, the newest first. The app shows the lines
 
 - BrokeMyArm can update itself: choose Check for Updates in the BrokeMyArm menu, or ask an assistant.
 - macOS remembers the permissions you gave BrokeMyArm when it's updated.
+- BrokeMyArm opens and can be used at once, also while macOS asks whether it may read an external disk.

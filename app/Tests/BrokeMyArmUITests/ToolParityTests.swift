@@ -52,7 +52,7 @@ struct ToolParityTests {
         "refresh": .none("Tools read the disk each time."),
         "retry": .none("The same tool can be called again."),
         "setAssistants": .none("Only the person decides what assistants may do."),
-        "start": .none("The app's own refreshing."),
+        "start": .none("The app's own refreshing."), "launch": .none("What the app does when it starts."),
         "lookForUpdate": .tool("update_app"), "checkForUpdates": .tool("update_app"), "installUpdate": .tool("update_app"),
         "cancelUpdate": .tool("cancel_job"),
         "showUpdate": .none("Opens the window about an update."), "closeUpdate": .none("Closes that window."),

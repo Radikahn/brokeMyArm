@@ -89,14 +89,7 @@ open class AppDelegate: NSObject, NSApplicationDelegate {
     open class func makeModel() -> AppModel { fatalError("a subclass makes the model") }
 
     open func applicationDidFinishLaunching(_ notification: Notification) {
-        Task {
-            await model.reloadEngines()
-            await model.refresh()
-            // A new version that gets this far works. See `UpdateHelper`.
-            model.workspace.updater.reportStart()
-            model.adoptRunningGames()
-            model.start()
-        }
+        Task { await model.launch() }
     }
 
     public func applicationDidBecomeActive(_ notification: Notification) { Task { await model.reloadEngines() } }

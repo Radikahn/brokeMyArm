@@ -22,6 +22,8 @@ struct TestApp {
     static func model(_ test: TestWorkspace) -> AppModel {
         let model = AppModel(workspace: test.workspace)
         model.launcherCheck = .milliseconds(5)
+        // Other tests may keep this Mac busy.
+        model.launcherPatience = .seconds(60)
         return model
     }
 

@@ -3,8 +3,9 @@
 
     tests/capture-test.py ENGINE_DIR [NAME...]
 
-The "matcher", "folders" and "stopping" cases need no Wine. The others open small
-windows for a few seconds each. Names limit it to matching cases.
+The "matcher", "folders" and "stopping" cases need no Wine. Of the others, "events"
+and "Wine's desktop" open no window, and the rest open small ones for a few seconds
+each. Names limit it to matching cases.
 Prints one line per case:
 
     PASS
@@ -50,6 +51,8 @@ PROGRAMS = {
     "d3d10": ("window_d3d10.c", ["-ld3d10", "-ldxgi"], (32, 64)),
     "d3d11": ("window_d3d11.c", ["-ld3d11", "-ldxgi"], (32, 64)),
     "gdi": ("window_gdi.c", [], (32,)),
+    "events": ("writes_events.c", ["-municode"], (32, 64)),
+    "desktop": ("needs_desktop.c", [], (64,)),
 }
 
 
@@ -412,6 +415,19 @@ def child_case(parent_bits, child_bits):
     return run
 
 
+def events_case(bits):
+    return lambda suite: suite.run(f"events-{bits}")
+
+
+def desktop_stays(suite):
+    run_dir = suite.work / "kept"
+    for what in ("in a new prefix", "in the same prefix again"):
+        out = Path(tempfile.mkdtemp(prefix="desktop-", dir=suite.work))
+        result = subprocess.run(suite.command(out, "desktop-64", [], ["--run-dir", str(run_dir)]), stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, universal_newlines=True, timeout=400)
+        check(result.returncode == 0, f"exit {result.returncode} {what}:\n{result.stdout}")
+
+
 def exit_code(suite):
     report = suite.run("d3d9-64", ["--seconds", "1", "--exit-code", "7"], expect_exit=1)
     check(report["outcome"] == {"state": "exited", "exit_code": 7}, f"{report['outcome']}")
@@ -477,6 +493,9 @@ CASES = [
     ("window picture and dialog text", window_only),
     ("child process, 32 to 64-bit", child_case(32, 64)),
     ("child process, 64 to 32-bit", child_case(64, 32)),
+    ("events from several threads and programs at once, 32-bit", events_case(32)),
+    ("events from several threads and programs at once, 64-bit", events_case(64)),
+    ("a program has ended although Wine's desktop stays", desktop_stays),
     ("exit code", exit_code),
     ("crash", crash),
     ("hang", hang),

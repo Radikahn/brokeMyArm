@@ -27,8 +27,8 @@ static inline void bma_module_dir(HMODULE module, wchar_t *out)
     if (n) out[n - 1] = 0;
 }
 
-/* Appends one line to events.log. Each line is a single WriteFile in append
- * mode, so lines from different processes don't interleave. */
+/* Appends one line to events.log, one at a time: Wine first asks how long the file is
+ * and then writes there, so two threads or programs at once would write to one place. */
 static inline void bma_event(const wchar_t *session, const char *fmt, ...)
 {
     char line[8192];
@@ -41,12 +41,18 @@ static inline void bma_event(const wchar_t *session, const char *fmt, ...)
 
     wchar_t path[BMA_PATH];
     _snwprintf(path, BMA_PATH, L"%ls\\events.log", session);
+    HANDLE turn = CreateMutexW(NULL, FALSE, L"bma-events");
+    /* Whoever is stopped while writing doesn't hold up the others for long. */
+    DWORD got = WaitForSingleObject(turn, 1000);
     HANDLE f = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE,
                            NULL, OPEN_ALWAYS, 0, NULL);
-    if (f == INVALID_HANDLE_VALUE) return;
-    DWORD written;
-    WriteFile(f, line, n, &written, NULL);
-    CloseHandle(f);
+    if (f != INVALID_HANDLE_VALUE) {
+        DWORD written;
+        WriteFile(f, line, n, &written, NULL);
+        CloseHandle(f);
+    }
+    if (got == WAIT_OBJECT_0 || got == WAIT_ABANDONED) ReleaseMutex(turn);
+    CloseHandle(turn);
 }
 
 /* UTF-16 to a quoted JSON string. Truncates rather than overflows. */

@@ -6,7 +6,7 @@ public struct Workspace: Sendable {
     public let bottles: BottleStore
     public let runner: ProgramRunner
     public let engineInstaller: EngineInstaller
-    public let updater: Updater
+    public internal(set) var updater: Updater
     public var recipes: RecipeStore { runner.recipes }
 
     /// - Parameters:

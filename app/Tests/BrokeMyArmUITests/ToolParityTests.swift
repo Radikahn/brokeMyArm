@@ -53,6 +53,9 @@ struct ToolParityTests {
         "retry": .none("The same tool can be called again."),
         "setAssistants": .none("Only the person decides what assistants may do."),
         "start": .none("The app's own refreshing."),
+        "lookForUpdate": .tool("update_app"), "checkForUpdates": .tool("update_app"), "installUpdate": .tool("update_app"),
+        "cancelUpdate": .tool("cancel_job"),
+        "showUpdate": .none("Opens the window about an update."), "closeUpdate": .none("Closes that window."),
     ]
 
     /// What views and models call in `core/` themselves, without `AppModel`.
@@ -77,6 +80,10 @@ struct ToolParityTests {
         "quitGame": .tool("quit_launcher"), "quitLauncher": .tool("quit_launcher"), "launcher": .tool("install_launcher"), "play": .tool("play_game"),
         "answer": .none("Only the person answers."), "pending": .none("The questions that the person answers."),
         "save": .none("Only the person decides what assistants may do."), "settings": .none("The app's settings for assistants."),
+        // The updater. `install` is listed above, with the engines.
+        "check": .tool("update_app"), "whatRuns": .tool("update_app"),
+        "markSeen": .none("Remembers that the person has seen how an update ended."),
+        "reportStart": .none("The new version tells the last step of the update that it started."),
     ]
 
     @Test func everythingTheModelDoes() throws {
@@ -98,7 +105,7 @@ struct ToolParityTests {
     @Test func everythingTheViewsAskTheCore() throws {
         var found: Set<String> = []
         for source in try sources() {
-            let calls = /\b(?:store|runner|assistants|workspace\.(?:bottles|runner|engines|recipes))\.(\w+)\(/.wordBoundaryKind(.simple)
+            let calls = /\b(?:store|runner|assistants|updater|workspace\.(?:bottles|runner|engines|recipes|updater))\.(\w+)\(/.wordBoundaryKind(.simple)
             for match in source.matches(of: calls) { found.insert(String(match.1)) }
         }
         check(found, against: Self.core, "the core")

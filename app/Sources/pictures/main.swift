@@ -65,6 +65,21 @@ func drawAll() async throws {
     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
     let window = NSSize(width: 980, height: 680), tall = NSSize(width: 980, height: 1500)
 
+    // A new version on offer: the line in the library, and the window about it.
+    let newer = try Samples(hasUpdates: true)
+    _ = try await newer.addAll()
+    await newer.model.lookForUpdate()
+    try await draw("9-update-library", size: window, MainView(model: newer.model))
+    for (name, screen): (String, UpdateScreen) in [
+        ("9-update-offer", .offer(PretendUpdates.next)),
+        ("9-update-building", .installing(PretendUpdates.next, .building(0.4))),
+        ("9-update-done", .finished(UpdateOutcome(result: .installed, from: "0.4", update: PretendUpdates.next, asksForPermissions: true))),
+        ("9-update-failed", .failed(title: "BrokeMyArm wasn't updated", message: CoreError.updateUndone(version: "0.5", reason: "it ended right away").description, update: PretendUpdates.next)),
+    ] {
+        newer.model.appUpdates.screen = screen
+        try await draw(name, size: nil, UpdateView(model: newer.model))
+    }
+
     let empty = try Samples()
     await empty.model.reloadEngines()
     await empty.model.refresh()

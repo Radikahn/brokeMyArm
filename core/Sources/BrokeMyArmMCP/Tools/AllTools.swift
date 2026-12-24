@@ -14,6 +14,7 @@ extension Tool {
         snapshots,
         logs,
         engines,
+        updates,
         jobs,
         help,
     ].flatMap { $0 }

@@ -36,6 +36,7 @@ public struct MainView: View {
         .sheet(item: $model.moving) { move in MoveSheet(move: move, model: model) }
         .sheet(item: $model.snapshotSheet) { shown in SnapshotSheet(shown: shown, model: model) }
         .assistantQuestions(model)
+        .onChange(of: model.appUpdates.screen != nil, initial: true) { _, hasSomething in if hasSomething { openWindow(id: "update") } }
         .onOpenURL { url in
             if url.isFileURL {
                 model.startAdding(url)

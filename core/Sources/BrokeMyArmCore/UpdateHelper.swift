@@ -80,10 +80,16 @@ public struct UpdateHelper: Sendable {
             let asksForPermissions = try await swap(plan, hasQuit: &hasQuit)
             finish(plan, .installed, asksForPermissions: asksForPermissions)
         } catch {
-            let problem = error as? Problem ?? Problem(reason: (error as? CoreError)?.description ?? error.localizedDescription)
-            finish(plan, .failed, problem)
+            finish(plan, .failed, problem(from: error))
             if hasQuit { try? await control.open(plan.app, inFront: plan.inFront) }
         }
+    }
+
+    private func problem(from error: any Error) -> Problem {
+        if let problem = error as? Problem { return problem }
+        // The outcome's message puts the same words around the reason once more.
+        if case CoreError.updateFailed(let reason) = error { return Problem(reason: reason) }
+        return Problem(reason: (error as? CoreError)?.description ?? error.localizedDescription)
     }
 
     private func finish(_ plan: UpdatePlan, _ result: UpdateOutcome.Result, _ problem: Problem? = nil, asksForPermissions: Bool = false) {
@@ -108,9 +114,17 @@ public struct UpdateHelper: Sendable {
 
         try requireQuiet()
         let running = control.processes(of: plan.app)
-        for process in running { control.quit(process) }
-        guard await isOver(quitLimit, { control.processes(of: plan.app).isEmpty }) else {
-            throw Problem(reason: "BrokeMyArm didn't quit. It may still be adding or moving a game")
+        // Asked again now and then: a sheet keeps the app open until it has noticed the update.
+        var asked: ContinuousClock.Instant?
+        guard await isOver(quitLimit, {
+            let left = control.processes(of: plan.app)
+            if !left.isEmpty, asked.map({ .now - $0 >= .seconds(1) }) ?? true {
+                for process in left { control.quit(process) }
+                asked = .now
+            }
+            return left.isEmpty
+        }) else {
+            throw Problem(reason: "BrokeMyArm didn't quit. It may still be adding or moving a game, or installing an engine")
         }
         hasQuit = !running.isEmpty
         // A game can start until the app has quit.

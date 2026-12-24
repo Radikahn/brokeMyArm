@@ -23,8 +23,14 @@ public struct Samples {
            "values": [{"value": "0", "label": "Low"}, {"value": "1", "label": "Medium"}, {"value": "2", "label": "High"}]}]}
         """#
 
-    public init(hasEngines: Bool = true) throws {
-        test = try TestWorkspace(engines: hasEngines ? [Self.oldEngine, Self.newEngine] : [], recipe: Self.recipe, launcher: TestLauncher.recipe)
+    /// Where new versions come from. Without it, the app is one that can't update itself.
+    public let updates: PretendUpdates?
+
+    public init(hasEngines: Bool = true, hasUpdates: Bool = false) throws {
+        let updates = hasUpdates ? PretendUpdates() : nil
+        self.updates = updates
+        test = try TestWorkspace(engines: hasEngines ? [Self.oldEngine, Self.newEngine] : [], recipe: Self.recipe, launcher: TestLauncher.recipe,
+                                 updates: updates)
         model = AppModel(workspace: test.workspace)
     }
 

@@ -8,16 +8,18 @@ import Synchronization
 struct Check: Sendable {
     let name: String
     var hasEngines = true
+    /// Whether a new version of the app is on offer.
+    var hasUpdate = false
     /// Runs before the app starts, to fill the library.
     var prepare: @MainActor @Sendable (Samples) async throws -> Void = { _ in }
     let steps: @Sendable (Driver) throws -> Void
 
-    static let all = libraryChecks + playingChecks + settingsChecks + speedChecks + bottleChecks + assistantChecks + folderChecks + storageChecks + snapshotChecks + launcherChecks + engineChecks + helpChecks
+    static let all = libraryChecks + playingChecks + settingsChecks + speedChecks + bottleChecks + assistantChecks + folderChecks + storageChecks + snapshotChecks + launcherChecks + engineChecks + helpChecks + updateChecks
 
     /// Becomes the app. Never returns.
     @MainActor func runInside() -> Never {
         Stage.prepare()
-        TestDelegate.samples = try! Samples(hasEngines: hasEngines)
+        TestDelegate.samples = try! Samples(hasEngines: hasEngines, hasUpdates: hasUpdate)
         Self.current = self
         TestApp.main()
         exit(1)

@@ -24,9 +24,15 @@ public struct UpdateOutcome: Codable, Hashable, Sendable {
     /// Whether the person has seen it in the app.
     public var isSeen = false
 
+    public static let asksAgain = "macOS asks for permissions once more, such as for an external disk."
+
+    public init(id: UUID = UUID(), result: Result, from: String, update: AppUpdate, reason: String? = nil, running: [String]? = nil, asksForPermissions: Bool = false) {
+        (self.id, self.result, self.from, self.update, self.reason, self.running, self.asksForPermissions) = (id, result, from, update, reason, running, asksForPermissions)
+    }
+
     /// For the person, however it ended.
     public var message: String {
-        error?.description ?? "BrokeMyArm \(update.version) is installed." + (asksForPermissions ? " macOS asks for permissions once more, such as for an external disk." : "")
+        error?.description ?? "BrokeMyArm \(update.version) is installed." + (asksForPermissions ? " " + Self.asksAgain : "")
     }
 
     public var error: CoreError? {
@@ -48,14 +54,19 @@ public struct Updater: Sendable {
     let directory: URL
     let source: any UpdateSource
     let bottles: BottleStore
+    /// What was installed when this program started.
+    private let startedCommit: String?
     /// Starts the installed app as an `UpdateHelper`. Tests replace it.
     var startHelper: @Sendable (Updater) async throws -> Void = { try await $0.openHelper() }
+    /// How long to wait for another look for a new version to end. Tests can't wait as long.
+    var patience = Duration.seconds(10)
 
     init(app: URL?, directory: URL, source: any UpdateSource, bottles: BottleStore) {
         self.app = app
         self.directory = directory
         self.source = source
         self.bottles = bottles
+        startedCommit = app.flatMap(InstalledApp.init)?.commit
     }
 
     /// Which app a program updates: the one that it's in.
@@ -104,14 +115,14 @@ public struct Updater: Sendable {
     public var installed: InstalledApp? { app.flatMap(InstalledApp.init) }
 
     /// Whether this program was replaced by an update and only has to start again.
-    public var isOutdated: Bool { installed.map { $0.commit != AppVersion.commit } ?? false }
+    public var isOutdated: Bool { installed.map { $0.commit != startedCommit } ?? false }
 
     /// The newest version, or nil if there is nothing new. Needs the internet and takes
     /// a few seconds.
     @concurrent
     public func check() async throws -> AppUpdate? {
         let installed = try updatable()
-        let lock = try lockForWork()
+        let lock = try await lockForWork()
         defer { lock.release() }
         return try await source.newest(for: installed, in: directory)
     }
@@ -159,7 +170,7 @@ public struct Updater: Sendable {
         let installed = try updatable()
         // Before minutes of work. The helper looks again.
         try requireQuiet()
-        let lock = try lockForWork()
+        let lock = try await lockForWork()
         do {
             defer { lock.release() }
             if !isReady(update) {
@@ -185,10 +196,18 @@ public struct Updater: Sendable {
         guard running.isEmpty else { throw CoreError.updateWaits(running: running) }
     }
 
-    private func lockForWork() throws -> FileLock.Held {
+    /// The right to look for or make a new version. Somebody who only looks has it for a few
+    /// seconds, such as the app right after it starts, so this waits a little. The helper's lock
+    /// is another matter: it means that the app is being replaced.
+    private func lockForWork() async throws -> FileLock.Held {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        guard !helperLock.isHeld, let lock = workLock.take() else { throw CoreError.updateFailed(reason: "another window or command is busy with an update. Try again in a few minutes") }
-        return lock
+        let end = ContinuousClock.now + patience
+        while !helperLock.isHeld {
+            if let lock = workLock.take() { return lock }
+            guard ContinuousClock.now < end else { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw CoreError.updateFailed(reason: "another window or command is busy with an update. Try again in a few minutes")
     }
 
     /// The installed app, if it can be replaced at all.

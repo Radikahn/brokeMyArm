@@ -14,6 +14,9 @@ public struct AppUpdate: Codable, Hashable, Sendable {
         self.news = news
     }
 
+    /// What the person has to know before they say yes.
+    public static let whatHappens = "BrokeMyArm quits and opens again. Your games and saves stay as they are."
+
     /// Such as "BrokeMyArm 0.5 is available. You have 0.4."
     public func title(installed: String?) -> String {
         installed == nil || installed == version ? "A newer BrokeMyArm \(version) is available." : "BrokeMyArm \(version) is available. You have \(installed!)."

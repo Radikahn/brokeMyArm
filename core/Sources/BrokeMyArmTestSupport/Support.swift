@@ -286,18 +286,33 @@ public struct TestWorkspace: Sendable {
     /// - Parameters:
     ///   - recipe: The `game.json` of one game.
     ///   - launcher: The `launcher.json` of one launcher.
-    ///   - app: The app that updates replace.
+    ///   - app: The app that updates replace. With `updates` and no app, a pretend one is made.
     public init(engines: [String] = ["engine-1"], recipe: String? = nil, launcher: String? = nil, app: URL? = nil, updates: (any UpdateSource)? = nil) throws {
         if let launcher { try directory.file("recipes/a-launcher/launcher.json", Data(launcher.utf8)) }
         if let recipe { try directory.file("recipes/a-game/game.json", Data(recipe.utf8)) }
         for engine in engines { try Self.addEngine(engine, in: directory) }
         try directory.file("sandboxed-wine", executable: true)
         try directory.file("fetch-prebuilt-engine.sh", Data(PretendInstaller.script.utf8), executable: true)
+        var app = app
+        if app == nil, updates != nil { app = try Self.addApp(version: "0.4", in: directory) }
         workspace = Workspace(
             enginesDirectory: directory.path("engines"), bottlesDirectory: directory.path("bottles"),
             sandboxTool: directory.path("sandboxed-wine"), recipesDirectory: directory.path("recipes"),
             engineTool: directory.path("fetch-prebuilt-engine.sh"),
             runtime: WineRuntime(processes: wine, servers: wine, table: wine), app: app, updates: updates)
+    }
+
+    /// A folder that passes for BrokeMyArm, for an update to replace.
+    public static func addApp(version: String, in directory: TemporaryDirectory) throws -> URL {
+        let information = ["CFBundleIdentifier": InstalledApp.bundleID, "CFBundleShortVersionString": version]
+        let data = try PropertyListSerialization.data(fromPropertyList: information, format: .xml, options: 0)
+        try directory.file("Apps/BrokeMyArm.app/Contents/Info.plist", data)
+        return directory.path("Apps/BrokeMyArm.app")
+    }
+
+    /// Leaves behind what the last step of an update writes down, for the app to show.
+    public func endUpdate(_ outcome: UpdateOutcome) throws {
+        try directory.file("update/outcome.json", JSONEncoder().encode(outcome))
     }
 
     public static func addEngine(_ name: String, dxmt: Bool = true, windows: Bool = true, manifest: String? = nil, in directory: TemporaryDirectory) throws {

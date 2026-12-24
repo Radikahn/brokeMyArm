@@ -82,6 +82,10 @@ public struct HelpView: View {
         case .logs: model.openLogs(nil, openWindow)
         case .engines: showSettings(.engines)
         case .assistants: showSettings(.assistants)
+        case .updates:
+            openWindow(id: "main")
+            model.checkForUpdates()
+            openWindow(id: "update")
         }
     }
 
@@ -105,6 +109,7 @@ private extension HelpTopic.Destination {
         case .storage: "Show Storage"
         case .logs: "Show All Logs"
         case .engines: "Show Engines"
+        case .updates: "Check for Updates"
         case .assistants: "Open Settings"
         }
     }

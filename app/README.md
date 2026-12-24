@@ -28,6 +28,8 @@ open app/build/BrokeMyArm.app
 - **See what takes space** on the Storage page (⌘2): games, bottles, launchers, engines and logs on each disk, the largest first, each with what can be done about it. It measures only when the page is open.
 - **Help** (⌘?): short topics that can be searched, with a button to the right place. The texts are in [`Help.swift`](../core/Sources/BrokeMyArmCore/Help.swift), and assistants read them with `get_help`. When you change what a topic describes, change it too; a test looks for the names in bold in the app's source.
 
+- **Update itself.** The app looks for a new version when it starts and every few hours, and says so in one line under the library. **Check for Updates…** in the BrokeMyArm menu looks at once. A small window says what the new version brings, and nothing is installed until you press **Update**. It waits while a game or launcher runs. Afterwards it says once how it went. See [Updates](../core/README.md#updates).
+
 - **Assistants** such as Claude can use the app through `bma mcp`, which the app has inside. Settings > Assistants has what to tell each one, and asks before risky actions unless you turn that off. See [Tools for assistants](../core/README.md#tools-for-assistants).
 
 - **Install a game launcher** such as Steam (File, Install a Launcher). It opens the official page for you to download the installer, asks where games should go, and what it can reach. The sandbox with internet is the default. The launcher gets a page with its games, and its games are in the library too. Quitting a game leaves the launcher and its downloads running. Icons come from the programs themselves; for a launcher's game, the app guesses the program from the files in its folder. If the launcher's window stays black, its page offers a second way to draw it.
@@ -40,6 +42,7 @@ open app/build/BrokeMyArm.app
 | `Sources/BrokeMyArmUI/NewGameModel.swift` | The sheet for adding a game |
 | `Sources/BrokeMyArmUI/GameViews.swift` | What games and launchers share: tiles, the top of a page, Play and Quit |
 | `Sources/BrokeMyArmUI/Commands.swift` | The menu bar |
+| `Sources/BrokeMyArmUI/AppModel+Updates.swift`, `UpdateViews.swift` | Looking for new versions, the line in the library and the window about an update |
 | `Sources/BrokeMyArmUI/*View.swift`, `GamePage.swift`, … | Views |
 | `Sources/BrokeMyArmUI/Scenes.swift` | The app's windows, and what happens when it starts and quits |
 | `Sources/BrokeMyArm` | Starts all that with the person's own library |
@@ -58,9 +61,21 @@ swift run --package-path app click-through        # uses every page as a person 
 swift run --package-path app pictures FOLDER      # every page as a PNG file, light and dark
 core/integration-test.sh "$engine"                # adding and playing with a real engine, through bma
 tools/test-turn app/play-check.sh GAME_FOLDER     # a real game through the app's models, in a scratch library
+tools/test-turn app/update-test.sh                # updates a real app a few times, in about five minutes
 ```
 
 The pictures show invented games in windows that never open, so drawing them disturbs nobody. macOS draws some controls in them as if the window weren't active.
+
+### Trying an update for real
+
+`app/update-test.sh` builds BrokeMyArm from what is committed, puts it in a scratch folder and updates it there with `bma update`. The repo it gets new versions from, the library, the cache and the signing key are scratch too, so it never touches the installed app or your games. It needs no internet, but it opens the app's window. It checks:
+
+- one version to the next, with a sheet open in the app, and on to a third
+- that nothing is swapped while a pretend game runs, and that the update works once the game has quit
+- a version that doesn't build, and one that doesn't start: the old one stays, or comes back
+- a lost signing key, and no internet
+
+`KEEP=1` leaves the scratch folder there to look at. Run the test when you change `app/build.sh`, how the app starts, or anything about updates.
 
 ### Clicking through the app
 

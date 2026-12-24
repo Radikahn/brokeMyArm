@@ -56,7 +56,13 @@ public struct UpdateHelper: Sendable {
     }
 
     public func run() async {
-        guard let mine = updater.helperLock.take() else { return }
+        // Whoever waits for the outcome looks at this lock now and then, for a moment.
+        var held = updater.helperLock.take()
+        for _ in 0..<50 where held == nil {
+            try? await Task.sleep(for: .milliseconds(20))
+            held = updater.helperLock.take()
+        }
+        guard let mine = held else { return }
         defer { mine.release() }
         guard let plan = updater.read(UpdatePlan.self, from: updater.planFile), plan.app.path == updater.app?.path, updater.lastOutcome?.id != plan.id else { return }
         // Whoever asked for this lets go of it at about the same time.
@@ -97,7 +103,8 @@ public struct UpdateHelper: Sendable {
         defer { try? files.removeItem(at: other) }
         try files.copyItem(at: updater.ready, to: other)
         try await updater.check(other, is: plan.update)
-        let asksForPermissions = InstalledApp(url: other).map { !old.isSameToMacOS(as: $0) } ?? true
+        var asksForPermissions = true
+        if let new = InstalledApp(url: other) { asksForPermissions = await !old.isSameToMacOS(as: new) }
 
         try requireQuiet()
         let running = control.processes(of: plan.app)
@@ -129,7 +136,7 @@ public struct UpdateHelper: Sendable {
     }
 
     private func requireQuiet() throws {
-        let running = updater.whatRuns()
+        let running = try updater.whatRuns()
         guard running.isEmpty else { throw Problem(reason: "something runs in a bottle", running: running) }
     }
 

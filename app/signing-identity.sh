@@ -8,7 +8,7 @@
 #
 # Whoever can read the keychain file can sign a program that macOS takes for BrokeMyArm.
 # So it's in a folder that only the user can open, and that no sandboxed program can read
-# (tools/sandbox/test-signing-key.sh checks that). Its password protects nothing: it only
+# (tests/signing-key-test.sh checks that). Its password protects nothing: it only
 # has to be there, so that macOS never asks for one. The login keychain and the list of
 # keychains that programs search stay as they are.
 #

@@ -53,23 +53,42 @@ public struct InstalledApp: Hashable, Sendable {
 
     // MARK: The signature
 
+    /// `SecStaticCodeCheckValidity` blocks its thread until other threads have done some
+    /// work for it. So it must never run on one of Swift's: with as many checks at once as
+    /// there are processor cores, none would be left to do that work, and all would wait
+    /// for ever.
+    private static let signatures = DispatchQueue(label: "org.brokemyarm.signatures", qos: .userInitiated)
+
+    private static func onItsOwnThread<Result: Sendable>(_ work: @escaping @Sendable () -> Result) async -> Result {
+        await withCheckedContinuation { continuation in
+            signatures.async { continuation.resume(returning: work()) }
+        }
+    }
+
     /// What's wrong with the files, compared with when they were signed. Nil if nothing is.
-    func damage() -> String? {
-        guard let code = signedCode else { return "it isn't signed" }
-        let everything = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode | kSecCSStrictValidate)
-        let status = SecStaticCodeCheckValidity(code, everything, nil)
-        return status == errSecSuccess ? nil : (SecCopyErrorMessageString(status, nil) as String? ?? "error \(status)")
+    func damage() async -> String? {
+        let url = url
+        return await Self.onItsOwnThread {
+            guard let code = Self.signedCode(url) else { return "it isn't signed" }
+            let everything = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode | kSecCSStrictValidate)
+            let status = SecStaticCodeCheckValidity(code, everything, nil)
+            return status == errSecSuccess ? nil : (SecCopyErrorMessageString(status, nil) as String? ?? "error \(status)")
+        }
     }
 
     /// Whether macOS takes the other app for this one, and so keeps the permissions that
     /// the person gave this one.
-    func isSameToMacOS(as other: InstalledApp) -> Bool {
-        var requirement: SecRequirement?
-        guard let code = signedCode, let theirs = other.signedCode, SecCodeCopyDesignatedRequirement(code, [], &requirement) == errSecSuccess else { return false }
-        return SecStaticCodeCheckValidity(theirs, [], requirement) == errSecSuccess
+    func isSameToMacOS(as other: InstalledApp) async -> Bool {
+        let mine = url, theirs = other.url
+        return await Self.onItsOwnThread {
+            var requirement: SecRequirement?
+            guard let code = Self.signedCode(mine), let others = Self.signedCode(theirs),
+                  SecCodeCopyDesignatedRequirement(code, [], &requirement) == errSecSuccess else { return false }
+            return SecStaticCodeCheckValidity(others, [], requirement) == errSecSuccess
+        }
     }
 
-    private var signedCode: SecStaticCode? {
+    private static func signedCode(_ url: URL) -> SecStaticCode? {
         var code: SecStaticCode?
         return SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess ? code : nil
     }

@@ -231,6 +231,17 @@ struct UpdateTests {
         #expect(try await updater.install(newest(), inFront: true).update.version == "0.5.1")
     }
 
+    /// Such as a full disk. Nobody should think that waiting for a newer version helps.
+    @Test func aBuildThatFailsBecauseOfThisMac() async throws {
+        try repo.change("app/build.sh", "#!/bin/bash\necho 'error: No space left on device'; exit 1\n")
+        let update = try await newest()
+        await #expect { _ = try await updater.install(update, inFront: true) } throws: {
+            guard case CoreError.updateFailed(let reason) = $0 else { return false }
+            return reason.contains("couldn't be built on this Mac (error: No space left on device)") && !reason.contains("mistake in it")
+        }
+        #expect(installed == "0.4")
+    }
+
     @Test func anAppThatIsNotWhatItSays() async throws {
         try repo.change("app/lies", "")
         try repo.release("0.5", news: [])
@@ -240,9 +251,9 @@ struct UpdateTests {
     }
 
     @Test func aChangedFileIsNoticed() async throws {
-        #expect(try #require(InstalledApp(url: app)).damage() == nil)
+        #expect(await (try #require(InstalledApp(url: app))).damage() == nil)
         try Data("- Something else".utf8).write(to: app.appending(path: "Contents/Resources/WhatsNew.md"))
-        #expect(try #require(InstalledApp(url: app)).damage() != nil)
+        #expect(await (try #require(InstalledApp(url: app))).damage() != nil)
     }
 
     @Test(arguments: [FakeControl.Behaviour.endsAtOnce, .hangs, .doesNotOpen])
@@ -266,12 +277,25 @@ struct UpdateTests {
         let bottle = try await test.bottles.create(name: "Playing")
         try repo.release("0.5", news: [])
         let update = try await newest()
-        #expect(updater.whatRuns().isEmpty)
+        #expect(try updater.whatRuns().isEmpty)
         test.wine.state.withLock { _ = $0.servers.insert(bottle.paths.prefix.path) }
         await #expect(throws: CoreError.updateWaits(running: ["Playing"])) { try await updater.install(update, inFront: true) }
         #expect(!updater.isReady(update))
         test.wine.state.withLock { $0.servers = [] }
         #expect(try await updater.install(update, inFront: true).result == .installed)
+    }
+
+    @Test func aLibraryThatCannotBeReadIsNoQuietMac() async throws {
+        _ = try await test.bottles.create(name: "Playing")
+        try repo.release("0.5", news: [])
+        let update = try await newest(), library = test.bottles.directory.path
+        chmod(library, 0)
+        defer { chmod(library, 0o700) }
+        #expect(throws: CoreError.self) { try updater.whatRuns() }
+        await #expect { _ = try await updater.install(update, inFront: true) } throws: {
+            if case CoreError.updateFailed(let reason) = $0 { reason.contains("library can't be read") } else { false }
+        }
+        #expect(installed == "0.4" && !updater.isReady(update))
     }
 
     /// The game starts at the last moment, when the app has quit already.

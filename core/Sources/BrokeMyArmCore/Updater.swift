@@ -117,8 +117,15 @@ public struct Updater: Sendable {
     }
 
     /// What an update has to wait for: games, launchers and whatever else runs in a bottle.
-    public func whatRuns() -> [String] {
-        guard let listing = try? bottles.list() else { return [] }
+    /// Throws if nobody can tell.
+    public func whatRuns() throws -> [String] {
+        let listing: BottleStore.Listing
+        do {
+            listing = try bottles.list()
+        } catch {
+            let reason = (error as? CoreError)?.description ?? error.localizedDescription
+            throw CoreError.updateFailed(reason: "it can't be seen whether a game is running, because the library can't be read (\(PlainText.clean(reason, limit: 300)))")
+        }
         return listing.bottles.flatMap { bottle -> [String] in
             let activity = bottles.activity(bottle.id)
             guard activity.isRunning else { return [] }
@@ -174,7 +181,7 @@ public struct Updater: Sendable {
     }
 
     private func requireQuiet() throws {
-        let running = whatRuns()
+        let running = try whatRuns()
         guard running.isEmpty else { throw CoreError.updateWaits(running: running) }
     }
 
@@ -199,7 +206,7 @@ public struct Updater: Sendable {
         func refuse(_ reason: String) -> CoreError { .updateFailed(reason: "something is wrong with the new version: \(reason)") }
         guard let app = InstalledApp(url: new) else { throw refuse("it isn't BrokeMyArm") }
         guard app.commit == update.commit, app.version == update.version else { throw refuse("it's another one than expected") }
-        if let damage = app.damage() { throw refuse("its files aren't as they were signed (\(damage))") }
+        if let damage = await app.damage() { throw refuse("its files aren't as they were signed (\(damage))") }
         var said: [String] = []
         let status = try? await LineReader.run(app.tool, ["--version"], environment: [:]) { said.append($0) }
         guard status == .exited(0), said.last == update.version else { throw refuse("it doesn't run on this Mac") }

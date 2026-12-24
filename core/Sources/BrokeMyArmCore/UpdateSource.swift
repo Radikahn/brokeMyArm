@@ -117,7 +117,7 @@ struct RepoUpdates: UpdateSource {
         let caches = ["app/.build", "core/.build"].map { clone.appending(path: $0) }
         let hadCaches = caches.contains { FileManager.default.fileExists(atPath: $0.path) }
         var problem = try await build(clone, output, source: app.source, progress: progress)
-        if case .code? = problem, hadCaches {
+        if let found = problem, found != .offline, hadCaches {
             // What an earlier build left behind can be in the way, such as after an update of Xcode.
             for cache in caches { try? FileManager.default.removeItem(at: cache) }
             problem = try await build(clone, output, source: app.source, progress: progress)
@@ -125,13 +125,20 @@ struct RepoUpdates: UpdateSource {
         switch problem {
         case .offline: throw CoreError.updateOffline
         case .code(let line): throw CoreError.updateFailed(reason: "the newest version can't be built. That's a mistake in it and not on this Mac, so try again when there's a newer one (\(line))")
+        case .mac(let line): throw CoreError.updateFailed(reason: "the newest version couldn't be built on this Mac (\(line))")
         case nil: return output.appending(path: "BrokeMyArm.app", directoryHint: .isDirectory)
         }
     }
 
     // MARK: Building
 
-    private enum BuildProblem { case offline, code(String) }
+    private enum BuildProblem: Equatable {
+        case offline
+        /// The compiler names a line of a file.
+        case code(String)
+        /// Anything else, such as a full disk.
+        case mac(String)
+    }
 
     private func build(_ clone: URL, _ output: URL, source: String?, progress: @Sendable (UpdateProgress) -> Void) async throws -> BuildProblem? {
         let log = output.deletingLastPathComponent().appending(path: "build.log")
@@ -152,9 +159,10 @@ struct RepoUpdates: UpdateSource {
         try Task.checkCancellation()
         guard status != .exited(0) else { return nil }
         if lines.contains(where: Self.isAboutTheInternet) { return .offline }
+        func shown(_ line: String) -> String { PlainText.clean(line.replacingOccurrences(of: clone.path + "/", with: ""), limit: 300) }
         // The mistake itself, rather than what failed because of it.
-        let reason = lines.first { $0.contains(/\.swift:\d+:\d+: error:/) } ?? lines.first { $0.contains("error:") } ?? lines.last { !$0.isEmpty } ?? "it stopped without saying why"
-        return .code(PlainText.clean(reason.replacingOccurrences(of: clone.path + "/", with: ""), limit: 300))
+        if let mistake = lines.first(where: { $0.contains(/\.swift:\d+:\d+: error:/) }) { return .code(shown(mistake)) }
+        return .mac(shown(lines.first { $0.contains("error:") } ?? lines.last { !$0.isEmpty } ?? "it stopped without saying why"))
     }
 
     /// How far a build is, from lines such as `[12/240] Compiling …`. There are two builds,

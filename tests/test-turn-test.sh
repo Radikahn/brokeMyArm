@@ -25,7 +25,7 @@ status() { "$turn" --status; }
 says() { [ "$(status)" = "$1" ] || { echo "     --status says: $(status)"; false; }; }
 is_taken_by() { [[ $(status) == "taken by lane, since "*": $1"* ]] || { echo "     --status says: $(status)"; false; }; }
 exits_with() { local wanted=$1 got=0; shift; "$@" || got=$?; [ "$got" -eq "$wanted" ]; }
-soon() { for _ in {1..50}; do "$@" && return; sleep 0.1; done; false; }
+soon() { for _ in {1..50}; do "$@" > /dev/null && return; sleep 0.1; done; "$@"; }
 # The number of the game, which looks like one that runs in Wine.
 play() { bash -c "exec -a 'C:\\Games\\Pretend\\PRETEND13.exe' sleep 60" & game=$!; disown; sleep 0.2; }
 in_lane() { (cd "$work/lane" && exec "$turn" "$@") 2>> "$work/said" & disown; sleep 0.3; }
@@ -49,6 +49,22 @@ expect "and doesn't hide that the owner plays" says "the owner is playing"
 kill "$game"
 expect "it comes when the owner has finished" soon [ -e "$work/third" ]
 expect "the turn is free again after that" soon says free
+
+# Other projects take the lock shared, so that several of their games run at once.
+share='open my $lock, ">>", $ARGV[0] or die; flock $lock, LOCK_SH | LOCK_NB or exit 1; sleep $ARGV[1]'
+perl -MFcntl=:flock -e "$share" "$work/turn.lock" 60 & one=$!; disown
+perl -MFcntl=:flock -e "$share" "$work/turn.lock" 60 & other=$!; disown
+echo "others, since 12:00: two games" > "$work/turn.holder"
+sleep 0.3
+expect "two that share the lock" says "taken by others, since 12:00: two games"
+in_lane bash -c $'touch "$0"\nsleep 2' "$work/fourth"
+kill "$one"
+sleep 0.3
+expect "a turn waits for both of them" [ ! -e "$work/fourth" ]
+kill "$other"
+expect "and comes after the last one" soon [ -e "$work/fourth" ]
+expect "nobody can share the lock during a turn" exits_with 1 perl -MFcntl=:flock -e "$share" "$work/turn.lock" 0
+expect "the turn is free again after that, too" soon says free
 
 in_lane bash -c "exec -a 'C:\\Games\\Pretend\\PRETEND13.exe' sleep 1"
 expect "a game that a test started isn't the owner's" is_taken_by "bash -c exec"

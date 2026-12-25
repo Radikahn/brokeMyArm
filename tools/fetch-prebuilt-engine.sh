@@ -1,11 +1,13 @@
 #!/bin/bash
-# Assembles a ready-made engine (Wine plus DXMT) from pinned upstream builds, so
-# games can be played without building one. Also unpacks the compiler used for the
-# Windows test programs. Prints the engine directory.
+# Installs a ready-made engine (Wine plus DXMT), so games can be played without
+# building one: ours, or one that is put together from pinned upstream builds. Also
+# unpacks the compiler used for the Windows test programs. Prints the engine directory.
 #
-#   tools/fetch-prebuilt-engine.sh [--engine-only] [--progress] [wine-11.23|wine-8.16-3shain]
+#   tools/fetch-prebuilt-engine.sh [--engine-only] [--progress] [ENGINE]
 #   tools/fetch-prebuilt-engine.sh --list
 #
+# wine-12.0-rc3     Our own, which can do the most. engine/publish.sh published it.
+#                   The app recommends it.
 # wine-11.23        The default. Gcenx's build of upstream Wine. DXMT can only
 #                   render off screen with it: creating a window's swap chain
 #                   fails, because winemac.so doesn't export what DXMT needs.
@@ -23,9 +25,10 @@
 #                     unpacking
 #                     done DIRECTORY
 #                     failed REASON DETAILS      offline, download, checksum, space or other
-# --list            Prints a line for each engine: its name, its folder's name, the
-#                   bytes still to download, the free bytes that installing it needs
-#                   and the bytes it takes afterwards. The app reads this.
+# --list            Prints a line for each engine, the best first: its name, its
+#                   folder's name, the bytes still to download, the free bytes that
+#                   installing it needs and the bytes it takes afterwards. The app
+#                   reads this.
 #
 # Everything goes in $BMA_CACHE (default: ~/Library/Caches/brokemyarm). An engine
 # appears there in one step, when it's complete. Only one copy of this script works
@@ -39,22 +42,30 @@ for argument in "$@"; do
     --engine-only) engine_only=1 ;;
     --progress) progress=1 ;;
     --list) list=1 ;;
-    wine-11.23 | wine-8.16-3shain) choice=$argument ;;
+    wine-12.0-rc3 | wine-11.23 | wine-8.16-3shain) choice=$argument ;;
     *) sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 64 ;;
   esac
 done
 cache=${BMA_CACHE:-$HOME/Library/Caches/brokemyarm}
 
 # What to download: address, SHA-256, size, and the name to keep it under.
-dxmt='https://github.com/3Shain/dxmt/releases/download/v0.81/dxmt-v0.81.tar.gz
-  476e59eccd974c3dc74510ea8a9d8d923684414ff1a67c3c76d919cc05eccbe3 35092578 dxmt-v0.81.tar.gz'
 mingw='https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-macos-universal.tar.xz
   b4351e7d29b9b0a706802a29e9006b0c617e06608d8d781d521d463c783bf46c 125039136 llvm-mingw-20261215-ucrt-macos-universal.tar.xz'
-mono=''
-unpacking_bytes=110000000 # DXMT, before its files are copied into the engine
 choose() {
   engine=$cache/engines/prebuilt-$1-dxmt-0.81
+  dxmt='https://github.com/3Shain/dxmt/releases/download/v0.81/dxmt-v0.81.tar.gz
+    476e59eccd974c3dc74510ea8a9d8d923684414ff1a67c3c76d919cc05eccbe3 35092578 dxmt-v0.81.tar.gz'
+  unpacking_bytes=110000000 # DXMT, before its files are copied into the engine
+  mono=''
   case $1 in
+    wine-12.0-rc3)
+      # Everything is in it. Our builds have the same name on every Mac.
+      wine_root=local-wine-12.0-rc3-dxmt-0.81-d68da9d7
+      engine=$cache/engines/$wine_root
+      wine='https://github.com/Radikahn/brokeMyArm/releases/download/engine-wine-12.0-rc3-dxmt-0.81-d68da9d7/local-wine-12.0-rc3-dxmt-0.81-d68da9d7.tar.xz
+        78bb577b3dc373779bf31b0b80c0456315e09bd083a537c73797746b64e7613b 212012832 local-wine-12.0-rc3-dxmt-0.81-d68da9d7.tar.xz'
+      dxmt='' unpacking_bytes=0
+      installed_bytes=1030365184 ;;
     wine-11.23)
       wine='https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.23/wine-devel-11.23-macos-x64.tar.xz
         65b8b5c9a3efce2c9048e3f1210d2e16800266fd641b4ed608a74332fad23a40 225802776 wine-devel-11.23-macos-x64.tar.xz'
@@ -84,10 +95,9 @@ add_up() { # download...
 }
 
 if [ -n "$list" ]; then
-  for name in wine-8.16-3shain wine-11.23; do
-    mono=''
+  for name in wine-12.0-rc3 wine-8.16-3shain wine-11.23; do
     choose "$name"
-    add_up "$wine" "$dxmt" ${mono:+"$mono"}
+    add_up "$wine" ${dxmt:+"$dxmt"} ${mono:+"$mono"}
     printf '%s\t%s\t%s\t%s\t%s\n' "$name" "${engine##*/}" "$total_bytes" \
       $((total_bytes + unpacking_bytes + installed_bytes)) "$installed_bytes"
   done
@@ -211,9 +221,9 @@ is_new='' needs_mono=''
 [ -z "$mono" ] || [ -d "$engine/share/wine/mono/wine-mono-8.0.0" ] || needs_mono=$mono
 done_bytes=0
 if [ -z "$engine_only" ]; then
-  add_up "$wine" "$dxmt" "$mingw" ${needs_mono:+"$needs_mono"}
+  add_up "$wine" ${dxmt:+"$dxmt"} "$mingw" ${needs_mono:+"$needs_mono"}
 elif [ -n "$is_new" ]; then
-  add_up "$wine" "$dxmt" ${needs_mono:+"$needs_mono"}
+  add_up "$wine" ${dxmt:+"$dxmt"} ${needs_mono:+"$needs_mono"}
 else
   add_up ${needs_mono:+"$needs_mono"}
 fi
@@ -221,7 +231,7 @@ fi
 # Everything is here before anything is unpacked.
 if [ -n "$is_new" ] || [ -z "$engine_only" ]; then
   fetch "$wine"; wine_file=$fetched
-  fetch "$dxmt"; dxmt_file=$fetched
+  if [ -n "$dxmt" ]; then fetch "$dxmt"; dxmt_file=$fetched; fi
 fi
 if [ -z "$engine_only" ]; then fetch "$mingw"; mingw_file=$fetched; fi
 if [ -n "$needs_mono" ]; then fetch "$needs_mono"; mono_file=$fetched; fi
@@ -236,11 +246,13 @@ built=$engine
 if [ -n "$is_new" ]; then
   mkdir "$work/wine" "$work/dxmt"
   must_run "unpack Wine" tar xf "$wine_file" -C "$work/wine"
-  must_run "unpack DXMT" tar xf "$dxmt_file" -C "$work/dxmt"
   built=$(cd "$work/wine/$wine_root" && pwd -P)
-  for arch in i386-windows x86_64-windows x86_64-unix; do
-    must_run "add DXMT to Wine" cp "$work"/dxmt/v0.81/$arch/* "$built/lib/wine/$arch/"
-  done
+  if [ -n "$dxmt" ]; then
+    must_run "unpack DXMT" tar xf "$dxmt_file" -C "$work/dxmt"
+    for arch in i386-windows x86_64-windows x86_64-unix; do
+      must_run "add DXMT to Wine" cp "$work"/dxmt/v0.81/$arch/* "$built/lib/wine/$arch/"
+    done
+  fi
 fi
 if [ -n "$needs_mono" ]; then
   must_run "unpack Mono" tar xf "$mono_file" -C "$work"

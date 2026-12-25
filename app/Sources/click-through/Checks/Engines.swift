@@ -30,7 +30,6 @@ let engineChecks = [
         try app.key(",")
         try app.press("Engines")
         try app.see("Can be installed")
-        try app.see("engine/build.sh")
         try app.checkLabels("the Engines settings")
         try app.press("Remove \(new)")
         try app.see("Installing it again")

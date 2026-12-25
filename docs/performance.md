@@ -72,7 +72,7 @@ macOS's Game Mode. A small program in full screen kept 120 frames a second with 
 
 ## On other engines
 
-The engine that the app can download, Wine 8.16 with DXMT 0.81, has none of these changes. But the first one can be had there too: `FrameLatency=3` in the game's own settings. [The recipe](../recipes/nfs-most-wanted-2012/README.md#settings-and-why) sets it for new games.
+The older engine that the app can download, Wine 8.16 with DXMT 0.81, has none of these changes. But the first one can be had there too: `FrameLatency=3` in the game's own settings. [The recipe](../recipes/nfs-most-wanted-2012/README.md#settings-and-why) sets it for new games.
 
 | Most Wanted in circles, on the ready-made engine | As the game sets it | With `FrameLatency=3` |
 |---|---|---|

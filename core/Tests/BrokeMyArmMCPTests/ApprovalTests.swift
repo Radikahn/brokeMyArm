@@ -80,7 +80,10 @@ struct ApprovalTests {
         let test = try await TestServer()
         async let message = test.error("set_sandbox", ["bottle": "Tiny Orbit", "on": false])
         var question: Approval?
-        while question == nil { question = test.assistants.pending().first }
+        while question == nil {
+            try await Task.sleep(for: .milliseconds(20))
+            question = test.assistants.pending().first
+        }
         // Someone showed the person a harmless question under the same ID.
         var fields = try JSON(parsing: JSONEncoder().encode(question!)).members!
         fields["title"] = "Is it nice weather?"

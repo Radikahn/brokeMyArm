@@ -318,7 +318,7 @@ It can't show that a real launcher works. Its pages are one colour drawn with Di
 
 ## Setting one up
 
-You need an engine of our own (`engine/build.sh` makes one) and the app built with `app/build.sh`. In the commands, `bma` is `app/build/BrokeMyArm.app/Contents/MacOS/bma`. For a launcher that nobody has tried, best go in this order: Ubisoft Connect, Battle.net, GOG Galaxy, Epic.
+You need the app and our own engine, which it installs with one click or `bma engine install`. In the commands, `bma` is `/Applications/BrokeMyArm.app/Contents/MacOS/bma`. For a launcher that nobody has tried, best go in this order: Ubisoft Connect, Battle.net, GOG Galaxy, Epic.
 
 ### Steam
 

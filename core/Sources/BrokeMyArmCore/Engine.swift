@@ -45,9 +45,11 @@ public struct Engine: Identifiable, Hashable, Sendable {
     static let modeSwitchFix = "wow64-mode-switch"
     /// The fix for a Wine desktop that loses what the program in it prints.
     static let desktopOutputFix = "desktop-output"
-    /// The ready-made engine that Most Wanted has been played on.
+    /// What the names of our own builds start with. `engine/build.sh` gives them.
+    static let ownPrefix = "local-"
+    /// The best of the ready-made engines that others built.
     static let provenID = "prebuilt-wine-8.16-3shain-dxmt-0.81"
-    /// The other ready-made one, which most of our own tests use.
+    /// The other one, which most of our own tests use.
     static let testID = "prebuilt-wine-11.23-dxmt-0.81"
 
     /// Something that works but not reliably, so another engine is better if there is one.
@@ -59,7 +61,7 @@ public struct Engine: Identifiable, Hashable, Sendable {
     /// Whether the log misses what a game prints when it has a window size.
     public var losesOutputInDesktop: Bool { manifest?.fixes?.contains(Self.desktopOutputFix) != true }
 
-    /// What to call the engine, such as "Wine 8.16 with DXMT 0.81".
+    /// What to call the engine, such as "Wine 12.0-rc3 with DXMT 0.81".
     public var displayName: String { Self.displayName(id: id, manifest: manifest) }
 
     static func displayName(id: String, manifest: EngineManifest?) -> String {
@@ -75,18 +77,22 @@ public struct Engine: Identifiable, Hashable, Sendable {
             return "BrokeMyArm's own build. " + (showsLaunchers(manifest) ? "For games and for launchers." : "For games. It can't show launchers, which need a newer build.")
         }
         return switch id {
-        case provenID: "The one to start with, for games that use DirectX 10 and 11. It can't run 32-bit games for DirectX 9 or older, and it can't show launchers."
+        // One to download, which are all new enough to show launchers.
+        case _ where id.hasPrefix(ownPrefix): "BrokeMyArm's own build. For games and for launchers."
+        case provenID: "An older one, for games that use DirectX 10 and 11. It can't run 32-bit games for DirectX 9 or older, and it can't show launchers."
         case testID: "For older games: it also runs 32-bit ones for DirectX 9 or older, but they can crash at random. It can't show DirectX 10 and 11 games in a window, and it can't show launchers."
         default: nil
         }
     }
 
-    /// From the manifest, or from a name such as `prebuilt-wine-8.16-3shain-dxmt-0.81`.
+    /// From the manifest, or from a name such as `prebuilt-wine-8.16-3shain-dxmt-0.81` or
+    /// `local-wine-12.0-rc3-dxmt-0.81-d68da9d7`.
     private static func version(of component: String, _ id: String, _ manifest: EngineManifest?) -> String? {
         if let listed = manifest?.components?[component] { return listed }
         let parts = id.split(separator: "-")
         guard let index = parts.firstIndex(of: Substring(component)), index + 1 < parts.count, parts[index + 1].first?.isNumber == true else { return nil }
-        return String(parts[index + 1])
+        let candidate = parts.dropFirst(index + 2).first.flatMap { $0.wholeMatch(of: /rc[0-9]+/) != nil ? "-\($0)" : nil }
+        return parts[index + 1] + (candidate ?? "")
     }
 
     /// - Parameter bitness: Nil to ask whether the method is limited for every program.

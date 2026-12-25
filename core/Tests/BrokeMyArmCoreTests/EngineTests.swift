@@ -5,6 +5,7 @@ import Synchronization
 import Testing
 
 struct EngineInstallTests {
+    private static let own = "local-wine-12.0-rc3-dxmt-0.81"
     private static let old = "prebuilt-wine-8.16-3shain-dxmt-0.81", new = "prebuilt-wine-11.23-dxmt-0.81"
     let test: TestWorkspace
     var installer: EngineInstaller { test.workspace.engineInstaller }
@@ -17,15 +18,16 @@ struct EngineInstallTests {
 
     @Test func listsTheRecommendedOneFirst() async throws {
         let list = try await installer.available()
-        #expect(list.map(\.id) == [Self.old, Self.new] && list.map(\.isRecommended) == [true, false])
-        #expect(list[0].displayName == "Wine 8.16 with DXMT 0.81" && list[0].downloadSize == 307_887_838 && list[0].purpose.contains("start with"))
+        #expect(list.map(\.id) == [Self.own, Self.old, Self.new] && list.map(\.isRecommended) == [true, false, false])
+        #expect(list.map(\.displayName) == ["Wine 12.0-rc3 with DXMT 0.81", "Wine 8.16 with DXMT 0.81", "Wine 11.23 with DXMT 0.81"])
+        #expect(list[0].downloadSize == 212_012_832 && list[0].purpose.contains("for launchers"))
     }
 
-    @Test func theRealScriptListsBoth() async throws {
+    @Test func theRealScriptListsThem() async throws {
         let script = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../tools/fetch-prebuilt-engine.sh").standardizedFileURL
         let list = try await EngineInstaller(engines: test.workspace.engines, tool: script).available()
-        #expect(list.map(\.id) == [Engine.provenID, Engine.testID])
-        #expect(list.allSatisfy { $0.downloadSize > 200_000_000 && $0.neededSpace > $0.installedSize + $0.downloadSize && !$0.purpose.isEmpty })
+        #expect(list.count == 3 && list[0].id.hasPrefix("local-wine-") && list.dropFirst().map(\.id) == [Engine.provenID, Engine.testID])
+        #expect(list.allSatisfy { $0.downloadSize > 200_000_000 && $0.neededSpace >= $0.installedSize + $0.downloadSize && !$0.purpose.isEmpty })
     }
 
     /// What tells a person which engine to use for what.
@@ -34,7 +36,17 @@ struct EngineInstallTests {
         #expect(purpose(["browser-arguments"]).contains("for launchers"))
         for features in [nil, [], ["resizable-desktop"]] { #expect(purpose(features).contains("can't show launchers")) }
         for id in [Engine.provenID, Engine.testID] { #expect(Engine.purpose(id: id, manifest: nil)?.contains("can't show launchers") == true) }
+        // Our own one that can be downloaded, and has no manifest yet.
+        #expect(Engine.purpose(id: Self.own + "-0a1b2c3d", manifest: nil)?.contains("for launchers") == true)
         #expect(Engine.purpose(id: "other", manifest: nil) == nil)
+    }
+
+    @Test func installsOurOwn() async throws {
+        let engine = try await installer.install("wine-12.0-rc3")
+        #expect(engine.id == Self.own && installedNames() == [Self.own])
+        // What the list says about it is what it says itself.
+        let listed = try #require(try await installer.available().first)
+        #expect(engine.displayName == listed.displayName && engine.purpose == listed.purpose && engine.caution(for: .bits32) == nil)
     }
 
     @Test func installsWithProgress() async throws {
@@ -87,7 +99,7 @@ struct EngineInstallTests {
     }
 
     @Test func refusesOthers() async throws {
-        await #expect(throws: CoreError.engineNotReadyMade(name: "wine-1", available: ["wine-8.16-3shain", "wine-11.23"])) { try await installer.install("wine-1") }
+        await #expect(throws: CoreError.engineNotReadyMade(name: "wine-1", available: ["wine-12.0-rc3", "wine-8.16-3shain", "wine-11.23"])) { try await installer.install("wine-1") }
         await #expect(throws: CoreError.engineToolMissing) { try await EngineInstaller(engines: test.workspace.engines, tool: nil).available() }
     }
 }

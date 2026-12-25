@@ -13,7 +13,7 @@ open app/build/BrokeMyArm.app
 
 ## What it does
 
-- **Get an engine.** Without one, that is all the library asks for: a click installs the recommended one (a 308 MB download, 1.2 GB on the disk), with progress and a way to stop. Settings > Engines lists the installed ones with what they are good for, their size and the bottles that use them, removes one that no bottle uses, and installs the other ready-made one. Our own build, which can do the most, isn't published: run `engine/build.sh`.
+- **Get an engine.** Without one, that is all the library asks for: a click installs [our own](../engine/README.md) (a 212 MB download, 1 GB on the disk), with progress and a way to stop. Settings > Engines lists the installed ones with what they are good for, their size and the bottles that use them, removes one that no bottle uses, and installs others.
 - **Add a game** that is already installed: press + or ⌘O, or drop its folder or `.exe` on the window or the Dock icon. The app finds the program to play, copies the folder into a new bottle and leaves the original alone. On the same disk the copy is a clone, which takes no space.
 - **Run an installer** (`.exe` or `.msi`), chosen or dropped in the same way. It runs in a new bottle, in its own windows. When it's done, the app offers the most likely of the programs that it installed.
 - **Choose what a new bottle can reach,** when you add a game or run an installer: the sandbox (the default, no internet), the sandbox with internet, or no sandbox. Without it, programs can also read, change and delete every file you can. If an installer leaves nothing behind, the app offers to run it again with more access.

@@ -13,14 +13,16 @@ enum PretendInstaller {
         mode() { cat "$BMA_CACHE/installer-mode" 2>/dev/null; }
         say() { local IFS=$'\t'; printf '%s\n' "$*" 2>/dev/null || exit 141; }
         for name in "$@"; do :; done
+        needed() { if [ "$(mode)" = huge ]; then echo 9000000000000000; else echo "$1"; fi; }
         if [ "$name" = --list ]; then
-          needed=1577887838
-          [ "$(mode)" != huge ] || needed=9000000000000000
-          say wine-11.23 prebuilt-wine-11.23-dxmt-0.81 260895354 1320895354 950000000
-          say wine-8.16-3shain prebuilt-wine-8.16-3shain-dxmt-0.81 307887838 $needed 1160000000
+          say wine-12.0-rc3 local-wine-12.0-rc3-dxmt-0.81 212012832 "$(needed 1242378016)" 1030365184
+          say wine-8.16-3shain prebuilt-wine-8.16-3shain-dxmt-0.81 307887838 "$(needed 1577887838)" 1160000000
+          say wine-11.23 prebuilt-wine-11.23-dxmt-0.81 260895354 "$(needed 1320895354)" 950000000
           exit
         fi
-        engine=$BMA_CACHE/engines/prebuilt-$name-dxmt-0.81
+        built_by=prebuilt
+        [ "$name" != wine-12.0-rc3 ] || built_by=local
+        engine=$BMA_CACHE/engines/$built_by-$name-dxmt-0.81
         [ ! -d "$engine" ] || { say "done" "$engine"; exit; }
         work=$BMA_CACHE/engines/.pretend-work
         trap 'rm -rf "$work"' EXIT
@@ -38,6 +40,10 @@ enum PretendInstaller {
         for arch in i386 x86_64; do touch "$work/lib/wine/$arch-windows"/{ntdll,wined3d}.dll; done
         touch "$work/lib/wine/x86_64-unix/winemetal.so"
         [ "$name" = wine-11.23 ] || echo macdrv_functions > "$work/lib/wine/x86_64-unix/winemac.so"
+        [ $built_by = prebuilt ] || cat > "$work/engine.json" <<'END'
+        {"manifestVersion": 1, "components": {"wine": "12.0-rc3", "dxmt": "0.81"}, "windowsArchitectures": ["i386", "x86_64"],
+         "graphicsMethods": ["dxmt", "wine"], "fixes": ["wow64-mode-switch"], "features": ["browser-arguments"]}
+        END
         mv "$work" "$engine"
         say "done" "$engine"
         """#

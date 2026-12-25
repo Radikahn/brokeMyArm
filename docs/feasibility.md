@@ -33,7 +33,7 @@ To check whether an engine supports it, look for the text `macdrv_functions` in 
 
 ## 32-bit programs can crash at random
 
-**The ready-made engines have this problem. Engines built from our source don't, as long as `engine.json` lists the fix `wow64-mode-switch`.** It's a bug in Rosetta that Wine can avoid.
+**The ready-made engines that others built have this problem. Our own don't, as long as `engine.json` lists the fix `wow64-mode-switch`.** It's a bug in Rosetta that Wine can avoid.
 
 ### Cause
 

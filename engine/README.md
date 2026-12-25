@@ -51,6 +51,17 @@ PATH=$build/tools:$PATH:$mingw/bin make -C $build/wine dlls/d3d9/i386-windows/d3
 
 Keep each change to upstream code in its own commit and say which game or problem it's for. To update Wine or DXMT, import the new version as one unmodified commit, then reapply our changes.
 
+### Publishing an engine
+
+The app installs our engine from [GitHub's releases](https://github.com/Radikahn/brokeMyArm/releases), so that nobody has to build it. To publish a new one:
+
+1. Merge the change, and test the engine: the probes and window tests from above, and a game.
+2. `engine/publish.sh pack FOLDER` adds the licences of everything in it, and puts the source of its libraries that are under the LGPL beside it. The source of Wine and DXMT is the commit, which has to be on `main`.
+3. `engine/publish.sh send FOLDER` makes the release, with `gh`, and prints its address, checksum and size.
+4. Put those into `tools/fetch-prebuilt-engine.sh`. The next version of the app then recommends the new engine, and those who have the old one keep it.
+
+Leave old releases there: versions of the app that aren't updated yet still download them.
+
 ### Faults we fixed that belong upstream
 
 These faults are in code that we imported, and we haven't reported them. **When you update Wine, msync or DXMT, check first whether a release has a fix for each one.** If it has, take theirs, leave ours out, and run our test. If it hasn't, reapply ours. Then bring this table up to date.
@@ -99,7 +110,7 @@ The owner played Most Wanted in such a window on 22 December 2026, and said that
 
 #### Five minutes with Most Wanted
 
-Use the app and an engine from `engine/build.sh`: the ready-made ones don't have these windows.
+Use the app and our own engine: the ones that others built don't have these windows.
 
 - **The game is in your library:** open its page and press **Change Engine…** under **Display**. That takes about 15 seconds, and settings and saved games stay. To go back, choose the old engine under **Advanced**.
 - **It isn't:** choose **Add Game…** and pick the folder of the installed game. That makes a copy (5.6 GB) with settings and saves of its own.

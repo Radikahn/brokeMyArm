@@ -1,5 +1,4 @@
-/* Pressing keys inside Wine. Shared by the harness's DLL (keys.c) and by
- * recipes/nfs-most-wanted-2012/sendkeys.c. */
+/* Pressing keys inside Wine, for the harness's DLL (keys.c). */
 #ifndef BMA_KEYS_H
 #define BMA_KEYS_H
 

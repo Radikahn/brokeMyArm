@@ -7,7 +7,7 @@ An open source macOS app for running Windows games and programs on Apple silicon
   <img alt="The library, with four games, and two more that a launcher installed" src="docs/images/library.png">
 </picture>
 
-**Status:** early, and you have to build it yourself. Need for Speed: Most Wanted (2012) plays at 60 frames a second in 1920 × 1080, with sound, saved games and an Xbox controller, and [its recipe](recipes/nfs-most-wanted-2012/README.md) installs it. [Steam and the EA app work](docs/launchers.md#what-works), and each has played a game. Nobody has tried the other four launchers yet.
+**Status:** early, and you have to build it yourself. Need for Speed: Most Wanted (2012) plays at 60 frames a second in 1920 × 1080, with sound, saved games and an Xbox controller, and [its recipe](recipes/nfs-most-wanted-2012/README.md) has the settings it needs. [Steam and the EA app work](docs/launchers.md#what-works), and each has played a game. Nobody has tried the other four launchers yet.
 
 ## What it does
 
@@ -48,3 +48,11 @@ That engine runs games that use DirectX 10 and 11. Launchers and windows of any 
 - [What slows Most Wanted down](docs/most-wanted-speed.md): which threads a frame waits for, and what was fixed
 - [A Wine without Rosetta](docs/arm64-engine.md): a trial of Mach9, and what an ARM64 engine of our own would take
 - [Working in this repo](AGENTS.md): rules and setup
+
+## Licence
+
+BrokeMyArm is free software: its own code is under the [GNU General Public License, version 3](LICENSE). You may use it, change it and pass it on. Whoever passes on a changed version has to share its source under the same licence. It comes without any warranty.
+
+`third_party/` has the source of [Wine](third_party/wine/LICENSE) and [DXMT](third_party/dxmt/LICENSE), with our changes in commits of their own. Both are under the GNU Lesser General Public License, version 2.1 or later, and so are our changes to them.
+
+BrokeMyArm isn't connected with CodeWeavers, Microsoft, Apple or the makers of any game. It has no games in it and needs your own copies.

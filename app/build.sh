@@ -30,7 +30,7 @@ cp "$binaries/BrokeMyArm" "$binaries/bma-log" "$new/Contents/MacOS/"
 # app's resources as its own.
 cp "$bma" "$new/Contents/MacOS/"
 cp "$root/app/bundle/Info.plist" "$new/Contents/"
-cp "$root/app/bundle/WhatsNew.md" "$new/Contents/Resources/"
+cp "$root/app/bundle/WhatsNew.md" "$root/LICENSE" "$new/Contents/Resources/"
 # With changes that aren't committed, it's no commit that an update could compare with.
 commit=$(git -C "$root" rev-parse HEAD 2>/dev/null || true)
 [ -z "$(git -C "$root" status --porcelain --untracked-files=no 2>/dev/null)" ] || commit="$commit with changes"

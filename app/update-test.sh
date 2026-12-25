@@ -46,7 +46,7 @@ fails() { if update "$@"; then return 1; fi; }
 # A repo with one commit, which is what's committed here.
 repo=$work/repo
 git init -q -b main "$repo"
-git -C "$root" archive HEAD app core recipes tools .gitignore | tar -x -C "$repo"
+git -C "$root" archive HEAD app core recipes tools .gitignore LICENSE | tar -x -C "$repo"
 commit() { git -C "$repo" add -A; git -C "$repo" -c core.hooksPath=/dev/null -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false commit -qm "$1"; }
 commit First
 release() { # version, what's new

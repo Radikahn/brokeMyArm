@@ -15,14 +15,14 @@ private struct OpensAtOnce: AppControl {
 }
 
 struct UpdateToolTests {
-    let repo: PretendRepo
+    let releases: PretendReleases
     let server: TestServer
     let app: URL
     private let folder = TemporaryDirectory()
 
     init() async throws {
-        repo = try PretendRepo()
-        app = try repo.install(in: folder.path("Applications"))
+        releases = try PretendReleases()
+        app = try releases.install(in: folder.path("Applications"))
         server = try await TestServer(app: app) { workspace in
             workspace.updater.startHelper = { updater in
                 var helper = UpdateHelper(updater, control: OpensAtOnce(updater: updater))
@@ -38,7 +38,7 @@ struct UpdateToolTests {
     @Test func saysWhatIsNewAndChangesNothing() async throws {
         var answer = try await server.call("update_app")["result"]
         #expect(answer?["installed"] == "0.4" && answer?["up_to_date"] == true && answer?["note"] == nil)
-        try repo.release("0.5", news: ["Games can fly."])
+        try releases.publish("0.5", news: ["Games can fly."])
         answer = try await server.call("update_app")["result"]
         #expect(answer?["available"]?["version"] == "0.5" && answer?["available"]?["brings"] == ["Games can fly."])
         #expect(installed == "0.4" && server.assistants.pending().isEmpty)
@@ -46,7 +46,7 @@ struct UpdateToolTests {
     }
 
     @Test func installsAfterAYes() async throws {
-        try repo.release("0.5", news: ["Games can fly."])
+        try releases.publish("0.5", news: ["Games can fly."])
         async let answer = server.call("update_app", ["install": true])
         let question = try await server.person(says: true)
         #expect(question.title == "Update BrokeMyArm to 0.5?" && question.message.contains("quits and opens again") && question.message.contains("• Games can fly."))
@@ -58,7 +58,7 @@ struct UpdateToolTests {
     }
 
     @Test func noMeansNo() async throws {
-        try repo.release("0.5", news: [])
+        try releases.publish("0.5")
         async let answer = server.error("update_app", ["install": true])
         _ = try await server.person(says: false)
         #expect(try await answer.contains("said no") && installed == "0.4")
@@ -70,7 +70,7 @@ struct UpdateToolTests {
     }
 
     @Test func waitsForAGame() async throws {
-        try repo.release("0.5", news: [])
+        try releases.publish("0.5")
         let bottle = try server.store.bottle(server.ref.bottle)
         server.test.wine.state.withLock { _ = $0.servers.insert(bottle.paths.prefix.path) }
         let look = try await server.call("update_app")["result"]

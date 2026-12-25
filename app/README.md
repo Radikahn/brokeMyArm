@@ -2,12 +2,14 @@
 
 `BrokeMyArm.app`: a library of Windows games. It's a SwiftUI app on top of [`core/`](../core/README.md), which does all the work. There is no Xcode project.
 
+To only use it, [install a finished one](../README.md#first-steps). To build it, you need Xcode:
+
 ```sh
 app/build.sh                                      # prints where the app is
 open app/build/BrokeMyArm.app
 ```
 
-`build.sh` signs the app for this Mac only. It has the sandbox tool and `bma-log`, which writes the logs, inside and the script that installs engines, but no engine: it uses the ones in `~/Library/Caches/brokemyarm/engines`.
+`build.sh` signs the app for this Mac only. The app has the sandbox tool and `bma-log`, which writes the logs, inside and the script that installs engines, but no engine: it uses the ones in `~/Library/Caches/brokemyarm/engines`.
 
 ## What it does
 
@@ -61,21 +63,31 @@ swift run --package-path app click-through        # uses every page as a person 
 swift run --package-path app pictures FOLDER      # every page as a PNG file, light and dark
 core/integration-test.sh "$engine"                # adding and playing with a real engine, through bma
 tools/test-turn app/play-check.sh GAME_FOLDER     # a real game through the app's models, in a scratch library
-tools/test-turn app/update-test.sh                # updates a real app a few times, in about five minutes
+tools/test-turn app/update-test.sh                # installs a real app and updates it a few times
 ```
 
 The pictures show invented games in windows that never open, so drawing them disturbs nobody. macOS draws some controls in them as if the window weren't active.
 
 ### Trying an update for real
 
-`app/update-test.sh` builds BrokeMyArm from what is committed, puts it in a scratch folder and updates it there with `bma update`. The repo it gets new versions from, the library, the cache and the signing key are scratch too, so it never touches the installed app or your games. It needs no internet, but it opens the app's window. It checks:
+`app/update-test.sh` builds BrokeMyArm from what is committed, installs it in a scratch folder with `app/install.sh`, and updates it there with `bma update`. The place where it gets new versions, the library, the cache and the signing key are scratch too, so it never touches the installed app or your games. It needs no internet, but it opens the app's window. It checks:
 
+- a first installation, and half a download, which is refused
 - one version to the next, with a sheet open in the app, and on to a third
 - that nothing is swapped while a pretend game runs, and that the update works once the game has quit
-- a version that doesn't build, and one that doesn't start: the old one stays, or comes back
+- a version that doesn't start: the old one comes back
 - a lost signing key, and no internet
 
-`KEEP=1` leaves the scratch folder there to look at. Run the test when you change `app/build.sh`, how the app starts, or anything about updates.
+With the folder of a version that is packed already, such as `releases` from a run on GitHub, it builds nothing and takes about two minutes. `KEEP=1` leaves the scratch folder there to look at. Run the test when you change one of the scripts in `app/`, how the app starts, or anything about updates.
+
+### Publishing
+
+**What lands on `main` reaches everybody who uses BrokeMyArm.** After each change of the app there, GitHub runs its tests, builds it, runs `app/update-test.sh` on a Mac without developer tools, and publishes it as a [release](https://github.com/Radikahn/brokeMyArm/releases). Every installed copy looks for a new version when it starts and every four hours. [`app.yml`](../.github/workflows/app.yml) has the steps, and [`publish.sh`](publish.sh) does the work.
+
+- **To take a version back,** revert its change on `main`. That makes a newer version without it. Deleting a release only keeps others from getting it.
+- **If GitHub can't do it,** any Mac with Xcode and `gh` can: `app/publish.sh pack FOLDER`, try it with `app/update-test.sh FOLDER`, then `app/publish.sh send FOLDER`. It never publishes something older than what's there.
+- **A copy of the repo on GitHub** gets its own releases, and apps built from it look there.
+- The app isn't signed with a certificate from Apple. Each Mac signs it for itself: see [The signature](../core/README.md#the-signature).
 
 ### Clicking through the app
 

@@ -7,10 +7,14 @@ public struct InstalledApp: Hashable, Sendable {
 
     public let url: URL
     public let version: String
+    /// When what it was built from was committed, such as "20261225.223148". So of two
+    /// builds, the one with the higher number is newer. Until 0.4 it was only "4".
+    let build: String
     /// What it was built from. Nil if somebody built it with changes that aren't in the
     /// repo, or before the app noted this.
     public let commit: String?
-    /// Where updates come from. `app/build.sh` notes it.
+    /// Where new versions are, such as "https://github.com/…/releases". `app/build.sh`
+    /// notes it. Until 0.4 it was the address of the repo.
     public let source: String?
 
     /// Nil if this isn't BrokeMyArm. Reads the files each time: `Bundle` would still say
@@ -20,6 +24,7 @@ public struct InstalledApp: Hashable, Sendable {
               info["CFBundleIdentifier"] as? String == Self.bundleID, let version = info["CFBundleShortVersionString"] as? String else { return nil }
         self.url = url
         self.version = version
+        build = info["CFBundleVersion"] as? String ?? "0"
         commit = (info["BMACommit"] as? String).flatMap { Self.isCommit($0) ? $0 : nil }
         source = (info["BMASource"] as? String).flatMap { $0.isEmpty ? nil : $0 }
     }

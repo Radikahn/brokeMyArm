@@ -445,27 +445,31 @@ if let update = try await workspace.updater.check() {         // seconds
 }
 ```
 
-1. **Look and get** (`UpdateSource.swift`). `RepoUpdates` keeps a small clone of the repo in `$BMA_CACHE/update`, without `third_party/`, and builds `main` there with `app/build.sh`. No other checkout is touched. A change that isn't in the app, such as a document or a test, is no update. This is the only part that knows about Git and Xcode: something that downloads a finished app can be another `UpdateSource`.
+1. **Look and get** (`UpdateSource.swift`). `ReleaseUpdates` reads `update.json` of the newest [release](../app/README.md#publishing), and offers it if its build number is higher than the installed one's. That number is the time of the commit it was built from, such as `20261225.223148`. Then it downloads the app, compares its SHA-256, and signs it for this Mac. Nothing about the Mac or its person is sent.
 2. **Check.** It has to be the version that was wanted, with a whole signature, and its `bma` has to run.
 3. **Swap** (`UpdateHelper.swift`). The installed app is opened a second time, without windows. This helper asks the app to quit, swaps the two in one step, opens the new one and waits until that has read its engines and bottles (`reportStart`) and stayed open for three seconds. If it doesn't, the old one is put back and opened. macOS lets an app change itself but may stop other programs, so it's always BrokeMyArm that does this, also when `bma` or an assistant asked for it.
 4. **Say how it went.** `lastOutcome` reads it from a file, because the app that asked has quit by then.
 
 While the app is being replaced it has to quit when asked, also with a sheet open, which would keep it open otherwise.
 
-While something runs in a bottle, nothing is swapped (`CoreError.updateWaits`). If it started during the build, the finished version is kept, and installing it takes seconds later. The replaced version stays in `$BMA_CACHE/update/previous`. To go back by hand, copy it to Applications as `BrokeMyArm.app`. `build.log` in the same folder is from the last build.
+While something runs in a bottle, nothing is swapped (`CoreError.updateWaits`). If it started during the download, the new version is kept and installed later. The replaced version stays in `$BMA_CACHE/update/previous`. To go back by hand, copy it to Applications as `BrokeMyArm.app`.
 
 A `bma mcp` that runs during an update stays the old version until the assistant's program starts it again. `updater.isOutdated` tells.
 
 **What it brings** comes from [`WhatsNew.md`](../app/bundle/WhatsNew.md): the lines that the installed app doesn't have yet. The version is in [`Info.plist`](../app/bundle/Info.plist) and nowhere else.
 
+**Older versions have to understand `update.json`.** They only read what they know in it, so more can be added. For a change that they can't cope with, raise its `format` in [`publish.sh`](../app/publish.sh): they then ask the person to install the new version by hand.
+
+**BrokeMyArm 0.4 and older** cloned the repo and built new versions with Xcode. They still get to the newest one that way, so `app/build.sh FOLDER` has to work in a clone that has only `app`, `core`, `recipes`, `tools` and the files beside them.
+
 **Every new version has to call `reportStart` and understand `--finish-update`,** or it can't be installed or updated any more. `app/update-test.sh` finds that out. Call `reportStart` before anything that opens a path outside the library and the cache, such as a launcher's games or a bottle's folders. macOS may ask the person whether BrokeMyArm may open another disk, and until somebody answers, the app waits. The old version would come back after a minute though nothing is wrong. `LaunchTests` checks the order.
 
 ### The signature
 
-`app/build.sh` signs with a certificate that [`signing-identity.sh`](../app/signing-identity.sh) makes on this Mac the first time. macOS remembers permissions, such as for an external disk, for the signature. So with the same certificate they last over an update, and without one it asks again each time. Seen on 23 December 2026 with an external disk: macOS asked about it for the first version with this certificate. After that was answered, the next update brought no new question.
+[`sign.sh`](../app/sign.sh) signs with a certificate that [`signing-identity.sh`](../app/signing-identity.sh) makes on this Mac the first time. `app/build.sh`, `app/install.sh` and the updater use it, so a downloaded version gets the same signature as the one before, and no key has to leave a Mac. macOS remembers permissions, such as for an external disk, for the signature. So with the same certificate they last over an update, and without one it asks again each time. Seen on 23 December 2026 with an external disk: macOS asked about it for the first version with this certificate. After that was answered, the next update brought no new question.
 
 - The key is in `~/Library/Application Support/BrokeMyArm Signing`, which only the user can open. Whoever has it can sign a program that macOS takes for BrokeMyArm. No sandboxed program can read it, whatever folders are opened to it: `tests/signing-key-test.sh` checks that. A program without a sandbox can, like all your files.
-- If it's lost, the next build makes a new one. Updates still work, and macOS asks for the permissions once more.
+- If it's lost, the next update makes a new one. Updates still work, and macOS asks for the permissions once more.
 - It isn't in the cache, so that emptying the cache doesn't lose it. The login keychain isn't used.
 
 ## Recipes

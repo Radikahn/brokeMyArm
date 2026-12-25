@@ -99,7 +99,7 @@ public struct HelpTopic: Identifiable, Hashable, Sendable {
             BrokeMyArm looks for a new version by itself and says so in one line under your games. To look now, choose **Check for Updates…** in the BrokeMyArm menu. \
             It shows what the new version brings, and nothing is installed until you press **Update**.
 
-            The new version is built on this Mac, which takes a few minutes. Then BrokeMyArm opens again, with your games and saves as they were. \
+            BrokeMyArm downloads the new version, quits and opens again, with your games and saves as they were. \
             Quit games first. If the new version doesn't start, the old one comes back by itself. An assistant can do this too.
             """, keywords: "update upgrade version latest release newer download install", destination: .updates),
         HelpTopic("assistants", "Let Claude do it", """

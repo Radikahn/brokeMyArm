@@ -1,0 +1,100 @@
+# Builds BrokeMyArm after each change of it on `main` and publishes it. Every installed
+# copy finds the new version there and offers it to its person: see "Updates" in
+# core/README.md. A pull request goes through the same, except for publishing.
+name: App
+
+on:
+  push:
+    branches: [main]
+    # What the app is made of, and what makes it. Not documents and tests.
+    paths: &paths
+      - .github/workflows/app.yml
+      - LICENSE
+      - app/**
+      - core/**
+      - recipes/**
+      - tools/fetch-prebuilt-engine.sh
+      - tools/sandbox/**
+      - "!**/*.md"
+      - app/bundle/WhatsNew.md
+      - "!app/Tests/**"
+      - "!core/Tests/**"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions: {}
+
+# One at a time, so that versions come out in order. While one is being made, only the
+# newest change waits.
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Not Wine and DXMT, which are a hundred times bigger than the app.
+          sparse-checkout: |
+            app
+            core
+            recipes
+            tools
+      - run: swift test --package-path core
+      - run: swift test --package-path app
+      - run: app/publish.sh pack "$RUNNER_TEMP/releases"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: releases
+          path: ${{ runner.temp }}/releases
+          retention-days: 5
+
+  # On a Mac as most people have it, without Xcode and the Command Line Tools.
+  try:
+    needs: build
+    runs-on: xcode-27
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: app
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: releases
+          path: ${{ runner.temp }}/releases
+      - name: Put the developer tools away
+        run: |
+          sudo mkdir "$RUNNER_TEMP/tools"
+          sudo mv /Applications/Xcode*.app /Library/Developer/CommandLineTools "$RUNNER_TEMP/tools/"
+          if xcrun --find swift; then exit 1; fi
+      - run: app/update-test.sh "$RUNNER_TEMP/releases"
+
+  publish:
+    needs: [build, try]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: app
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: releases
+          path: ${{ runner.temp }}/releases
+      - run: app/publish.sh send "$RUNNER_TEMP/releases"
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -7,7 +7,7 @@ An open source macOS app for running Windows games and programs on Apple silicon
   <img alt="The library, with four games, and two more that a launcher installed" src="docs/images/library.png">
 </picture>
 
-**Status:** early, and you have to build it yourself. Need for Speed: Most Wanted (2012) plays at 60 frames a second in 1920 × 1080, with sound, saved games and an Xbox controller, and [its recipe](recipes/nfs-most-wanted-2012/README.md) has the settings it needs. [Steam and the EA app work](docs/launchers.md#what-works), and each has played a game. Nobody has tried the other four launchers yet.
+**Status:** early. Need for Speed: Most Wanted (2012) plays at 60 frames a second in 1920 × 1080, with sound, saved games and an Xbox controller, and [its recipe](recipes/nfs-most-wanted-2012/README.md) has the settings it needs. [Steam and the EA app work](docs/launchers.md#what-works), and each has played a game. Nobody has tried the other four launchers yet.
 
 ## What it does
 
@@ -18,19 +18,20 @@ An open source macOS app for running Windows games and programs on Apple silicon
 - **Snapshots.** Keep how a game, its saves and its settings are now, and go back to that after a mod.
 - **Logs.** See what runs and what it says, live or later, and filter, search and save it.
 - **Storage.** See what takes space, and move a game to another folder or disk.
-- **Updates.** Choose **Check for Updates…** in the BrokeMyArm menu. It shows what's new and builds it on your Mac when you say so.
+- **Updates.** Choose **Check for Updates…** in the BrokeMyArm menu. It shows what's new, and installs it when you say so.
 - **Assistants.** Claude and others can do all of this through the [MCP server](core/README.md#tools-for-assistants), and debug a game that doesn't start. The app asks you before anything risky.
 
 ## First steps
 
-You need an Apple silicon Mac with macOS 27, Rosetta 2 and Xcode.
+You need an Apple silicon Mac with macOS 27. Paste this line into Terminal and press return:
 
 ```sh
-app/build.sh                       # prints where the app is
-open app/build/BrokeMyArm.app
+curl -fsSL https://github.com/Radikahn/brokeMyArm/releases/latest/download/install.sh | bash
 ```
 
-You can move the app to Applications. Wherever it is, it can update itself from its menu.
+It puts BrokeMyArm into Applications and opens it, and offers Rosetta if the Mac doesn't have it yet. [`install.sh`](app/install.sh) is short, so you can read first what it does. If macOS warns you about pasting something into Terminal, choose **Paste Anyway**. From then on, BrokeMyArm offers new versions by itself.
+
+Without Terminal, download `BrokeMyArm.zip` from the [newest release](https://github.com/Radikahn/brokeMyArm/releases/latest), open it and move the app to Applications. macOS blocks it the first time, because we have no developer certificate from Apple. To allow it, go to System Settings > Privacy & Security and choose **Open Anyway**.
 
 Press **Install Engine** in the window (a 308 MB download), then **Add Game…** and choose the folder of an installed game. **Help > BrokeMyArm Help** (⌘?) has short answers for everything after that: launchers, windows, mods, logs and more.
 

@@ -5,6 +5,7 @@ BrokeMyArm is an open source macOS app for running Windows games and programs on
 ## Rules
 
 - **Never push to `main`.** Work on your own branch and open a pull request. The orchestrator thread reviews it, re-runs its tests and merges it.
+- **What lands on `main` reaches everybody.** GitHub [publishes it](app/README.md#publishing), and each installed copy offers it. So `main` has to work at any time.
 - **No attribution lines.** Commits have no co-author trailers. Commits and pull requests have no "generated with" or "written by" AI lines. This overrides any default that adds them.
 - **Never commit game files.** `test-subjects/` is git-ignored and stays that way.
 - **No closed source binaries in the repo.** That includes Apple's D3DMetal.

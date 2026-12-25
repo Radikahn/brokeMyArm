@@ -54,17 +54,46 @@ private final class FakeControl: AppControl {
     }
 }
 
+/// Stands in for the server of a `ReleaseUpdates`.
+private final class PretendServer: URLProtocol {
+    /// By host: how it answers.
+    static let answers = Mutex<[String: Result<Int, URLError>]>([:])
+
+    /// A configuration that only reaches this server, and the address of releases on it.
+    static func answering(_ answer: Result<Int, URLError>) -> (URLSession, String) {
+        let host = UUID().uuidString.lowercased() + ".test"
+        answers.withLock { $0[host] = answer }
+        let configuration = ReleaseUpdates.configuration
+        configuration.protocolClasses = [PretendServer.self]
+        return (URLSession(configuration: configuration), "https://\(host)/releases")
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        guard let url = request.url, let answer = Self.answers.withLock({ $0[url.host() ?? ""] }) else { return }
+        switch answer {
+        case .success(let status):
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data("<html>Sorry</html>".utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        case .failure(let error): client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+}
+
 struct UpdateTests {
-    let repo: PretendRepo
+    let releases: PretendReleases
     let test: TestWorkspace
     let app: URL
     private let control: FakeControl
     let updater: Updater
 
     init() throws {
-        repo = try PretendRepo()
+        releases = try PretendReleases()
         let folder = TemporaryDirectory()
-        app = try repo.install(in: folder.path("Applications"))
+        app = try releases.install(in: folder.path("Applications"))
         test = try TestWorkspace(app: app)
         var updater = test.workspace.updater
         let control = FakeControl(updater)
@@ -89,59 +118,83 @@ struct UpdateTests {
 
     @Test func nothingNew() async throws {
         #expect(try await updater.check() == nil)
-        // A document is no update, and neither is a test.
-        try repo.change("docs/PLAN.md", "Another plan")
-        try repo.change("core/Tests/SomeTests.swift", "// a test")
-        #expect(try await updater.check() == nil)
     }
 
     @Test func saysWhatItBrings() async throws {
-        try repo.release("0.5", news: ["Games start faster.", "A new launcher works."])
-        try repo.release("0.6", news: ["You can play with friends."])
-        #expect(try await updater.check() == AppUpdate(version: "0.6", commit: repo.newest, news: ["You can play with friends.", "Games start faster.", "A new launcher works."]))
-        // Something in the app changed, and nobody wrote about it.
-        try repo.change("core/Sources/BrokeMyArmCore/Thing.swift", "// better")
-        #expect(try await updater.check()?.news.count == 3)
+        try releases.publish("0.5", news: ["Games start faster.", "A \"new\" launcher works."])
+        try releases.publish("0.6", news: ["You can play with friends."])
+        let update = try await newest()
+        #expect(update.version == "0.6" && update.news == ["You can play with friends.", "Games start faster.", "A \"new\" launcher works."])
+        #expect(update.commit == InstalledApp(url: try releases.install(in: test.directory.path("newest")))?.commit)
     }
 
-    @Test func changesWithoutNews() async throws {
-        try repo.change("core/Sources/BrokeMyArmCore/Thing.swift", "// better")
-        #expect(try await updater.check() == AppUpdate(version: "0.4", commit: repo.newest, news: []))
+    @Test func aNewerBuildOfTheSameVersion() async throws {
+        try releases.publish("0.4")
+        let update = try await newest()
+        #expect(update.version == "0.4" && update.news.isEmpty)
     }
 
-    /// Built from a branch that `main` doesn't have yet, but that has all of `main`.
-    @Test func anAppAheadOfMain() async throws {
-        let main = try repo.newest
-        try repo.change("core/Sources/BrokeMyArmCore/Thing.swift", "// better")
-        _ = try repo.install(in: app.deletingLastPathComponent())
-        _ = try await updater.check()
-        try repo.git("reset", "-q", "--hard", main)
+    /// Somebody built the installed app from something that isn't published yet.
+    @Test func neverAnOlderBuild() async throws {
+        try releases.publish("0.4") { $0.build = "20261223.235959" }
         #expect(try await updater.check() == nil)
+        try releases.publish("0.4") { $0.build = "20270101.000000" }
+        #expect(try await updater.check() != nil)
     }
 
-    /// The same, but `main` went on without that branch.
     @Test func neverAnOlderVersion() async throws {
-        let main = try repo.newest
-        try repo.release("0.10", news: [])
-        _ = try repo.install(in: app.deletingLastPathComponent())
-        try repo.git("reset", "-q", "--hard", main)
-        try repo.release("0.9", news: [])
+        try releases.publish("0.10")
+        _ = try releases.install(in: app.deletingLastPathComponent())
+        try releases.publish("0.9")
         #expect(try await updater.check() == nil)
-        try repo.release("0.11", news: [])
+        try releases.publish("0.11")
         #expect(try await updater.check()?.version == "0.11")
     }
 
-    @Test func offline() async throws {
-        let source = "https://localhost:1/repo.git"
-        try setSource(source)
-        await #expect(throws: CoreError.updateOffline) { try await updater.check() }
-        // And with a clone from before.
-        try setSource(repo.url.path)
-        _ = try await updater.check()
-        try repo.git("config", "remote.origin.url", source, in: updater.directory.appending(path: "source"))
-        try setSource(source)
-        await #expect(throws: CoreError.updateOffline) { try await updater.check() }
-        #expect(FileManager.default.fileExists(atPath: updater.directory.appending(path: "source").path))
+    @Test func neverOneThatThisMacCannotOpen() async throws {
+        try releases.publish("0.5") { $0.macos = "99.0" }
+        await #expect(throws: CoreError.updateUnavailable(reason: "BrokeMyArm 0.5 needs macOS 99.0")) { try await updater.check() }
+    }
+
+    /// `app/publish.sh` can change how things are done, and says so.
+    @Test func whatThisVersionCannotRead() async throws {
+        try releases.publish("0.5")
+        try releases.describe("version", "-integer", "5")
+        await #expect(throws: CoreError.updateFailed(reason: "what is written about the newest version can't be read")) { try await updater.check() }
+        try releases.describe("format", "-integer", "2")
+        await #expect { try await updater.check() } throws: {
+            if case CoreError.updateUnavailable(let reason) = $0 { reason.contains("too old") && reason.contains(releases.url.absoluteString) } else { false }
+        }
+    }
+
+    @Test func aFolderOutsideOfTheReleases() async throws {
+        try releases.publish("0.5")
+        try releases.describe("tag", "-string", "../../elsewhere")
+        await #expect(throws: CoreError.self) { try await updater.check() }
+    }
+
+    @Test(arguments: [URLError.Code.notConnectedToInternet, .timedOut, .cannotFindHost, .networkConnectionLost, .serverCertificateUntrusted])
+    func offline(code: URLError.Code) async throws {
+        await #expect(throws: CoreError.updateOffline) { try await check(answer: .failure(URLError(code))) }
+    }
+
+    @Test func aServerThatDoesNotHaveIt() async throws {
+        await #expect { try await check(answer: .success(404)) } throws: {
+            if case CoreError.updateUnavailable(let reason) = $0 { reason.contains("no version has been published") } else { false }
+        }
+        await #expect { try await check(answer: .success(503)) } throws: {
+            if case CoreError.updateFailed(let reason) = $0 { reason.contains("error 503") } else { false }
+        }
+        // A page of a hotel's network, for example.
+        await #expect(throws: CoreError.updateFailed(reason: "what is written about the newest version can't be read")) { try await check(answer: .success(200)) }
+        try setSource(test.directory.path("nothing").absoluteString)
+        await #expect(throws: CoreError.self) { try await updater.check() }
+    }
+
+    private func check(answer: Result<Int, URLError>) async throws -> AppUpdate? {
+        let (session, address) = PretendServer.answering(answer)
+        try setSource(address)
+        return try await ReleaseUpdates(session: session).newest(for: try #require(InstalledApp(url: app)), in: updater.directory)
     }
 
     private func setSource(_ source: String) throws {
@@ -151,21 +204,12 @@ struct UpdateTests {
         try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: file)
     }
 
-    @Test func aDamagedCloneIsMadeAgain() async throws {
+    @Test func removesWhatBuildingLeftBehind() async throws {
+        for name in ["source/app/.build/file", "build/BrokeMyArm.app/file", "build.log", "previous/BrokeMyArm 0.3/file"] {
+            try test.directory.file(String(updater.directory.path.dropFirst(test.directory.url.path.count + 1)) + "/" + name)
+        }
         _ = try await updater.check()
-        try FileManager.default.removeItem(at: updater.directory.appending(path: "source/.git/objects"))
-        try repo.release("0.5", news: [])
-        #expect(try await newest().version == "0.5")
-    }
-
-    /// With such a repo, Git once started one fetch inside the other until the Mac ran out
-    /// of processes.
-    @Test func aRepoWithoutHistory() async throws {
-        try repo.release("0.5", news: ["Games start faster."])
-        try repo.forgetHistory()
-        let update = try await newest()
-        #expect(update.version == "0.5" && update.news == ["Games start faster."])
-        #expect(try await updater.install(update, inFront: false).result == .installed)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: updater.directory.path).sorted() == ["previous", "work.lock"])
     }
 
     @Test func programsThatCannotBeUpdated() async throws {
@@ -175,8 +219,10 @@ struct UpdateTests {
         }
         #expect(await isUnavailable(try TestWorkspace().workspace.updater))
         #expect(await isUnavailable(try TestWorkspace(app: test.directory.path("nothing.app")).workspace.updater))
-        try setSource("")
-        #expect(await isUnavailable(updater))
+        for source in ["", "git@github.com:example/example.git", "http://example.com/releases"] {
+            try setSource(source)
+            #expect(await isUnavailable(updater))
+        }
         // With another library it couldn't see the games that run in the app's.
         #expect(Updater.app(environment: ["BMA_BOTTLES": "/tmp/x"]) == nil)
         #expect(Updater.app(environment: ["BMA_BOTTLES": "/tmp/x", "BMA_APP": app.path])?.path == app.path)
@@ -187,7 +233,7 @@ struct UpdateTests {
     @Test func fromOneVersionToTheNextAndOn() async throws {
         let steps = Mutex<[UpdateProgress]>([])
         for version in ["0.5", "0.6"] {
-            try repo.release(version, news: ["News of \(version)."])
+            try releases.publish(version, news: ["News of \(version)."])
             let update = try await newest()
             #expect(update.news == ["News of \(version)."] && !updater.isReady(update))
             let outcome = try await updater.install(update, inFront: true) { step in steps.withLock { $0.append(step) } }
@@ -200,7 +246,7 @@ struct UpdateTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: updater.previous.path) == ["BrokeMyArm 0.5"])
         #expect(!FileManager.default.fileExists(atPath: updater.ready.path))
         let seen = steps.withLock { $0 }
-        #expect(seen.first == .getting && seen.contains(.building(0)) && seen.contains(.checking) && seen.last == .installing)
+        #expect(seen.first == .downloading(0) && seen.contains(.downloading(1)) && seen.contains(.checking) && seen.last == .installing)
         #expect(seen.map(\.fraction).prefix(seen.count / 2) == seen.map(\.fraction).prefix(seen.count / 2).sorted()[...])
         updater.markSeen(try #require(updater.lastOutcome))
         #expect(updater.lastOutcome?.isSeen == true)
@@ -209,42 +255,47 @@ struct UpdateTests {
     /// Signed ad hoc, so macOS takes each build for another app. The same happens when the
     /// certificate is lost. It still updates.
     @Test func anotherSignatureIsNoObstacle() async throws {
-        try repo.release("0.5", news: [])
+        try releases.publish("0.5")
         #expect(try await updater.install(newest(), inFront: false).asksForPermissions)
         #expect(installed == "0.5")
     }
 
-    @Test func sourceThatDoesNotBuild() async throws {
-        try repo.change("app/mistake", "cannot find 'x' in scope")
-        try repo.release("0.5", news: [])
+    /// Such as by a network that puts something else in its place, or that cuts it off.
+    @Test(arguments: ["something else", ""])
+    func aDownloadThatIsNotWhatItShouldBe(contents: String) async throws {
+        try releases.publish("0.5")
         let update = try await newest()
-        await #expect {
-            _ = try await updater.install(update, inFront: true)
-        } throws: {
-            guard case CoreError.updateFailed(let reason) = $0 else { return false }
-            return reason.contains("mistake in it") && reason.contains("app/Main.swift:1:1: error: cannot find 'x'") && !reason.contains(updater.directory.path)
+        try Data(contents.utf8).write(to: releases.latest.appending(path: "BrokeMyArm.zip"))
+        await #expect { _ = try await updater.install(update, inFront: true) } throws: {
+            if case CoreError.updateFailed(let reason) = $0 { reason.contains("isn't what it should be") } else { false }
         }
-        #expect(installed == "0.4" && control.state.withLock { $0.running == [100] && $0.opened.isEmpty })
-        // Fixed since.
-        try repo.git("rm", "-q", "app/mistake")
-        try repo.release("0.5.1", news: [])
+        #expect(installed == "0.4" && !updater.isReady(update) && control.state.withLock { $0.running == [100] && $0.opened.isEmpty })
+        #expect(try FileManager.default.contentsOfDirectory(atPath: updater.directory.appending(path: "new").path).isEmpty)
+        // The next one is fine.
+        try releases.publish("0.5.1")
         #expect(try await updater.install(newest(), inFront: true).update.version == "0.5.1")
     }
 
-    /// Such as a full disk. Nobody should think that waiting for a newer version helps.
-    @Test func aBuildThatFailsBecauseOfThisMac() async throws {
-        try repo.change("app/build.sh", "#!/bin/bash\necho 'error: No space left on device'; exit 1\n")
+    /// Without a certificate of its own, macOS takes it for another app. That's no reason to fail.
+    @Test func aMacThatCannotSignIt() async throws {
+        try releases.publish("0.5") { $0.signing = "echo spoiled > \"$1/Contents/Resources/WhatsNew.md\"; exit 1" }
+        #expect(try await updater.install(newest(), inFront: false).asksForPermissions)
+        #expect(installed == "0.5")
+        #expect(await (try #require(InstalledApp(url: app))).damage() == nil)
+    }
+
+    @Test func aDiskThatIsFull() async throws {
+        try releases.publish("0.5")
+        try releases.describe("size", "-integer", "1000000000000000")
         let update = try await newest()
         await #expect { _ = try await updater.install(update, inFront: true) } throws: {
-            guard case CoreError.updateFailed(let reason) = $0 else { return false }
-            return reason.contains("couldn't be built on this Mac (error: No space left on device)") && !reason.contains("mistake in it")
+            if case CoreError.notEnoughSpace = $0 { true } else { false }
         }
         #expect(installed == "0.4")
     }
 
     @Test func anAppThatIsNotWhatItSays() async throws {
-        try repo.change("app/lies", "")
-        try repo.release("0.5", news: [])
+        try releases.publish("0.5") { $0.says = "0.0" }
         let update = try await newest()
         await #expect(throws: CoreError.updateFailed(reason: "something is wrong with the new version: it doesn't run on this Mac")) { try await updater.install(update, inFront: true) }
         #expect(installed == "0.4" && !updater.isReady(update))
@@ -258,7 +309,7 @@ struct UpdateTests {
 
     @Test(arguments: [FakeControl.Behaviour.endsAtOnce, .hangs, .doesNotOpen])
     private func theOldOneComesBack(behaviour: FakeControl.Behaviour) async throws {
-        try repo.release("0.5", news: [])
+        try releases.publish("0.5")
         let update = try await newest()
         control.state.withLock { $0.behaviour["0.5"] = behaviour }
         await #expect { _ = try await updater.install(update, inFront: true) } throws: {
@@ -271,13 +322,13 @@ struct UpdateTests {
         for _ in 0..<100 where updater.isInstalling { try await Task.sleep(for: .milliseconds(20)) }
         #expect(besides == ["BrokeMyArm.app"])
         // The next one works.
-        try repo.release("0.6", news: [])
+        try releases.publish("0.6")
         #expect(try await updater.install(newest(), inFront: true).update.version == "0.6")
     }
 
     @Test func waitsForAGame() async throws {
         let bottle = try await test.bottles.create(name: "Playing")
-        try repo.release("0.5", news: [])
+        try releases.publish("0.5")
         let update = try await newest()
         #expect(try updater.whatRuns().isEmpty)
         test.wine.state.withLock { _ = $0.servers.insert(bottle.paths.prefix.path) }
@@ -289,7 +340,7 @@ struct UpdateTests {
 
     @Test func aLibraryThatCannotBeReadIsNoQuietMac() async throws {
         _ = try await test.bottles.create(name: "Playing")
-        try repo.release("0.5", news: [])
+        try releases.publish("0.5")
         let update = try await newest(), library = test.bottles.directory.path
         chmod(library, 0)
         defer { chmod(library, 0o700) }
@@ -303,7 +354,7 @@ struct UpdateTests {
     /// The game starts at the last moment, when the app has quit already.
     @Test func aGameThatStartsMeanwhile() async throws {
         let bottle = try await test.bottles.create(name: "Playing")
-        try repo.release("0.5", news: [])
+        try releases.publish("0.5")
         let update = try await newest(), wine = test.wine
         control.state.withLock { $0.afterQuit = { wine.state.withLock { _ = $0.servers.insert(bottle.paths.prefix.path) } } }
         await #expect(throws: CoreError.updateWaits(running: ["Playing"])) { try await updater.install(update, inFront: true) }
@@ -321,7 +372,7 @@ struct UpdateTests {
     /// The library can't be read any more when the app has quit already.
     @Test func saysOnceThatItWasNotUpdated() async throws {
         _ = try await test.bottles.create(name: "Playing")
-        try repo.release("0.5", news: [])
+        try releases.publish("0.5")
         let update = try await newest(), library = test.bottles.directory.path
         defer { chmod(library, 0o700) }
         control.state.withLock { $0.afterQuit = { chmod(library, 0) } }
@@ -334,7 +385,7 @@ struct UpdateTests {
 
     /// The app looks right after it starts, and `bma update` in that moment has to wait for it.
     @Test func waitsForSomebodyWhoOnlyLooks() async throws {
-        try repo.release("0.5", news: [])
+        try releases.publish("0.5")
         try FileManager.default.createDirectory(at: updater.directory, withIntermediateDirectories: true)
         let held = try #require(updater.workLock.take())
         var impatient = updater
@@ -353,7 +404,7 @@ struct UpdateTests {
     }
 
     @Test func anAppThatStaysOpen() async throws {
-        try repo.release("0.5", news: [])
+        try releases.publish("0.5")
         let update = try await newest()
         control.state.withLock { $0.quits = false }
         await #expect { _ = try await updater.install(update, inFront: true) } throws: {
@@ -363,7 +414,7 @@ struct UpdateTests {
     }
 
     @Test func oneAtATime() async throws {
-        try repo.release("0.5", news: [])
+        try releases.publish("0.5")
         let update = try await newest()
         let lock = try #require(updater.workLock.take())
         await #expect { _ = try await updater.install(update, inFront: true) } throws: {
@@ -374,8 +425,8 @@ struct UpdateTests {
     }
 
     @Test func cancelling() async throws {
-        try repo.change("app/build.sh", "#!/bin/bash\necho $$ > \"$1.pid\"; /bin/sleep 30 & echo $! >> \"$1.pid\"; wait\n")
-        let update = try await newest(), pids = updater.directory.appending(path: "build.pid")
+        try releases.publish("0.5") { $0.signing = "echo $$ > \"$1.pid\"; /bin/sleep 30 & echo $! >> \"$1.pid\"; wait\n" }
+        let update = try await newest(), pids = updater.directory.appending(path: "new/BrokeMyArm.app.pid")
         let work = Task { try await updater.install(update, inFront: true) }
         func read() -> [Int32] { ((try? String(contentsOf: pids, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { Int32($0) } }
         for _ in 0..<250 where read().count < 2 { try await Task.sleep(for: .milliseconds(20)) }

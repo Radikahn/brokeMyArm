@@ -34,7 +34,7 @@ struct Update: AsyncParsableCommand {
         }
         let shown = ProgressLine()
         let outcome = try await updater.install(update, inFront: false) { step in
-            if case .building(let part) = step { shown.show(step.message, detail: " \(Int(part * 100))%") } else { shown.show(step.message) }
+            if case .downloading(let part) = step { shown.show(step.message, detail: " \(Int(part * 100))%") } else { shown.show(step.message) }
         }
         shown.end()
         print(outcome.message)

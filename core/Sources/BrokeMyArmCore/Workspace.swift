@@ -19,7 +19,7 @@ public struct Workspace: Sendable {
         engineInstaller = EngineInstaller(engines: engines, tool: engineTool)
         bottles = BottleStore(directory: bottlesDirectory, engines: engines, runtime: runtime)
         updater = Updater(app: app, directory: enginesDirectory.deletingLastPathComponent().appending(path: "update", directoryHint: .isDirectory),
-                          source: updates ?? RepoUpdates(), bottles: bottles)
+                          source: updates ?? ReleaseUpdates(), bottles: bottles)
         runner = ProgramRunner(store: bottles, sandboxTool: sandboxTool, recipes: RecipeStore(directory: recipesDirectory))
     }
 

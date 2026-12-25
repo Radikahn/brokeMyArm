@@ -3,7 +3,7 @@ import AppSamples
 import BrokeMyArmCore
 import BrokeMyArmTestSupport
 
-/// A new version of the app. Nothing is built: see `PretendUpdates`.
+/// A new version of the app. Nothing is downloaded: see `PretendUpdates`.
 let updateChecks = [
     Check(name: "update", hasUpdate: true, prepare: { samples in _ = try await samples.addAll() }) { app in
         let (test, updates, next) = try app.main { (app.samples.test, app.samples.updates!, PretendUpdates.next) }
@@ -29,19 +29,19 @@ let updateChecks = [
 
         // It shows how far it is, and can be stopped.
         try app.press("Update")
-        try app.see("Building the new version")
-        try app.checkLabels("an update that is being built")
+        try app.see("Downloading the new version")
+        try app.checkLabels("an update that is being downloaded")
         try app.press("Stop")
-        try app.seeNo("Building the new version")
+        try app.seeNo("Downloading the new version")
 
         // What goes wrong is explained, and it can be tried again.
-        updates.setBuildFailure("the newest version can't be built")
+        updates.setFailure("the server has a problem")
         try app.press("Update")
         try app.see("BrokeMyArm wasn't updated")
         try app.checkLabels("an update that failed")
-        updates.setBuildFailure(nil)
+        updates.setFailure(nil)
         try app.press("Try Again")
-        try app.see("Building the new version")
+        try app.see("Downloading the new version")
         try app.press("Stop")
         try app.press("Not Now")
         try app.expect("no window about it") { updateWindow == nil }

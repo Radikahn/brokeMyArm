@@ -2,20 +2,20 @@ import BrokeMyArmCore
 import Foundation
 import Synchronization
 
-/// Stands in for the place where new versions come from, without Git or a compiler. It
-/// builds nothing: a build of it either goes on until it's stopped, or fails.
+/// Stands in for the place where new versions come from. It downloads nothing: a download
+/// from it either goes on until it's stopped, or fails.
 public final class PretendUpdates: UpdateSource {
     public enum Answer: Sendable {
         case nothing
         case update(AppUpdate)
         case offline
-        /// Looking can't work on this Mac, such as without Xcode.
+        /// Looking can't work, such as before anything was published.
         case unavailable
     }
 
     private struct State {
         var answer: Answer
-        /// Why the build fails. Without it, the build goes on until someone stops it.
+        /// Why the download fails. Without it, the download goes on until someone stops it.
         var failure: String?
         var looks = 0
     }
@@ -28,7 +28,7 @@ public final class PretendUpdates: UpdateSource {
                                        news: ["Games can fly.", "You can play with friends."])
 
     public func set(_ answer: Answer) { state.withLock { $0.answer = answer } }
-    public func setBuildFailure(_ reason: String?) { state.withLock { $0.failure = reason } }
+    public func setFailure(_ reason: String?) { state.withLock { $0.failure = reason } }
     /// How often somebody looked.
     public var looks: Int { state.withLock { $0.looks } }
 
@@ -41,13 +41,13 @@ public final class PretendUpdates: UpdateSource {
         case .nothing: return nil
         case .update(let update): return update
         case .offline: throw CoreError.updateOffline
-        case .unavailable: throw CoreError.updateUnavailable(reason: "Xcode isn't installed")
+        case .unavailable: throw CoreError.updateUnavailable(reason: "no version has been published")
         }
     }
 
     public func get(_ update: AppUpdate, for app: InstalledApp, in folder: URL, progress: @Sendable (UpdateProgress) -> Void) async throws -> URL {
-        progress(.getting)
-        progress(.building(0.4))
+        progress(.downloading(0))
+        progress(.downloading(0.4))
         while true {
             if let failure = state.withLock({ $0.failure }) { throw CoreError.updateFailed(reason: failure) }
             try await Task.sleep(for: .milliseconds(20))

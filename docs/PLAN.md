@@ -54,7 +54,8 @@ Directories appear when they have something in them.
 - **Swift and SwiftUI for the app and core.** The app is Mac-only and needs native windows, game controllers and process control.
 - **D3DMetal stays out of the repo.** It's closed source, and its licence limits use to developing, testing or evaluating games. Apple's open source `game-porting-toolkit` repo has Metal debugging skills that are useful for our own work.
 - **Programs run in a sandbox** with no network and no access to personal files, unless the person gives a bottle more. There are three levels: the sandbox, the sandbox with internet, and no sandbox. Launchers and online games need at least the second. Steam and the EA app work in it, so launchers get that one unless the person chooses none.
-- **Builds and tests run locally.** No hosted or self-hosted CI for now.
+- **GitHub builds and publishes the app** after each change on `main`, chosen by the owner on 25 December 2026. Installed copies [download it](../app/README.md#publishing). Engines and everything that needs a game or a screen are still built and tested on our own Mac.
+- **No developer account with Apple.** Each Mac signs the app for itself, so macOS remembers what it may do. The price is the line for Terminal in the [README](../README.md#first-steps): macOS blocks an app without Apple's certificate if a browser downloaded it.
 - **Our own code is under the GPL 3,** chosen by the owner on 25 December 2026: whoever passes on a changed version shares its source too. Wine and DXMT keep the LGPL 2.1 or later, and so does everything we change in them.
 
 ## Stages
@@ -84,7 +85,7 @@ It also added games on any disk and moving them, what takes space, snapshots, en
 
 Hot Pursuit Remastered itself hasn't been measured, because it only starts through its launcher. A small program with threads like its own stands in for it.
 
-**Since then:** BrokeMyArm [updates itself](../core/README.md#updates), from its menu, with `bma update` or through an assistant.
+**Since then:** BrokeMyArm [updates itself](../core/README.md#updates), from its menu, with `bma update` or through an assistant. Since version 0.5 it installs with one line on any Mac, and needs no Xcode.
 
 **Later:**
 

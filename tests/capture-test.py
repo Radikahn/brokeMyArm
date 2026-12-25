@@ -4,8 +4,8 @@
     tests/capture-test.py ENGINE_DIR [NAME...]
 
 The "matcher", "folders" and "stopping" cases need no Wine. Of the others, "events",
-"made", "UDP" and "Wine's desktop" open no window, and the rest open small ones for a
-few seconds each. Names limit it to matching cases.
+"made", "UDP", "helper" and "Wine's desktop" open no window, and the rest open small ones
+for a few seconds each. Names limit it to matching cases.
 Prints one line per case:
 
     PASS
@@ -121,6 +121,9 @@ class Suite:
                      str(ROOT / "tests/programs" / source), *libraries, "-luuid", "-luser32", "-lgdi32"],
                     check=True,
                 )
+        self.answers = self.work / "a helper" / "answers"  # not in `bin`, and with a space
+        self.answers.parent.mkdir()
+        subprocess.run(["/usr/bin/clang", "-O2", "-o", str(self.answers), str(ROOT / "tests/programs/answers_port.c")], check=True)
 
     def command(self, out, program, args, options):
         return [GAME_TEST, "run", "--engine", str(self.engine), "--read", str(self.bin), "--out", str(out),
@@ -137,6 +140,7 @@ class Suite:
         check(report_path.exists(), f"no report, exit {code}:\n{output}")
         report = json.loads(report_path.read_text())
         report["output"] = (out / "output.log").read_text(errors="replace")
+        report["helper"] = (out / "helper.log").read_text(errors="replace") if (out / "helper.log").exists() else ""
         self.known_limits(program, report, out)
         crashes = [report["outcome"]] + report["harness_faults"]
         for crash in crashes:
@@ -511,6 +515,26 @@ def udp_port(suite):
         check("error 10013" in report["output"], report["output"])
 
 
+def helper(suite):
+    """It answers at the second of two ports, and ends after the program. The next one can't
+    have its port, which the run says, and the program then has nobody to talk to."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as taken, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as free:
+        for one in (taken, free):
+            one.bind(("127.0.0.1", 0))
+        closed, port = (str(one.getsockname()[1]) for one in (taken, free))
+        free.close()
+        options = ["--udp-port", closed, "--udp-port", port, "--helper"]
+        report = suite.run("port-32", [port], [*options, f"'{suite.answers}' {port}"])
+        check("answer: you said hello" in report["output"], report["output"])
+        check(report["helper"] == f"waiting at {port}\ngot: hello\nmy input has ended\n", report["helper"])
+        check(not report["warnings"], f"{report['warnings']}")
+        report = suite.run("port-32", [port], [*options, f"'{suite.answers}' {closed}"], expect_exit=1)
+        check("Address already in use" in report["helper"], report["helper"])
+        check(report["warnings"] == ["the helper ended before the program did, with code 2; see helper.log"], f"{report['warnings']}")
+    running = subprocess.run(["/usr/bin/pgrep", "-f", str(suite.answers)], stdout=subprocess.PIPE, universal_newlines=True).stdout
+    check(not running, f"still running: {running}")
+
+
 def desktop_stays(suite):
     run_dir = suite.work / "kept"
     for what in ("in a new prefix", "in the same prefix again"):
@@ -596,6 +620,7 @@ CASES = [
     ("steps that wait for a program's first frame", first_frame),
     ("steps that wait for a program that hangs", hang_with_clock),
     ("one UDP port on this Mac, and no network without it", udp_port),
+    ("a helper that waits at a port and ends with the program", helper),
     ("a program has ended although Wine's desktop stays", desktop_stays),
     ("exit code", exit_code),
     ("crash", crash),

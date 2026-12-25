@@ -39,6 +39,7 @@ public struct GamePage: View {
             speed
             if let recipe = model.recipe(for: entry), !recipe.settings.isEmpty { GameSettingsSection(recipe: recipe, entry: entry, model: model) }
             game
+            PortsSection(bottle: entry.bottle, model: model, isBusy: state.isActive)
             advanced
             if showsAdvanced { FoldersSection(bottle: entry.bottle, model: model, isBusy: state.isActive) }
         }

@@ -7,7 +7,7 @@ extension Tool {
     private static let getBottle = Tool(
         "get_bottle", title: "Show a bottle", .reads,
         """
-        A bottle's engine, sandbox, environment variables, DLL overrides, folders that it sees as drives, what runs in it, its snapshots and its logs, newest first. During \
+        A bottle's engine, sandbox, environment variables, DLL overrides, folders that it sees as drives, ports on this Mac, what runs in it, its snapshots and its logs, newest first. During \
         an installation, also what the installer left.
         """,
         parameters: [.bottle, .flag("size", "true to also measure how much disk space it takes, which can take a few seconds.")]
@@ -37,7 +37,7 @@ extension Tool {
             "launcher": launcher,
             "fast_sync": hasFastSync ? .bool(settings.usesFastSync) : nil,
             "snapshots": .array(try call.workspace.bottles.snapshots(of: bottle.id).prefix(30).map(JSON.snapshot)),
-            "drives": .array(drives),
+            "drives": .array(drives), "ports": .ports(of: bottle, call.workspace.bottles),
             "installer": settings.installation.map { .name($0.installer) }, "installed_programs": installed, "size_in_bytes": size,
             "id": .string(bottle.id.description), "name": .name(bottle.name), "now": running,
             "engine": .string((try? call.workspace.engines.engine(settings.engine).id) ?? settings.engine ?? "none installed"),

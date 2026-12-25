@@ -52,4 +52,19 @@ struct FolderTests {
         await app.model.addFolder(URL(filePath: "/"), to: ref.bottle)
         #expect(app.model.notice != nil)
     }
+
+    @Test func turningOffPorts() async throws {
+        let app = try await TestApp(), ref = try await app.game()
+        let helper = PortHelper(program: try app.test.directory.file("relay/relay", Data([0xcf, 0xfa, 0xed, 0xfe]), executable: true).path)
+        try await app.test.bottles.setPorts(ref.bottle, LocalPorts(udp: [27510], helper: helper))
+        await app.model.refresh()
+        let bottle = try #require(app.model.entry(ref)?.bottle)
+        #expect(bottle.settings.ports?.helper == helper)
+        #expect(await app.model.helperProblem(bottle) == nil)
+        try FileManager.default.removeItem(atPath: helper.program)
+        #expect(await app.model.helperProblem(bottle) == "there is no such file")
+        await app.model.closePorts(of: ref.bottle)
+        #expect(app.model.notice == nil)
+        #expect(app.model.entry(ref)?.bottle.settings.ports == nil)
+    }
 }

@@ -12,6 +12,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import stat
@@ -32,6 +33,7 @@ import png  # noqa: E402
 CACHE = Path(os.environ.get("BMA_CACHE") or Path.home() / "Library/Caches/brokemyarm")
 TOOLCHAIN = CACHE / "toolchains/llvm-mingw-20261215-ucrt-macos-universal/bin"
 SANDBOX = ROOT / "tools/sandbox/sandboxed-wine"
+HELPER_SANDBOX = ROOT / "tools/sandbox/sandboxed-helper"
 SHOT_NAME = re.compile(r"shot-[A-Za-z0-9]{1,32}-p\d{1,10}-[a-z0-9]{1,8}\.png")
 
 # Exit codes of `game-test run`.
@@ -295,6 +297,36 @@ def locate_program(program, run_dir, reads):
     fail(f"the sandbox can't read {path}; add --read with its directory")
 
 
+# ---- a program beside it --------------------------------------------------------
+
+
+class Helper:
+    """A Mac program that runs beside the Windows one, which reaches it at a port, such as
+    the relay of a mod for playing together. sandboxed-helper says what it can do."""
+
+    def __init__(self, command, ports, log):
+        with open(log, "wb") as output:
+            self.process = subprocess.Popen(
+                [str(HELPER_SANDBOX), *ports, "--", *command], stdin=subprocess.PIPE, stdout=output,
+                stderr=subprocess.STDOUT, start_new_session=True,
+            )
+
+    def end(self):
+        """Asks it to end by closing its input, and makes sure that it does. Returns what
+        there is to say about that."""
+        early = self.process.poll()
+        self.process.stdin.close()
+        if early is not None:
+            return [f"the helper ended before the program did, with code {early}; see helper.log"]
+        try:
+            self.process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+            return ["the helper was still running 2 s after its input was closed, so it was killed"]
+        return []
+
+
 # ---- a run ----------------------------------------------------------------------
 
 
@@ -428,6 +460,8 @@ class Run:
             self.out = CACHE / "reports" / f"{stamp}-{name}-{secrets.token_hex(2)}"
         if self.out == run_dir or run_dir in self.out.parents:
             fail("--out can't be inside the run directory, where the program could change the report")
+        if options.helper and run_dir in Path(options.helper[0]).parents:
+            fail("--helper can't be inside the run directory, where the program could replace it")
         self.out.mkdir(parents=True, exist_ok=True)
         # Left by an earlier run into the same directory, these would mislead `shot`.
         for stale in ("report.json", "request"):
@@ -441,7 +475,7 @@ class Run:
         stopped_by = None
         began = time.time()
         killed, intact = 0, False
-        watch = reader = None
+        watch = reader = helper = None
         try:
             for file in built.iterdir():
                 write_new(self.session_fd, file.name, file.read_bytes())
@@ -459,7 +493,8 @@ class Run:
             command = [str(SANDBOX), "--engine", str(engine), "--run-dir", str(run_dir)]
             for d in reads:
                 command += ["--read", str(d)]
-            command += ["--udp-port", str(options.udp_port)] if options.udp_port else []
+            ports = [part for number in options.udp_ports for part in ("--udp-port", str(number))]
+            command += ports
             # Wine's desktop stays outside the harness, so only the program gets the hook.
             command += (["--", "explorer", f"/desktop=TEST-do-not-play,{options.desktop}",
                          windows_path(self.session / "bma-launch-in-desktop.exe")]
@@ -467,6 +502,8 @@ class Run:
             env = self.environment()
             # Read what Wine prints, to say where a program crashed.
             watch = faults.Watch(engine, run_dir, self.out / "output.log", "seh" in self.wanted_debug)
+            if options.helper:
+                helper = Helper(options.helper, ports, self.out / "helper.log")
             process = subprocess.Popen(
                 command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, start_new_session=True,
@@ -498,6 +535,7 @@ class Run:
             killed, intact = stop_wine(engine, prefix, process, gently=not temporary and stopped_by is None)
             if reader:
                 reader.join(timeout=10)  # everything holding the pipe is gone
+            self.warnings += helper.end() if helper else []
             self.poll_events()
             self.collect_logs()
             self.close_session(intact)
@@ -535,8 +573,8 @@ class Run:
             names = sorted(os.listdir(self.session_fd))
         except OSError:
             return
-        # output.log is ours: the program mustn't be able to write over it.
-        for name in [n for n in names if n.endswith(".log") and n != "output.log"][:16]:
+        # These two are ours: the program mustn't be able to write over them.
+        for name in [n for n in names if n.endswith(".log") and n not in ("output.log", "helper.log")][:16]:
             data = read_untrusted(self.session_fd, name, 16 * 1024 * 1024)
             if data is not None:
                 (self.out / name).write_bytes(data)
@@ -773,8 +811,11 @@ def main():
     run.add_argument("--engine", help="Wine install (default: the ready-made engine)")
     run.add_argument("--run-dir", help="keep the Wine prefix here (default: a fresh one, deleted afterwards)")
     run.add_argument("--read", action="append", default=[], help="another directory the program may read")
-    run.add_argument("--udp-port", type=port, metavar="PORT",
+    run.add_argument("--udp-port", action="append", default=[], type=port, metavar="PORT", dest="udp_ports",
                      help="let the program talk to what waits at this UDP port on this Mac (default: no network at all)")
+    run.add_argument("--helper", type=shlex.split, metavar="'PROGRAM [ARGS...]'",
+                     help="run this Mac program beside it, in a sandbox that lets it wait at those ports and send "
+                          "UDP packets anywhere; see tools/sandbox/sandboxed-helper")
     run.add_argument("--cwd", help="working directory inside Wine (default: the program's)")
     run.add_argument("--desktop", type=desktop_size, metavar="WIDTHxHEIGHT",
                      help="run it in a Wine desktop of this size, called TEST-do-not-play")
@@ -821,6 +862,12 @@ def main():
         parser.error("name a program after --")
     if options.first_frame_at and not options.longest_frame:
         parser.error("--first-frame-at needs --longest-frame")
+    if options.helper is not None:
+        if not options.helper or not options.udp_ports:
+            parser.error("--helper needs a program, and a --udp-port where it waits")
+        options.helper[0] = os.path.realpath(options.helper[0])
+        if not os.path.isfile(options.helper[0]) or not os.access(options.helper[0], os.X_OK):
+            fail(f"{options.helper[0]} isn't a program")
     options.keys.sort()
     options.pad.sort(key=lambda step: step[0])
     options.shots_ms = sorted({ms for group in options.shot_at for ms in group})

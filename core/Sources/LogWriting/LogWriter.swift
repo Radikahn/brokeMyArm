@@ -18,11 +18,14 @@ public enum LogWriter {
         /// without end would otherwise keep the disk busy and wear it out.
         public var rate = 4 << 20
         public var burst = 16 << 20
+        /// What to run beside the programs, and what the log calls it. See `Helper`.
+        public var helper: (name: String, command: [String])?
         public init() {}
     }
 
-    /// `bma-log [--hide-modules] [--display-on ENGINE [--except PROGRAM]...] LOG`: writes
-    /// standard input to LOG, and keeps the display on while a game of ENGINE is in front.
+    /// `bma-log [--hide-modules] [--display-on ENGINE [--except PROGRAM]...] LOG [NAME HELPER [ARGUMENT]...]`:
+    /// writes standard input to LOG, and keeps the display on while a game of ENGINE is in
+    /// front. HELPER runs beside it, and its messages have NAME in front.
     public static func main(_ arguments: [String]) -> Int32 {
         var options = Options(), engine: String?, except: [String] = [], arguments = arguments.dropFirst()
         while let option = arguments.first, arguments.count > 1 {
@@ -32,10 +35,16 @@ public enum LogWriter {
             else { break }
             arguments = arguments.dropFirst()
         }
-        guard arguments.count == 1, let path = arguments.first else {
-            fputs("usage: bma-log [--hide-modules] [--display-on ENGINE [--except PROGRAM]...] LOG\nWrites standard input to a log for BrokeMyArm, and keeps the display on while a game is in front.\n", stderr)
+        guard let path = arguments.popFirst(), arguments.count != 1 else {
+            fputs("""
+                usage: bma-log [--hide-modules] [--display-on ENGINE [--except PROGRAM]...] LOG [NAME HELPER [ARGUMENT]...]
+                Writes standard input to a log for BrokeMyArm, and keeps the display on while a game is in front.
+                HELPER runs until standard input ends.
+
+                """, stderr)
             return 64
         }
+        if let name = arguments.popFirst() { options.helper = (name, Array(arguments)) }
         let display = engine.map { DisplayKeeper(engine: $0, except: except) }
         display?.start()
         // Control-C in a Terminal reaches us too, but the program decides when it ends.
@@ -50,14 +59,16 @@ public enum LogWriter {
         let queue = Queue(capacity: options.queue)
         let done = DispatchSemaphore(value: 0)
         let output = LogOutput(path: path, limits: options.limits)
+        let helper = options.helper.map { Helper(name: $0.name, command: $0.command, folder: LogOutput.folder(of: path), queue: queue) }
         // The program could be on a disk that someone wants to eject.
         if input == STDIN_FILENO { chdir("/") }
         let writer = Writer(output: output, options: options)
-        Thread.start {
+        Thread.start("writer") {
             writer.run(queue)
             done.signal()
         }
         read(input, into: queue)
+        helper?.end()
         queue.finish()
         done.wait()
     }
@@ -104,6 +115,9 @@ final class Queue: Sendable {
     struct Chunk {
         var data: [UInt8]
         var time: Int64
+        /// The helper that wrote these lines, which are whole. Empty for a note of our own,
+        /// and nil for everything else.
+        var source: String?
         /// Lines that were left out before this.
         var lost = 0
     }
@@ -123,11 +137,13 @@ final class Queue: Sendable {
 
     init(capacity: Int) { self.capacity = capacity }
 
-    func add(_ data: [UInt8]) {
+    func note(_ text: String) { add(Array(text.utf8), from: "") }
+
+    func add(_ data: [UInt8], from source: String? = nil) {
         var now = timespec()
         clock_gettime(CLOCK_REALTIME, &now)
         state.withLock { state in
-            state.chunks.append(Chunk(data: data, time: Int64(now.tv_sec) * 1000 + Int64(now.tv_nsec) / 1_000_000))
+            state.chunks.append(Chunk(data: data, time: Int64(now.tv_sec) * 1000 + Int64(now.tv_nsec) / 1_000_000, source: source))
             state.size += data.count
             while state.size > capacity && state.first < state.chunks.count - 1 {
                 let old = Self.take(&state)
@@ -201,7 +217,11 @@ private final class Writer: @unchecked Sendable { // Only its own thread uses it
             let startsLine = formatter.isAtLineStart
             lost += chunk.lost
             if lost > 0 { formatter.note("(\(lost) lines were left out here, because they came too fast)", time: chunk.time, into: &text) }
-            chunk.data.withUnsafeBytes { formatter.format($0, time: chunk.time, into: &text) }
+            if let source = chunk.source {
+                formatter.add(chunk.data, from: source, time: chunk.time, into: &text)
+            } else {
+                chunk.data.withUnsafeBytes { formatter.format($0, time: chunk.time, into: &text) }
+            }
             // Without a file, or with a full disk, keep reading: the program mustn't notice.
             if output?.write(text, startsLine: startsLine) == true { lost = 0 } else { lost += chunk.data.count { $0 == 0x0a } }
 
@@ -218,8 +238,8 @@ private final class Writer: @unchecked Sendable { // Only its own thread uses it
     }
 }
 
-private enum Thread {
-    static func start(_ body: @escaping @Sendable () -> Void) {
-        DispatchQueue(label: "log.writer", qos: .utility).async(execute: body)
+enum Thread {
+    static func start(_ name: String, _ body: @escaping @Sendable () -> Void) {
+        DispatchQueue(label: "log." + name, qos: .utility).async(execute: body)
     }
 }

@@ -192,6 +192,10 @@ func drawAll() async throws {
     await samples.model.addFolder(library, to: games[1].bottle)
     await samples.model.addFolder(gone, to: games[1].bottle)
     try FileManager.default.removeItem(at: gone)
+    // And a mod's helper beside the game. This one's number is a Mac program's.
+    let relay = try samples.test.directory.file("Relay/moon-relay", Data([0xcf, 0xfa, 0xed, 0xfe]), executable: true)
+    try await samples.test.bottles.setPorts(games[1].bottle, LocalPorts(udp: [27510], helper: PortHelper(program: relay.path, arguments: ["--port", "27510"])))
+    await samples.model.refresh()
     samples.model.selection = .game(games[1])
     try await draw("10-game-drives", size: NSSize(width: 980, height: 1800), MainView(model: samples.model))
     samples.model.startMoving(games[1])

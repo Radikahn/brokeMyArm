@@ -77,9 +77,7 @@ public struct BottleFolder: Codable, Hashable, Sendable, Identifiable {
         guard Self.letters.contains(letter) else {
             throw CoreError.invalidSetting(reason: "\"\(letter)\" can't be a folder's drive. Use one capital letter from D to Y")
         }
-        guard path.hasPrefix("/"), path.count > 1, !path.hasSuffix("/"), !path.split(separator: "/", omittingEmptySubsequences: false).dropFirst().contains(where: { ["", ".", ".."].contains($0) }),
-              !path.unicodeScalars.contains(where: { $0.properties.generalCategory == .control })
-        else { throw CoreError.invalidSetting(reason: "\"\(path)\" isn't the full path of a folder") }
+        guard FolderRules.isFullPath(path) else { throw CoreError.invalidSetting(reason: "\"\(path)\" isn't the full path of a folder") }
     }
 }
 
@@ -140,12 +138,20 @@ struct FolderRules {
     let bottles: URL
     /// Engines, and the folders they are really in.
     let engines: [URL]
+    /// Where the programs are that run beside bottles. See `PortHelper`.
+    var helpers: [String] = []
 
     /// The one path that macOS itself uses for an open folder. Unlike `realpath`, this
     /// also sees through `/System/Volumes/Data`, a second way to write most paths.
     static func path(of folder: Int32) -> String? {
         var buffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
         return fcntl(folder, F_GETPATH, &buffer) == 0 ? String(decoding: buffer.prefix { $0 != 0 }, as: UTF8.self) : nil
+    }
+
+    /// Whether a text can be a path as macOS writes it.
+    static func isFullPath(_ path: String) -> Bool {
+        path.hasPrefix("/") && path.count > 1 && !path.split(separator: "/", omittingEmptySubsequences: false).dropFirst().contains { ["", ".", ".."].contains($0) }
+            && !path.unicodeScalars.contains { $0.properties.generalCategory == .control }
     }
 
     static func realFolder(_ url: URL) throws -> String {
@@ -192,6 +198,7 @@ struct FolderRules {
         if Self.contains(bottles, path) { throw refuse("it's in a bottle. Programs in that bottle can use it already, and it would be deleted with the bottle") }
         if engines.contains(where: { Self.overlap(real($0), path) }) { throw refuse("BrokeMyArm keeps its engines there") }
         if Self.contains(path, real(Bundle.main.bundleURL)) { throw refuse("BrokeMyArm itself is in it") }
+        if let helper = helpers.first(where: { Self.overlap($0, path) }) { throw refuse("a program that runs beside a game is in \(helper), and Windows programs could change it") }
 
         let isOurs = Self.contains(home + "/Library/Caches/brokemyarm", path)
         let isTemporary = first == "private" && ((parts.count > 2 && parts[1] == "tmp") || (parts.count > 3 && parts[1...2] == ["var", "folders"]))
@@ -222,7 +229,8 @@ struct FolderRules {
 
 extension BottleStore {
     var folderRules: FolderRules {
-        FolderRules(home: FileManager.default.homeDirectoryForCurrentUser, bottles: directory, engines: [engines.directory] + engines.all().map(\.directory))
+        FolderRules(home: FileManager.default.homeDirectoryForCurrentUser, bottles: directory, engines: [engines.directory] + engines.all().map(\.directory),
+                    helpers: ((try? list())?.bottles ?? []).compactMap { $0.settings.ports?.helper?.folder })
     }
 
     /// The path that macOS itself uses for a folder, without links in it. Throws if

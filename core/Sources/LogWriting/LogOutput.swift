@@ -30,11 +30,9 @@ public struct LogOutput: ~Copyable {
     ///
     /// Keeps the folder open, so that the log can move with its bottle.
     public init?(path: String, limits: Limits = Limits()) {
-        let slash = path.lastIndex(of: "/")
-        let directory = slash.map { path[..<$0].isEmpty ? "/" : String(path[..<$0]) } ?? "."
-        name = slash.map { String(path[path.index(after: $0)...]) } ?? path
+        name = path.lastIndex(of: "/").map { String(path[path.index(after: $0)...]) } ?? path
         self.limits = limits
-        folder = open(directory, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        folder = open(Self.folder(of: path), O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         first = folder < 0 ? -1 : openat(folder, name, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_CLOEXEC, 0o600)
         current = first
         currentSize = first < 0 ? 0 : Self.size(first)
@@ -54,6 +52,10 @@ public struct LogOutput: ~Copyable {
                 position = last + Int64(currentSize)
             }
         }
+    }
+
+    static func folder(of path: String) -> String {
+        path.lastIndex(of: "/").map { path[..<$0].isEmpty ? "/" : String(path[..<$0]) } ?? "."
     }
 
     deinit {

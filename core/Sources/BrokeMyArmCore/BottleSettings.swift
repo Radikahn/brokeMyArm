@@ -36,6 +36,8 @@ public struct BottleSettings: Codable, Hashable, Sendable {
     public var games: [Game]
     /// Folders on the Mac that programs here see as drives. See `BottleStore.addFolder`.
     public internal(set) var folders: [BottleFolder] = []
+    /// What programs here reach on this Mac itself. See `BottleStore.setPorts`.
+    public internal(set) var ports: LocalPorts?
     /// What moves of games have not cleaned up yet. See `BottleStore.moveGame`.
     var leftovers: [Leftover] = []
     /// Set while a game is being installed in this bottle.
@@ -60,7 +62,7 @@ public struct BottleSettings: Codable, Hashable, Sendable {
     public static let defaultWineDebug = "fixme-all"
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case version, name, created, engine, graphicsMethod, sandbox, sandboxInternet, environment, dllOverrides, wineDebug, logDetail, fastSync, games, folders, leftovers, installation, launcher
+        case version, name, created, engine, graphicsMethod, sandbox, sandboxInternet, environment, dllOverrides, wineDebug, logDetail, fastSync, games, folders, ports, leftovers, installation, launcher
     }
 
     public init(from decoder: Decoder) throws {
@@ -79,6 +81,7 @@ public struct BottleSettings: Codable, Hashable, Sendable {
         fastSync = try c.decodeIfPresent(Bool.self, forKey: .fastSync)
         games = try c.decodeIfPresent([Game].self, forKey: .games) ?? []
         folders = try c.decodeIfPresent([BottleFolder].self, forKey: .folders) ?? []
+        ports = try c.decodeIfPresent(LocalPorts.self, forKey: .ports)
         leftovers = try c.decodeIfPresent([Leftover].self, forKey: .leftovers) ?? []
         installation = try c.decodeIfPresent(Installation.self, forKey: .installation)
         launcher = try c.decodeIfPresent(BottleLauncher.self, forKey: .launcher)
@@ -122,6 +125,7 @@ public struct BottleSettings: Codable, Hashable, Sendable {
             throw CoreError.invalidSetting(reason: "the installer's path can't be used")
         }
         for folder in folders { try folder.validate() }
+        try ports?.validate()
         for leftover in leftovers { try leftover.validate() }
         if Set(folders.map(\.letter)).count != folders.count { throw CoreError.invalidSetting(reason: "two folders have the same letter") }
         if Set(games.map(\.id)).count != games.count { throw CoreError.invalidSetting(reason: "two games have the same id") }

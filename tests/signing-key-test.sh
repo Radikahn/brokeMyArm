@@ -63,6 +63,8 @@ expect "outside the sandbox it's open" 'read=1 change=1 list=1 identity=1' "$("$
 expect "closed in the sandbox" "$closed" "$(sandboxed)"
 expect "closed with the internet" "$closed" "$(sandboxed --internet)"
 expect "closed when a folder around it is opened" "$closed" "$(sandboxed --read "$work/files")"
+cp "$work/engine/bin/wine" "$work/files/helper"
+expect "closed for a helper in a folder around it" "$closed" "$("$root/tools/sandbox/sandboxed-helper" --udp-port 1 -- "$work/files/helper" "$BMA_SIGNING" "$keychain")"
 if sandboxed --write "$work/files" > /dev/null; then echo "FAIL: a folder around it can be opened for writing"; fail=1; else echo "PASS: a folder around it can't be opened for writing"; fi
 expect "only the user can open it" 'drwx------ -rw-------' "$(stat -f %Sp "$BMA_SIGNING" "$keychain" | xargs)"
 exit "$fail"

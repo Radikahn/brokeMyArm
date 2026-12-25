@@ -84,7 +84,7 @@ Under the numbers it says in plain words how the game ran, what held it back and
 | `BMA_CACHE` | `~/Library/Caches/brokemyarm` | Engines, in its `engines` folder |
 | `BMA_BOTTLES` | `~/Library/Application Support/BrokeMyArm/Bottles` | Bottles |
 | `BMA_APP` | The app that contains `bma`, or else the installed one | The app that `bma mcp` opens to ask something. It opens none if only `BMA_BOTTLES` is set |
-| `BMA_SANDBOX_TOOL` | Found from the location of `bma` | `tools/sandbox/sandboxed-wine` |
+| `BMA_SANDBOX_TOOL` | Found from the location of `bma` | `tools/sandbox/sandboxed-wine`. `sandboxed-helper` has to be beside it |
 
 ## Tests
 
@@ -158,6 +158,7 @@ report.isProblem                                    // then show .title, .messag
 | `NewInstallation`, `InstalledProgram` | Run an installer in a bottle of its own, and find what it installed |
 | `BottleProcess` | A Windows program that is running |
 | `BottleFolder`, `FolderNote` | A folder that a bottle sees as a drive, its state, and what to know before using one |
+| `LocalPorts`, `PortHelper` | [Ports on this Mac](#ports-on-this-mac) that a bottle's programs reach, and the program that waits there |
 | `LauncherRecipe`, `LauncherLibrary`, `LauncherGame` | Install and open a game launcher, list its games and start one, from `recipes/*/launcher.json` |
 | `LogFile`, `LogReader`, `LogFilter` | Find logs, and read them from any position in either direction |
 | `LogDetail` | How much Wine logs, for a bottle or a single run |
@@ -310,6 +311,7 @@ The folder's name is an ID, so renaming a bottle moves nothing and a name can ne
   "environment": { "DXMT_LOG_LEVEL": "info" },
   "wineDebug": "fixme-all",
   "folders": [{ "letter": "D", "path": "/Volumes/Games/Library" }],
+  "ports": { "udp": [27510], "helper": { "program": "/Users/me/Relay/relay", "arguments": ["--port", "27510"] } },
   "games": [
     {
       "id": "0B6E3C5E-6F0B-4E0E-9C39-0D6B8C6B7B11",
@@ -349,6 +351,28 @@ A mistake in the file is an error that names the problem, and so is a setting th
 
 Wine also gives letters of its own to removable disks, such as USB sticks. Those come and go with the disk, and programs see them as removable.
 
+## Ports on this Mac
+
+A mod for playing together can need a program on the Mac, a relay, that the game talks to and that passes everything on to a server. With `ports` in `bottle.json` the game itself stays without internet: its sandbox opens single UDP ports on this Mac, and a helper waits there.
+
+```sh
+$bma bottle ports "My game"                    # what is open now
+$bma bottle ports "My game" 27510 --helper ~/Relay/relay -- --port 27510 --servers servers.txt
+$bma bottle ports "My game" 27510,27511        # replaces all of it: two ports and no helper
+$bma bottle ports "My game" --none
+```
+
+- **The game reaches these ports on this Mac and nothing else.** It has to connect its socket to `127.0.0.1` without binding it first. Ports below 1024 can't be opened, because macOS's own services wait there. Without the sandbox, a program reaches every port anyway.
+- **The helper has a sandbox of its own,** [`sandboxed-helper`](../tools/sandbox/sandboxed-helper), whatever the bottle has. It can wait at these ports, send UDP packets to any address, look up names, and read the folder that it's in. Nothing else. It starts in that folder and gets no environment variables.
+- **It should wait at `127.0.0.1`.** macOS has no rule for that: a helper that waits at all of the Mac's addresses can also be reached from the home network.
+- **It starts with the first program in the bottle and ends with the last,** also when the app has quit, because `bma-log` runs it. At the end its input is closed. Two seconds later it's stopped if it's still there. What it prints is in the log, with its name.
+- **The game goes on without it.** If the helper can't start or ends early, the log says so. `LaunchPlan.notes` has the reason if it's known before the start.
+- **It has to be a program for the Mac,** not a script, in a folder of its own where no Windows program can write: outside the bottles and their drives. Such a folder can't become a drive either. Both are checked at each start, too.
+- **The bottle has to be stopped** to change any of this. Going back to a snapshot leaves it as it is now. A duplicate has the same ports and helper, so only one of the two can use them at a time.
+- **An older version of the app refuses to open such a bottle,** because it doesn't know the setting. `--none` removes it again.
+
+A helper can send what the game tells it to any address, so ask the person before you set one. The assistants' `set_ports` does, and `get_bottle` shows what is set. The app shows it too, under "On This Mac", where a person can turn it off.
+
 ## Moving a game
 
 `BottleStore.moveGame` moves a game between its bottle and folders anywhere on the Mac. `planMove` says beforehand what would happen, or why it can't be done. Saved games and settings stay in the bottle, unless the game keeps them in its own folder.
@@ -377,7 +401,7 @@ bma bottle snapshot restore "Most Wanted" "before the mod"
 bma bottle snapshot delete "Most Wanted" "before the mod"
 ```
 
-Going back first keeps the present state as "Before going back". The engine and the settings for programs go back too. The name, the folders that are drives and the launcher's own setup stay, and the sandbox never gets weaker. Games in folders outside the bottle aren't in a snapshot.
+Going back first keeps the present state as "Before going back". The engine and the settings for programs go back too. The name, the folders that are drives, the ports and the launcher's own setup stay, and the sandbox never gets weaker. Games in folders outside the bottle aren't in a snapshot.
 
 The new files are swapped in with one rename. Before that, the settings that belong to them are written to `.going-back`, so that whoever takes the bottle's lock next writes them if a crash came in between.
 
@@ -549,7 +573,7 @@ A launcher needs the internet, so `NewInstallation` refuses the sandbox without 
 
 ## Limits of the isolation
 
-- **New bottles use the sandbox**, unless they are made with `--internet` or `--no-sandbox`. It blocks all of the network.
+- **New bottles use the sandbox**, unless they are made with `--internet` or `--no-sandbox`. It blocks all of the network, apart from single [ports on this Mac](#ports-on-this-mac) that a person opened.
 - **The sandbox with internet** (`bma bottle sandbox NAME internet`) is for online games, launchers and installers that download something. Programs still can't reach your other files. They can reach your home network, and send away what is in the bottle and its folders, and what you copy. In `bottle.json` it's `"sandboxInternet": true` next to `"sandbox": true`. An older version of the app refuses to open such a bottle.
 - **Secure connections in the sandbox need a newer Wine.** `Engine.checksCertificatesInSandbox` says whether an engine has it.
 - **Without the sandbox, a program can use the internet, and read, change and delete every file you can.** A new bottle has no links to your Documents, Desktop and so on, but Wine's `Z:` drive is the whole Mac.

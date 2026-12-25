@@ -25,7 +25,8 @@ public struct ProgramRunner: Sendable {
         let bottle = try store.bottle(id)
         try bottle.paths.checkFolders()
         return try LaunchPlan(request: withBrowserSwitches(request, in: bottle), bottle: bottle, engine: store.engines.engine(bottle.settings.engine),
-                              sandboxTool: sandboxTool, personalHome: personalHome, folderRules: store.folderRules)
+                              sandboxTool: sandboxTool, personalHome: personalHome, folderRules: store.folderRules,
+                              helperProblem: bottle.settings.ports?.helper.flatMap(store.problem))
     }
 
     /// Starts a program and returns once it's running. The program carries on if
@@ -230,6 +231,8 @@ public struct ProgramRunner: Sendable {
             "WINEDEBUG: \(environment["WINEDEBUG"] ?? "")",
         ]
         for key in bottle.settings.environment.keys.sorted() { lines.append("\(key): \(environment[key] ?? "")") }
+        if let ports = bottle.settings.ports { lines.append("Ports on this Mac: UDP \(ports.text)") }
+        if let helper = plan.process.helper { lines.append("Beside it: \(ArgumentText.join(helper.command))") }
         lines += plan.notes.map { "Note: \($0)" }
         return lines.map { "# \($0)\n" }.joined() + "\n"
     }

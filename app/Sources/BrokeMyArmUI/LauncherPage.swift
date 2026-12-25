@@ -34,6 +34,7 @@ struct LauncherPage: View {
                     FootNote(text: "\(note) If something doesn't work, quit \(name), turn the sandbox off here and try again.")
                 }
             }
+            PortsSection(bottle: status.bottle, model: model, isBusy: isActive)
             FoldersSection(bottle: status.bottle, model: model, isBusy: isActive, note: isActive ? "Quit \(name) before adding or changing a drive." : nil)
         }
         .formStyle(.grouped)

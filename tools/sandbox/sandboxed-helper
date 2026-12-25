@@ -1,0 +1,84 @@
+#!/bin/bash
+# Runs a small Mac program beside a game that has no internet, such as the relay of a mod
+# for playing together. The game reaches it at a UDP port on this Mac, which
+# `sandboxed-wine --udp-port` opens, and the program passes on what it wants to.
+#
+#   sandboxed-helper --udp-port PORT... -- PROGRAM [ARGS...]
+#
+# --udp-port The program may wait at this UDP port. Repeatable.
+#
+# PROGRAM is the full path of a program, not of a link or a script. It starts in its own
+# folder, and can do no more than this:
+# - wait at these ports. It should do that at 127.0.0.1, where only programs on this Mac
+#   reach it. macOS has no rule for that: one that waits at all of the Mac's addresses is
+#   also reached from the home network.
+# - send UDP packets to any address, also in the home network. It only gets answers on a
+#   socket that it has connected to that address.
+# - look up the names of computers
+# - read everything in the folder that it's in, so keep nothing else in there
+#
+# It can't read other files, write any, use TCP, start programs, or see what others do.
+# Nothing that a sandboxed Windows program may write to can be its folder, or that program
+# would decide what runs here. BrokeMyArm checks that. This script doesn't.
+set -euo pipefail
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+
+usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+quote() { printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')"; }
+refuse() { echo "$1. Nothing was started." >&2; exit 1; }
+
+ports=()
+while [ $# -gt 0 ]; do
+  case $1 in
+    --udp-port) [[ ${2:-} =~ ^[1-9][0-9]{0,4}$ ]] && [ "$2" -le 65535 ] || usage; ports+=("$2"); shift 2 ;;
+    --) shift; break ;;
+    *) usage ;;
+  esac
+done
+[ ${#ports[@]} -gt 0 ] && [[ ${1:-} == /* ]] || usage
+
+program=$1
+shift
+[ ! -L "$program" ] || refuse "$program is a link, not a program"
+[ -f "$program" ] && [ -x "$program" ] || refuse "$program isn't a program"
+# The sandbox matches real paths.
+folder=$(cd "$(dirname "$program")" && pwd -P)
+program=${folder%/}/$(basename "$program")
+# What signs BrokeMyArm. See sandboxed-wine.
+signing=${BMA_SIGNING:-$(cd ~ && pwd)/Library/Application Support/BrokeMyArm Signing}
+if [ -d "$signing" ]; then signing=$(cd "$signing" && pwd -P); fi
+
+profile() {
+  cat <<'EOF'
+(version 1)
+(deny default)
+; What every program needs: macOS's own libraries, and a few system services.
+(import "system.sb")
+; That would also show which programs run, and their arguments and variables, which can
+; hold passwords. It takes both rules.
+(deny process-info*)
+(allow process-info* (target self))
+(deny sysctl-read (sysctl-name-prefix "kern.proc"))
+; Names of computers are looked up by a system service with a socket.
+(allow network-outbound (literal "/private/var/run/mDNSResponder"))
+; Which of a computer's addresses to try first.
+(allow network-outbound (control-name "com.apple.netsrc"))
+(allow network-outbound (remote udp "*:*"))
+(allow network-bind (local udp "*:*"))
+EOF
+  for port in "${ports[@]}"; do echo "(allow network-inbound (local udp \"localhost:$port\"))"; done
+  echo "(allow process-exec* (literal $(quote "$program")))"
+  echo "(allow file-read* (subpath $(quote "$folder")))"
+  # Resolving a path needs metadata, but not contents, for each parent directory.
+  parent=$(dirname "$folder")
+  while [ "$parent" != / ]; do
+    echo "(allow file-read-metadata (literal $(quote "$parent")))"
+    parent=$(dirname "$parent")
+  done
+  echo "(deny file-read* (subpath $(quote "$signing")))"
+}
+
+cd "$folder"
+# With an empty environment, so that tokens in ours never reach the program. `exec` keeps
+# the process, so that whoever started this can end it.
+exec env -i PATH=/usr/bin:/bin /usr/bin/sandbox-exec -p "$(profile)" "$program" "$@"

@@ -264,11 +264,13 @@ struct UpdateTests {
         await #expect { _ = try await updater.install(update, inFront: true) } throws: {
             if case CoreError.updateUndone("0.5", _) = $0 { true } else { false }
         }
-        #expect(updater.lastOutcome?.result == .undone && installed == "0.4" && besides == ["BrokeMyArm.app"])
+        #expect(updater.lastOutcome?.result == .undone && installed == "0.4")
         for _ in 0..<100 where control.state.withLock({ $0.opened.count }) < 2 { try await Task.sleep(for: .milliseconds(20)) }
         #expect(control.state.withLock { $0.opened == ["0.5", "0.4"] })
-        // The next one works.
+        // The helper tidies up after it has said how it went.
         for _ in 0..<100 where updater.isInstalling { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(besides == ["BrokeMyArm.app"])
+        // The next one works.
         try repo.release("0.6", news: [])
         #expect(try await updater.install(newest(), inFront: true).update.version == "0.6")
     }

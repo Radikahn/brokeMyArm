@@ -3,7 +3,7 @@
 | Command | What it checks |
 |---|---|
 | `tests/run-probes.sh ENGINE_DIR` | An engine: Direct3D, windows and both sandbox tests |
-| `tests/sandbox-breakout-test.sh [--internet]` | That nothing gets out of the sandbox, also through a folder it may write to, with one open UDP port, or with the internet. Needs no engine and opens no window |
+| `tests/sandbox-breakout-test.sh [--internet]` | That nothing gets out of the sandbox, also through a folder it may write to, with open UDP ports, or with the internet. And that a helper beside it can do no more than `tools/sandbox/sandboxed-helper` says. Needs no engine and opens no window |
 | `tests/signing-key-test.sh` | That a sandboxed program can't read the key that BrokeMyArm is signed with, or sign with it. Needs no engine and opens no window |
 | `tests/engine-install-test.sh` | That installing a ready-made engine leaves nothing half done: cancelled, offline, a full disk, a wrong checksum, killed, two at once. Needs no engine, opens no window and downloads nothing |
 | `tests/launcher-test.sh ENGINE_DIR [32\|64] [--sandbox]` | An engine with a pretend game launcher: updates, services, HTTPS, downloads, starting a game. Also inside the sandbox with internet |
@@ -56,7 +56,8 @@ directory or a `--read` one), a Windows path, or a name Wine can find, such as
 | `--engine DIR` | Wine install. Default: the one `tools/fetch-prebuilt-engine.sh` gives |
 | `--run-dir DIR` | Keep the Wine prefix here. Default: a new one, deleted afterwards |
 | `--read DIR` | Another directory the program may read. Repeatable |
-| `--udp-port PORT` | Let the program talk to what waits at this UDP port on this Mac. It has to connect its socket to `127.0.0.1` without binding it first, and gets answers only from there. Default: no network at all |
+| `--udp-port PORT` | Let the program talk to what waits at this UDP port on this Mac. It has to connect its socket to `127.0.0.1` without binding it first, and gets answers only from there. Repeatable. Default: no network at all |
+| `--helper 'PROGRAM [ARGS...]'` | Run this Mac program beside it, in [a sandbox of its own](../tools/sandbox/sandboxed-helper) that lets it wait at those ports and send UDP packets anywhere. It starts first. At the end its input is closed, and two seconds later it's killed. If it ended by itself before that, there is a warning |
 | `--cwd PATH` | Working directory inside Wine. Default: the program's |
 | `--desktop WIDTHxHEIGHT` | Run it in a Wine desktop of this size, in a window called TEST-do-not-play |
 | `--shot-at S[,S...]` | Save a picture this many seconds after the program starts |
@@ -145,6 +146,7 @@ counts as. Without the option they are the same.
 | `report.json` | Outcome, processes, graphics API and layer, frame counts, windows and their text, pictures, warnings |
 | `shot-<when>-p<pid>-<api>.png` | `<when>` is `t5000ms` or `request1`; `<api>` is `d3d8` to `d3d11`, or `gdi` |
 | `output.log` | What Wine and the program printed |
+| `helper.log` | What the program of `--helper` printed |
 | `events.log` | What the harness saw, one JSON object per line |
 
 A picture with `"source": "frame"` is the back buffer the program was about to
@@ -196,7 +198,8 @@ Programs outside this repo use these tools too, some of them an older copy, and 
 - **`report.json`:** `outcome` with `state`, `exit_code`, `error` and `fault`; `pictures` with `label`, `path`, `width`, `height`, `at_ms`, `clock_ms` and `source`; `keys`, `pad`, `graphics.frames` and `warnings`.
 - **`events.log`:** the `frames` events with `pid`, `api`, `count`, `at_ms` and `clock_ms`. Others read them while the program runs, in the folder `bma-session-*` of the run directory.
 - **`tools/test-turn`:** a turn is an exclusive `flock` on `brokemyarm-test-turn.lock` in the folder that `getconf DARWIN_USER_CACHE_DIR` names. Others take the same lock shared, so that several silent test games run at once, but never during a turn of ours. The first line of `brokemyarm-test-turn.holder` beside it says who has the turn, and `--status` always prints one line.
-- **`bma game play`** and the [tools for assistants](../core/README.md#tools-for-assistants).
+- **`bma game play`**, `bma bottle ports` and the [tools for assistants](../core/README.md#tools-for-assistants).
+- **[A helper beside a game](../core/README.md#ports-on-this-mac):** what it can do in its sandbox, that it starts in its own folder, and that its input is closed when it should end.
 
 ## Engine limits you will meet
 

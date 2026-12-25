@@ -32,6 +32,7 @@ struct ToolParityTests {
         "finishMoves": .none("The core does this before any change to a bottle."),
         "addFolder": .tool("add_folder"), "files": .tool("remove_game"), "folderNotes": .tool("add_folder"), "folderStatus": .tool("get_bottle"),
         "moveFolder": .tool("move_folder"), "removeFolder": .tool("remove_folder"),
+        "closePorts": .tool("set_ports"), "helperProblem": .tool("get_bottle"),
         "launcher": .tool("list_library"), "launcherCaution": .tool("list_library"),
         "speed": .tool("get_game"), "loadSpeed": .tool("get_game"), "measureSpeed": .tool("measure_speed"),
         "cancelSpeedMeasurement": .none("Only takes back that the next play is measured. measure_speed starts the game at once."),

@@ -369,6 +369,7 @@ $bma bottle ports "My game" --none
 - **The game goes on without it.** If the helper can't start or ends early, the log says so. `LaunchPlan.notes` has the reason if it's known before the start.
 - **It has to be a program for the Mac,** not a script, in a folder of its own where no Windows program can write: outside the bottles and their drives. Such a folder can't become a drive either. Both are checked at each start, too.
 - **The bottle has to be stopped** to change any of this. Going back to a snapshot leaves it as it is now. A duplicate has the same ports and helper, so only one of the two can use them at a time.
+- **An older version of the app refuses to open such a bottle,** because it doesn't know the setting. `--none` removes it again.
 
 A helper can send what the game tells it to any address, so ask the person before you set one. The assistants' `set_ports` does, and `get_bottle` shows what is set. The app shows it too, under "On This Mac", where a person can turn it off.
 

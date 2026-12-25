@@ -46,6 +46,8 @@ src=$root/tests/probes
 "$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/modes-64.exe" "$src/probe_modes.c" -luser32
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/update-32.exe" "$src/probe_update.c" -ld3d11 -ld3dcompiler -ldxguid -luuid
 "$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/update-64.exe" "$src/probe_update.c" -ld3d11 -ld3dcompiler -ldxguid -luuid
+"$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/constants-32.exe" "$src/probe_constants.c" -ld3d11 -ld3dcompiler -ldxguid -luuid
+"$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/constants-64.exe" "$src/probe_constants.c" -ld3d11 -ld3dcompiler -ldxguid -luuid
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/sandbox-32.exe" "$src/probe_sandbox.c" -lws2_32
 
 # Without winedbg, a probe that crashes just ends, instead of opening a dialog.
@@ -133,6 +135,17 @@ for probe in latency-32 latency-64; do
   out=$(run_probe "$probe" 2>"$work/$probe.err") || status=$?
   if [ "$status" -ne 0 ] && ! grep -q '"default-frame-latency"' "$engine/engine.json" 2>/dev/null; then
     echo "KNOWN $probe: some games run at half their speed with this DXMT, such as Need for Speed: Most Wanted"
+  else
+    report "$probe" "$status" "$out"
+  fi
+done
+
+# DXMT 0.81 gave a shader that reads past the end of its constants whatever is in that memory.
+for probe in constants-32 constants-64; do
+  status=0
+  out=$(run_probe "$probe" 2>"$work/$probe.err") || status=$?
+  if [ "$status" -ne 0 ] && ! grep -q '"past-constants"' "$engine/engine.json" 2>/dev/null; then
+    echo "KNOWN $probe: parts of a picture can be missing for a moment with this DXMT, such as a bonnet in Need for Speed: Most Wanted"
   else
     report "$probe" "$status" "$out"
   fi

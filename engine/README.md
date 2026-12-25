@@ -69,6 +69,7 @@ These faults are in code that we imported, and we haven't reported them. **When 
 | Fault | Our fix | Test | Released upstream? (23 December 2026) |
 |---|---|---|---|
 | DXMT takes `SetMaximumFrameLatency(0)` literally instead of as the default of 3 | `7b93998f` | `latency-32`, `latency-64` in `tests/run-probes.sh` | No: not in [DXMT](https://github.com/3Shain/dxmt/releases) 0.81, nor in its `main` (`f9bff574`) |
+| DXMT gives a shader whatever is in memory past the end of a constant buffer, and not 0 | #137 | `constants-32`, `constants-64` in `tests/run-probes.sh` | No: not in DXMT 0.81, nor in its `main` (`f9bff574`, looked at on 25 December) |
 | msync: a killed thread can keep a mutex for good | `41684792` | `crowded` | Not in msync itself. `e1b7a606`, in Mach9 0.8.1, frees the mutexes once more when the thread has ended. That may make it rarer, but we haven't tested it |
 | msync: a killed thread takes its wait back too late and disturbs a new object | `40bb7dd1` | `alerts` | Perhaps: `e1b7a606`, in Mach9 0.8.1, keeps a killed thread's objects until it has ended, for a second at most. That looks like a fix, but we haven't tested it |
 | msync: a wait for all objects that puts some back wakes nobody and gives away mutexes the thread already had | `6f58c3a9` | `put-back`, `owned` | No |
@@ -200,6 +201,7 @@ In this engine, DXMT's `d3d10core`, `d3d11` and `dxgi` DLLs replace Wine's. So `
 | `low-priority-threads` | Threads that a program gives a low priority run on the Mac's slow cores and wake up late. Need for Speed: Hot Pursuit Remastered mixes its sound in one, so the sound repeats, the game stutters, and its sound settings freeze or crash it |
 | `default-frame-latency` | A game that asks DXMT for a frame latency of 0, which means the default, waits for each frame to be finished before it starts the next one. Need for Speed: Most Wanted does that, and ran at half its speed |
 | `even-display-rates` | A game is offered every rate that a display has, and Need for Speed: Hot Pursuit Remastered chose 100 Hz. There, a third of a game's 60 frames a second stay for half as long as the others. With it, only multiples of 60 are offered, and what divides the desktop's own rate evenly |
+| `past-constants` | A shader that reads past the end of a constant buffer gets whatever is in that memory, and not the 0 that Direct3D promises. Need for Speed: Most Wanted reads there for its cars, and now and then a bonnet or a wing isn't drawn for a moment |
 
 | Feature | What it does |
 |---|---|

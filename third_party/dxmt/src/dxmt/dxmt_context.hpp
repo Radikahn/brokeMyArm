@@ -79,6 +79,7 @@ struct VertexBufferBinding {
 struct ConstantBufferBinding {
   Rc<Buffer> buffer;
   unsigned offset;
+  unsigned num_constants;
 };
 
 struct SamplerBinding {
@@ -425,19 +426,21 @@ public:
 
   template <PipelineStage stage>
   void
-  bindConstantBuffer(unsigned slot, unsigned offset, Rc<Buffer> &&buffer) {
+  bindConstantBuffer(unsigned slot, unsigned offset, unsigned num_constants, Rc<Buffer> &&buffer) {
     unsigned idx = slot + 14 * unsigned(stage);
     auto &entry = cbuf_[idx];
     entry.offset = offset;
+    entry.num_constants = num_constants;
     entry.buffer = std::move(buffer);
   }
 
   template <PipelineStage stage>
   void
-  bindConstantBufferOffset(unsigned slot, unsigned offset) {
+  bindConstantBufferRange(unsigned slot, unsigned offset, unsigned num_constants) {
     unsigned idx = slot + 14 * unsigned(stage);
     auto &entry = cbuf_[idx];
     entry.offset = offset;
+    entry.num_constants = num_constants;
   }
 
   template <PipelineStage stage>

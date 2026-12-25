@@ -8,6 +8,7 @@ namespace dxmt::dxbc {
 struct ConstantBufferDescriptor {
   llvm::Value *Pointer;
   llvm::Value *Metadata; // may be null
+  llvm::Value *NumRegisters = nullptr; // a 64-bit integer, null if it isn't known
 };
 
 struct SamplerDescriptor {

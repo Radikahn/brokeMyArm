@@ -74,17 +74,30 @@ Converter::LoadOperand(const SrcOperandConstantBuffer &SrcOp, mask_t Mask) {
   if (!descriptor)
     return ApplySrcModifier(SrcOp._, llvm::ConstantAggregateZero::get(air.getIntTy(4)), Mask);
   auto Handle = descriptor->Pointer;
+  auto Index = LoadOperandIndex(SrcOp.regindex);
+
+  // Direct3D gives 0 for a register past the end of the buffer, and here something else is in that memory. Need for
+  // Speed: Most Wanted reads such registers for its cars and multiplies them by 0. With a NaN or an infinity there,
+  // the bonnet of a car wasn't drawn.
+  llvm::Value *InRange = nullptr;
+  if (descriptor->NumRegisters && !llvm::isa<llvm::Constant>(Index)) {
+    InRange = ir.CreateICmpULT(ir.CreateZExt(Index, ir.getInt64Ty()), descriptor->NumRegisters);
+    Index = ir.CreateSelect(InRange, Index, ir.getInt32(0));
+  }
+  auto ZeroPastTheEnd = [&](llvm::Value *Value) {
+    return InRange ? ir.CreateSelect(InRange, Value, llvm::Constant::getNullValue(Value->getType())) : Value;
+  };
 
   if (auto Comp = ComponentFromScalarMask(Mask, SrcOp._.swizzle); Comp >= 0) {
     auto TyInt = air.getIntTy();
-    auto Ptr = ir.CreateGEP(air.getIntTy(4), Handle, {LoadOperandIndex(SrcOp.regindex), ir.getInt32(Comp)});
-    auto ValueInt = ir.CreateLoad(TyInt, Ptr);
+    auto Ptr = ir.CreateGEP(air.getIntTy(4), Handle, {Index, ir.getInt32(Comp)});
+    auto ValueInt = ZeroPastTheEnd(ir.CreateLoad(TyInt, Ptr));
     return ApplySrcModifier(SrcOp._, ValueInt, Mask);
   }
 
   auto TyIntVec4 = air.getIntTy(4);
-  auto Ptr = ir.CreateGEP(TyIntVec4, Handle, {LoadOperandIndex(SrcOp.regindex)});
-  auto ValueIntVec4 = ir.CreateLoad(TyIntVec4, Ptr);
+  auto Ptr = ir.CreateGEP(TyIntVec4, Handle, {Index});
+  auto ValueIntVec4 = ZeroPastTheEnd(ir.CreateLoad(TyIntVec4, Ptr));
   return ApplySrcModifier(SrcOp._, ValueIntVec4, Mask);
 }
 

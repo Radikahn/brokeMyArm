@@ -1022,6 +1022,13 @@ AIRCONV_API int SM50Initialize(
     });
     binding_cbuffer_mask |= (1 << range_id);
   }
+  // After all pointers, in the same order: how many registers each buffer has.
+  for (auto &[range_id, cbv] : shader_info->cbufferMap) {
+    cbv.arg_num_registers_index = binding_table_cbuffer.DefineInteger64(
+      "num_cb" + std::to_string(range_id),
+      GetArgumentIndex(SM50BindingType::ConstantBuffer, range_id) + 16
+    );
+  }
   for (auto &[range_id, sampler] : shader_info->samplerMap) {
     // TODO: abstract SM 5.0 binding
     auto attr_index = GetArgumentIndex(SM50BindingType::Sampler, range_id);

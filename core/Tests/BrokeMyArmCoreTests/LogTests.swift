@@ -56,14 +56,23 @@ struct LogTests {
     }
 
     /// Runs the writer on what `body` writes to a pipe.
-    private func write(_ options: LogWriter.Options, header: String = "", _ body: @Sendable (FileHandle) throws -> Void) async throws -> LogFile {
-        let log = LogFile(url: try directory.file("logs/2026-12-22 03.06.07.123 game.exe.log", Data(header.utf8)), created: .now), path = log.url.path
-        let pipe = Pipe()
-        let writer = Task.detached { LogWriter.run(input: pipe.fileHandleForReading.fileDescriptor, path: path, options: options) }
+    private func write(_ options: LogWriter.Options, header: String = "", _ body: (FileHandle) throws -> Void) async throws -> LogFile {
+        let log = LogFile(url: try directory.file("logs/2026-12-22 03.06.07.123 game.exe.log", Data(header.utf8)), created: .now)
+        try await write(options, to: log.url.path, body)
+        return log
+    }
+
+    /// The writer has a thread of its own: it and `body` wait for each other, and tasks share
+    /// a few threads with all other tests.
+    private func write(_ options: LogWriter.Options, to path: String, _ body: (FileHandle) throws -> Void) async throws {
+        let pipe = Pipe(), (writer, end) = AsyncStream<Void>.makeStream()
+        Thread.detachNewThread {
+            LogWriter.run(input: pipe.fileHandleForReading.fileDescriptor, path: path, options: options)
+            end.finish()
+        }
         try body(pipe.fileHandleForWriting)
         try pipe.fileHandleForWriting.close()
-        await writer.value
-        return log
+        for await _ in writer {}
     }
 
     private func smallLimits() -> LogWriter.Options {
@@ -138,11 +147,7 @@ struct LogTests {
     }
 
     @Test func aProblemWithTheDiskDoesntStopTheProgram() async throws {
-        let path = directory.path("missing/x.log").path, pipe = Pipe()
-        let writer = Task.detached { LogWriter.run(input: pipe.fileHandleForReading.fileDescriptor, path: path, options: .init()) }
-        try pipe.fileHandleForWriting.write(contentsOf: Data(count: 1 << 20))
-        try pipe.fileHandleForWriting.close()
-        await writer.value
+        try await write(.init(), to: directory.path("missing/x.log").path) { try $0.write(contentsOf: Data(count: 1 << 20)) }
     }
 
     // MARK: Reading

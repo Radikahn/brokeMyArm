@@ -186,7 +186,7 @@ struct LocalPortsTests {
         let order = test.directory.path("order")
         async let first = run(#"echo first; echo first >> "$1/order"; cat; sleep 0.3; echo done >> "$1/order""#, beside: "until [ -e go ]; do sleep 0.05; done")
         while !FileManager.default.fileExists(atPath: order.path) { try await Task.sleep(for: .milliseconds(50)) }
-        #expect(try await run("echo another", beside: "echo x") == ["[] x"])
+        #expect(try await run("echo another", beside: "echo x; see x") == ["[] x"])
         #expect(try await run("echo elsewhere", beside: "see elsewhere", folder: "other").first == "[relay] elsewhere")
         async let second = run(#"echo second >> "$1/order"; echo second"#, beside: "touch go; see second")
         #expect(try await first == ["[relay] first"])

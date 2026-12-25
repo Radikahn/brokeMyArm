@@ -29,6 +29,8 @@ engine_tree() {
 }
 engine_tree 'Wine Devel.app/Contents/Resources/wine' && tar cJf "$files/wine-devel-11.23-macos-x64.tar.xz" 'Wine Devel.app'
 engine_tree old && tar czf "$files/wine.tar.gz" -C old .
+own=$("$root/tools/fetch-prebuilt-engine.sh" --list | awk 'NR == 1 { print $2 }')
+engine_tree "$own" && echo dxmt > "$own/lib/wine/x86_64-unix/winemetal" && tar cJf "$files/$own.tar.xz" "$own"
 for arch in i386-windows x86_64-windows x86_64-unix; do mkdir -p dxmt/v0.81/$arch; echo dxmt > dxmt/v0.81/$arch/winemetal; done
 tar czf "$files/dxmt-v0.81.tar.gz" -C dxmt v0.81
 mkdir wine-mono-8.0.0 && echo mono > wine-mono-8.0.0/mono && tar cJf "$files/wine-mono-8.0.0-x86.tar.xz" wine-mono-8.0.0
@@ -74,7 +76,7 @@ def swap(match):
     data = open(os.path.join(sys.argv[2], name), "rb").read()
     return f"'http://127.0.0.1:{sys.argv[3]}/{name}\n {hashlib.sha256(data).hexdigest()} {len(data)} {match[2]}'"
 text = re.sub(r"'(https://\S+)\s+[0-9a-f]{64} \d+ (\S+)'", swap, text)
-assert count == 5 and "https://" not in text, count
+assert count == 6 and "https://" not in text, count
 print(text, end="")
 PY
 chmod 755 "$script"
@@ -104,6 +106,9 @@ check "does nothing the second time" eval "install && [ \"\$(cat '$work/out')\" 
 rm -rf "$BMA_CACHE/engines/$old/share/wine/mono/wine-mono-8.0.0"
 check "adds Mono to an engine without it" eval "install && [ -f '$BMA_CACHE/engines/$old/share/wine/mono/wine-mono-8.0.0/mono' ]"
 check "installs Wine 11.23 too" eval "install wine-11.23 && complete $new && complete $old"
+fresh
+check "installs our own and leaves nothing else" eval "install wine-12.0-rc3 && complete $own && only $own"
+check "our own is the first in the list" [ "$("$script" --list | head -1 | cut -f1)" = wine-12.0-rc3 ]
 
 fresh
 check "without options, prints only the directory" [ "$("$script" 2> /dev/null)" = "$BMA_CACHE/engines/$new" ]

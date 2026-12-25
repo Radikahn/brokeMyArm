@@ -115,9 +115,6 @@ public struct EnginesSettings: View {
                     }
                 }
             }
-            Section {
-                FootNote(text: "Our own build from source can do the most, but isn't published yet. To make it, run engine/build.sh from the project's folder.")
-            }
         }
         .formStyle(.grouped)
         .task { await model.loadEngineList() }

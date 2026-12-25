@@ -47,8 +47,9 @@ jobs:
             core
             recipes
             tools
-      - run: swift test --package-path core
-      - run: swift test --package-path app
+      # One after another: these Macs have only a few cores, and many tests wait for something.
+      - run: swift test --no-parallel --package-path core
+      - run: swift test --no-parallel --package-path app
       - run: app/publish.sh pack "$RUNNER_TEMP/releases"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

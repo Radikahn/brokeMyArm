@@ -57,10 +57,10 @@ private final class FakeControl: AppControl {
 /// Stands in for the server of a `ReleaseUpdates`.
 private final class PretendServer: URLProtocol {
     /// By host: how it answers.
-    static let answers = Mutex<[String: Result<Int, URLError>]>([:])
+    static let answers = Mutex<[String: Result<Int, any Error>]>([:])
 
     /// A configuration that only reaches this server, and the address of releases on it.
-    static func answering(_ answer: Result<Int, URLError>) -> (URLSession, String) {
+    static func answering(_ answer: Result<Int, any Error>) -> (URLSession, String) {
         let host = UUID().uuidString.lowercased() + ".test"
         answers.withLock { $0[host] = answer }
         let configuration = ReleaseUpdates.configuration
@@ -178,6 +178,11 @@ struct UpdateTests {
         await #expect(throws: CoreError.updateOffline) { try await check(answer: .failure(URLError(code))) }
     }
 
+    /// By a firewall on this Mac, for example.
+    @Test func blocked() async throws {
+        await #expect(throws: CoreError.updateOffline) { try await check(answer: .failure(POSIXError(.EPERM))) }
+    }
+
     @Test func aServerThatDoesNotHaveIt() async throws {
         await #expect { try await check(answer: .success(404)) } throws: {
             if case CoreError.updateUnavailable(let reason) = $0 { reason.contains("no version has been published") } else { false }
@@ -191,7 +196,7 @@ struct UpdateTests {
         await #expect(throws: CoreError.self) { try await updater.check() }
     }
 
-    private func check(answer: Result<Int, URLError>) async throws -> AppUpdate? {
+    private func check(answer: Result<Int, any Error>) async throws -> AppUpdate? {
         let (session, address) = PretendServer.answering(answer)
         try setSource(address)
         return try await ReleaseUpdates(session: session).newest(for: try #require(InstalledApp(url: app)), in: updater.directory)

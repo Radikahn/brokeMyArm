@@ -121,11 +121,9 @@ Still open:
 
 - **Needs a person or the display:** see [What to check in person](#what-to-check-in-person).
 - **GOG Galaxy, the Epic Games Launcher, Ubisoft Connect and Battle.net** haven't been tried. See [launchers.md](launchers.md#setting-one-up).
-- **An update brings a newer app, not a newer engine.** For that, build it with `engine/build.sh` and choose it for each bottle. To bring it with the same button:
-  1. Know that there is one. An engine's name ends in a hash of `third_party/` and three scripts in `engine/`, which the updater could work out for `main` too.
-  2. Get it. Best is to build it once and let each Mac download it, pinned by SHA-256 like the ready-made ones. `EngineInstaller` can do that. It takes a place to put engines, and a look at what the licences ask for when we hand out builds.
-  3. Test it first: `tests/run-probes.sh` and the window tests.
-  4. Ask which bottles should move. `ProgramRunner.changeEngine` moves one by way of a copy, and the old engine stays to go back to. It should never happen by itself.
+- **An update brings a newer app, not a newer engine.** Settings > Engines offers the newest one that is [published](../engine/README.md#publishing-an-engine), and each bottle keeps the engine it has until somebody changes it. To bring both with the same button:
+  1. Say that there is a newer one: the first engine in the list isn't installed, but an older one of our own is.
+  2. Ask which bottles should move. `ProgramRunner.changeEngine` moves one by way of a copy, and the old engine stays to go back to. It should never happen by itself.
 - **Hot Pursuit Remastered** crashes as it quits, each time at the same place and after it has saved, so nothing is lost.
 - **`tools/game-test`** doesn't record sound or test full screen. Nobody has needed it enough to build it.
 - **Keys sent into Wine** during a `tools/game-test` run with the screen locked didn't reach the game, and we don't know why.
@@ -173,6 +171,6 @@ What was checked, on 25 December 2026, in all files and the whole history:
 
 ## Known risks
 
-- **32-bit crashes.** A Rosetta bug made 32-bit programs crash at random. Our Wine source works around it; the ready-made engines and source builds from before the change still have it. See [feasibility.md](feasibility.md).
+- **32-bit crashes.** A Rosetta bug made 32-bit programs crash at random. Our Wine source works around it; the ready-made engines that others built and our builds from before the change still have it. See [feasibility.md](feasibility.md).
 - **Speed.** Most Wanted holds 60 frames a second on an M6, and nobody has tried it on an older Mac. What could hold it back next is its old floating point code, which Rosetta is slow at: [that thread](most-wanted-speed.md#what-is-left) is busy for about 60% of the time, and 92% in the worst second.
 - **Rosetta.** The Rosetta engine may stop working on macOS 28.

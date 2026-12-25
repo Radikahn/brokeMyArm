@@ -5,7 +5,7 @@ import Testing
 @testable import BrokeMyArmMCP
 
 struct EngineToolTests {
-    private static let proven = "prebuilt-wine-8.16-3shain-dxmt-0.81"
+    private static let own = "local-wine-12.0-rc3-dxmt-0.81"
 
     @Test func listsInstalledAndReadyMade() async throws {
         let test = try await TestServer()
@@ -13,18 +13,20 @@ struct EngineToolTests {
         let installed = try #require(answer["installed"]?.items)
         #expect(installed.compactMap { $0["id"]?.text }.sorted() == ["engine-1", "engine-2"])
         #expect(installed.first { $0["id"] == "engine-1" }?["used_by_bottles"]?.items?.count == 1)
-        #expect(answer["can_install"]?.items?.compactMap { $0["engine"]?.text } == ["wine-8.16-3shain", "wine-11.23"])
+        let ready = try #require(answer["can_install"]?.items)
+        #expect(ready.compactMap { $0["engine"]?.text } == ["wine-12.0-rc3", "wine-8.16-3shain", "wine-11.23"])
+        #expect(ready.map { $0["recommended"] } == [true, false, false])
     }
 
     @Test func installingAsksFirst() async throws {
         let test = try await TestServer()
         async let answer = test.call("install_engine")
         let question = try await test.person(says: true)
-        #expect(question.title.contains("Wine 8.16") && question.message.contains("GitHub"))
-        #expect(try await answer["result"]?["engine"] == .string(Self.proven))
-        #expect(test.test.workspace.engines.all().contains { $0.id == Self.proven })
+        #expect(question.title.contains("Wine 12.0-rc3") && question.message.contains("212 MB"))
+        #expect(try await answer["result"]?["engine"] == .string(Self.own))
+        #expect(test.test.workspace.engines.all().contains { $0.id == Self.own })
         // A second time there is nothing to ask.
-        #expect(try await test.call("install_engine", ["engine": "wine-8.16-3shain"])["result"]?["already_installed"] == true)
+        #expect(try await test.call("install_engine", ["engine": "wine-12.0-rc3"])["result"]?["already_installed"] == true)
     }
 
     @Test func aNoInstallsNothing() async throws {

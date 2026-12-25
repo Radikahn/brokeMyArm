@@ -192,9 +192,10 @@ struct ReleaseUpdates: UpdateSource {
                 }
             }
             try piece(part)
-        } catch let error as URLError {
+        } catch let error where error is URLError || (error as NSError).domain == NSPOSIXErrorDomain {
+            // The second kind comes when a program on this Mac doesn't let us reach the internet.
             try Task.checkCancellation()
-            if error.code == .fileDoesNotExist { throw CoreError.updateUnavailable(reason: "no version has been published at \(address.absoluteString)") }
+            if (error as? URLError)?.code == .fileDoesNotExist { throw CoreError.updateUnavailable(reason: "no version has been published at \(address.absoluteString)") }
             throw CoreError.updateOffline
         }
     }

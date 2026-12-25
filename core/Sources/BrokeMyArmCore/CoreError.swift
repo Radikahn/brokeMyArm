@@ -115,7 +115,7 @@ extension CoreError: LocalizedError, CustomStringConvertible {
         case .snapshotProblem(let reason):
             "That doesn't work with snapshots: \(reason)."
         case .noEngines(let directory):
-            "No engine is installed. An engine is what runs Windows programs. Install a ready-made one in the app, with `bma engine install` or with the install_engine tool, or build our own with engine/build.sh. BrokeMyArm looks in \(directory)."
+            "No engine is installed. An engine is what runs Windows programs. Install one in the app, with `bma engine install` or with the install_engine tool. BrokeMyArm looks in \(directory)."
         case .engineNotFound(let name, let available):
             "The engine \"\(name)\" isn't installed. "
                 + (available.isEmpty ? "No other engines are installed either." : "Installed engines: \(available.joined(separator: ", ")).")

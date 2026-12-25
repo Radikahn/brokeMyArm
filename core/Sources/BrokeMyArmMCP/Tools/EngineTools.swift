@@ -28,7 +28,6 @@ extension Tool {
                     "takes": .string(engine.installedSize.formatted(.byteCount(style: .file))),
                 ]
             }),
-            "own_build": "Our own build from source can do the most, but isn't published: the person builds it with engine/build.sh.",
         ])
     }
 
@@ -47,7 +46,7 @@ extension Tool {
                 return ["engine": .string(engine.id), "already_installed": true]
             }
             try await job.ask("Download and install \(engine.displayName)?",
-                              message: "This downloads \(engine.downloadSize.formatted(.byteCount(style: .file))) from GitHub and winehq.org, and takes \(engine.installedSize.formatted(.byteCount(style: .file))) of disk space.")
+                              message: "This downloads \(engine.downloadSize.formatted(.byteCount(style: .file))) from the internet, and takes \(engine.installedSize.formatted(.byteCount(style: .file))) of disk space.")
             let installed = try await call.workspace.engineInstaller.install(engine.id) { step in
                 if case .downloading(let progress) = step {
                     job.report("\(step.message) \(Int(progress.fraction * 100))%")

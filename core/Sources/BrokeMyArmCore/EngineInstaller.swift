@@ -1,8 +1,8 @@
 import Foundation
 
-/// An engine that somebody else built and that we can download.
+/// An engine that can be downloaded.
 public struct ReadyMadeEngine: Identifiable, Hashable, Sendable {
-    /// What `tools/fetch-prebuilt-engine.sh` calls it, such as `wine-8.16-3shain`.
+    /// What `tools/fetch-prebuilt-engine.sh` calls it, such as `wine-12.0-rc3`.
     public let name: String
     /// The `Engine.id` it has once it's installed.
     public let id: String
@@ -11,16 +11,16 @@ public struct ReadyMadeEngine: Identifiable, Hashable, Sendable {
     /// The room that installing takes, which is more than the engine keeps.
     public let neededSpace: Int64
     public let installedSize: Int64
+    /// The one to install when there is none.
+    public let isRecommended: Bool
 
-    /// Such as "Wine 8.16 with DXMT 0.81".
+    /// Such as "Wine 12.0-rc3 with DXMT 0.81".
     public var displayName: String { Engine.displayName(id: id, manifest: nil) }
     /// One sentence or two on what it's good for.
     public var purpose: String { Engine.purpose(id: id, manifest: nil) ?? "" }
-    /// The one to install when there is none.
-    public var isRecommended: Bool { id == Engine.provenID }
 
     /// A line of `fetch-prebuilt-engine.sh --list`.
-    init?(line: some StringProtocol) {
+    init?(line: some StringProtocol, isRecommended: Bool) {
         let fields = line.split(separator: "\t")
         guard fields.count >= 5, let download = Int64(fields[2]), let needed = Int64(fields[3]), let installed = Int64(fields[4]) else { return nil }
         name = String(fields[0])
@@ -28,6 +28,7 @@ public struct ReadyMadeEngine: Identifiable, Hashable, Sendable {
         downloadSize = download
         neededSpace = needed
         installedSize = installed
+        self.isRecommended = isRecommended
     }
 }
 
@@ -61,13 +62,14 @@ public struct EngineInstaller: Sendable {
     public func available() async throws -> [ReadyMadeEngine] {
         var list: [ReadyMadeEngine] = [], other: [String] = []
         let status = try await run(["--list"]) { line in
-            if let engine = ReadyMadeEngine(line: line) { list.append(engine) } else { other.append(line) }
+            // The script starts with the best one.
+            if let engine = ReadyMadeEngine(line: line, isRecommended: list.isEmpty) { list.append(engine) } else { other.append(line) }
         }
         try Task.checkCancellation()
         guard status == .exited(0), !list.isEmpty else {
             throw CoreError.engineInstallFailed(engine: "The engine", reason: other.last ?? "the list of engines can't be read")
         }
-        return list.filter(\.isRecommended) + list.filter { !$0.isRecommended }
+        return list
     }
 
     /// Downloads and unpacks an engine. Takes minutes, and does nothing if it's

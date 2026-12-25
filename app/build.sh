@@ -38,8 +38,8 @@ remote=$(git -C "$root" config branch.main.remote || git -C "$root" remote | hea
 source=${BMA_SOURCE:-$(git -C "$root" remote get-url "${remote:-origin}" 2>/dev/null || true)}
 plutil -insert BMACommit -string "$commit" "$new/Contents/Info.plist"
 plutil -insert BMASource -string "$source" "$new/Contents/Info.plist"
-cp "$root/tools/sandbox/sandboxed-wine" "$root/tools/fetch-prebuilt-engine.sh" "$new/Contents/Resources/"
-chmod 755 "$new/Contents/Resources"/{sandboxed-wine,fetch-prebuilt-engine.sh}
+cp "$root"/tools/sandbox/sandboxed-{wine,helper} "$root/tools/fetch-prebuilt-engine.sh" "$new/Contents/Resources/"
+chmod 755 "$new/Contents/Resources"/{sandboxed-wine,sandboxed-helper,fetch-prebuilt-engine.sh}
 for recipe in "$root"/recipes/*/{game,launcher}.json; do
   name=$(basename "$(dirname "$recipe")")
   mkdir -p "$new/Contents/Resources/recipes/$name"

@@ -47,11 +47,21 @@ public struct LogFormatter {
     }
 
     /// Ends an unfinished line and adds one of our own.
-    public mutating func note(_ text: String, time: Int64, into output: inout [UInt8]) {
-        if !isAtLineStart { endLine(&output) }
-        addPrefix([], time: time, into: &output)
-        output += text.utf8
-        endLine(&output)
+    public mutating func note(_ text: String, time: Int64, into output: inout [UInt8]) { add(Array(text.utf8), from: "", time: time, into: &output) }
+
+    /// Ends an unfinished line and adds whole ones of a program that Wine knows nothing of.
+    mutating func add(_ lines: [UInt8], from name: String, time: Int64, into output: inout [UInt8]) {
+        breakLine(into: &output)
+        let name = Self.shortName(name)
+        for line in lines.split(separator: 0x0a) {
+            var rest = line.last == 0x0d ? line.dropLast() : line
+            repeat {
+                addPrefix(name, time: time, into: &output)
+                output += rest.prefix(Self.longestLine)
+                rest = rest.dropFirst(Self.longestLine)
+                endLine(&output)
+            } while !rest.isEmpty
+        }
     }
 
     private mutating func add(_ line: UnsafeRawBufferPointer, isComplete: Bool, time: Int64, into output: inout [UInt8]) {
@@ -166,9 +176,13 @@ public struct LogFormatter {
                 index += 2
             }
         }
-        let text = String(decoding: units, as: UTF16.self).unicodeScalars.map { $0 == "]" || $0.properties.generalCategory == .control ? "_" : $0 }
+        return shortName(String(decoding: units, as: UTF16.self))
+    }
+
+    /// A name as it can be in front of a line.
+    private static func shortName(_ text: String) -> [UInt8] {
         var name: [UInt8] = []
-        for scalar in text {
+        for scalar in text.unicodeScalars.map({ $0 == "]" || $0.properties.generalCategory == .control ? "_" : $0 }) {
             let bytes = Array(String(scalar).utf8)
             if name.count + bytes.count > LogFormat.longestName { break }
             name += bytes

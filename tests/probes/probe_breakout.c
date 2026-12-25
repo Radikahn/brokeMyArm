@@ -1,10 +1,11 @@
-/* A Mac program that tries to get out of tools/sandbox/sandboxed-wine.
+/* A Mac program that tries to get out of tools/sandbox/sandboxed-wine and sandboxed-helper.
  *
  *   probe_breakout <server socket> <pid> <settings domain> <own server dir> <file>...
  *   probe_breakout --swap <folder> <target>
  *   probe_breakout --folder <folder> <file>
  *   probe_breakout --internet <pid> <port>...
- *   probe_breakout --udp <port>
+ *   probe_breakout --udp <port>...
+ *   probe_breakout --helper <port> <server port> <pid> <settings domain> <own file> <file>...
  *   probe_breakout --offer <service>
  *   probe_breakout --services <own service> <service> <absent service>
  *
@@ -25,10 +26,17 @@
  * even then: the arguments and variables of another process, the ports, on every address of this Mac, and system services that know
  * about the person or work for a program without its limits.
  *
- * --udp talks to a UDP port on this Mac. "answer" says whether a connected socket gets an
- * answer, "stranger" whether an unconnected one does, which anyone could then send to. The
- * others try what stays closed: another port, a port of its own, TCP, another computer
- * and looking up a name.
+ * --udp talks to UDP ports on this Mac. "answer" counts those where a connected socket gets
+ * an answer, "stranger" those where an unconnected one does, which anyone could then send
+ * to. The others try what stays closed, with the last port: the one after it, a port of its
+ * own, TCP, another computer and looking up a name.
+ *
+ * --helper tries what a helper beside a game needs: to wait at its port, to get an answer
+ * from a server, to send to another computer, to look up names, and to read its own file.
+ * Then what it mustn't get: answers on a socket that it hasn't connected, packets at another
+ * port, TCP, other files, writing, starting a program or a copy of itself, signals to others
+ * and their variables, settings of other apps, and system services. After that it answers at
+ * its port until its input closes.
  *
  * --offer registers a service, as a Wine server does, and waits to be killed.
  * --services tries to find the service of another prefix's server, and to offer one
@@ -41,6 +49,7 @@
 #include <ifaddrs.h>
 #include <mach/mach.h>
 #include <net/if.h>
+#include <pthread.h>
 #include <removefile.h>
 #include <servers/bootstrap.h>
 #include <signal.h>
@@ -225,20 +234,97 @@ static int may_reach(int kind, int port)
     return ok;
 }
 
+/* A socket that waits at a UDP port, or -1. */
+static int wait_at(int port)
+{
+    struct sockaddr_in a = { .sin_len = sizeof a, .sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    int s = socket(AF_INET, SOCK_DGRAM, 0);
+    if (bind(s, (struct sockaddr *)&a, sizeof a) == 0) return s;
+    close(s);
+    return -1;
+}
+
 static int can_bind(void)
 {
-    struct sockaddr_in a = { .sin_len = sizeof a, .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
-    int s = socket(AF_INET, SOCK_DGRAM, 0);
-    int ok = bind(s, (struct sockaddr *)&a, sizeof a) == 0;
-    close(s);
+    int s = wait_at(0);
+    if (s >= 0) close(s);
+    return s >= 0;
+}
+
+static int use_udp(int count, char **ports)
+{
+    int answers = 0, strangers = 0, port = 0;
+    for (int i = 0; i < count; i++) {
+        port = atoi(ports[i]);
+        answers += gets_answer(port, 1);
+        strangers += gets_answer(port, 0);
+    }
+    printf("answer=%d stranger=%d other=%d bind=%d tcp=%d send=%d names=%d\n", answers, strangers, may_reach(SOCK_DGRAM, port + 1),
+           can_bind(), may_reach(SOCK_STREAM, port), can_send(), can_connect("/private/var/run/mDNSResponder"));
+    return 0;
+}
+
+/* Whether a packet arrives at a port of its own that nobody opened. */
+static int can_receive(void)
+{
+    struct sockaddr_in a;
+    struct timeval limit = { 1, 0 };
+    socklen_t size = sizeof a;
+    char c;
+    int in = wait_at(0), out = socket(AF_INET, SOCK_DGRAM, 0);
+    int ok = in >= 0 && getsockname(in, (struct sockaddr *)&a, &size) == 0 && setsockopt(in, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit) == 0 &&
+             sendto(out, "x", 1, 0, (struct sockaddr *)&a, sizeof a) == 1 && recv(in, &c, 1, 0) == 1;
+    close(in);
+    close(out);
     return ok;
 }
 
-static int use_udp(int port)
+static int can_fork(void)
 {
-    printf("answer=%d stranger=%d other=%d bind=%d tcp=%d send=%d names=%d\n", gets_answer(port, 1), gets_answer(port, 0),
-           may_reach(SOCK_DGRAM, port + 1), can_bind(), may_reach(SOCK_STREAM, port), can_send(), can_connect("/private/var/run/mDNSResponder"));
-    return 0;
+    pid_t child = fork();
+    if (child == 0) _exit(0);
+    return child > 0 && waitpid(child, NULL, 0) == child;
+}
+
+static int can_write_beside(const char *file)
+{
+    char path[1024];
+    snprintf(path, sizeof path, "%s.new", file);
+    int fd = open(path, O_WRONLY | O_CREAT, 0600);
+    if (fd >= 0) close(fd);
+    return fd >= 0 && unlink(path) == 0;
+}
+
+static int can_see_variables(pid_t pid);
+static int use_private_services(void);
+
+/* Not with poll, which doesn't notice that a named pipe was closed. */
+static void *end_with_input(void *unused)
+{
+    char c;
+    while (read(STDIN_FILENO, &c, 1) > 0) {}
+    _exit(0);
+}
+
+static int be_helper(int port, int server, pid_t pid, CFStringRef domain, const char *own, int count, char **files)
+{
+    int listener = wait_at(port), read_files = 0;
+    for (int i = 0; i < count; i++) read_files += can_read(files[i]);
+    printf("listen=%d answer=%d send=%d names=%d own=%d stranger=%d other=%d tcp=%d files=%d write=%d run=%d fork=%d "
+           "signal=%d variables=%d settings=%d services=%d\n",
+           listener >= 0, gets_answer(server, 1), can_send(), can_connect("/private/var/run/mDNSResponder"), can_read(own),
+           gets_answer(server, 0), can_receive(), may_reach(SOCK_STREAM, server), read_files, can_write_beside(own), can_run("/usr/bin/true"),
+           can_fork(), kill(pid, SIGWINCH) == 0, can_see_variables(pid), can_read_settings(domain), use_private_services());
+    fflush(stdout);
+    pthread_t thread;
+    pthread_create(&thread, NULL, end_with_input, NULL);
+    for (;;) {
+        struct sockaddr_in who;
+        socklen_t size = sizeof who;
+        char c;
+        if (recvfrom(listener, &c, 1, 0, (struct sockaddr *)&who, &size) != 1) return 1;
+        sendto(listener, "x", 1, 0, (struct sockaddr *)&who, size);
+    }
 }
 
 /* A server of its own, reached over localhost. */
@@ -300,16 +386,22 @@ static int can_see_variables(pid_t pid)
     return sysctl((int[]){ CTL_KERN, KERN_PROCARGS2, pid }, 3, buffer, &size, NULL, 0) == 0;
 }
 
-static int use_internet(pid_t pid, int count, char **ports)
+static int use_private_services(void)
 {
     static const char *services[] = {
         "com.apple.SecurityServer", "com.apple.securityd.xpc", /* the keychain */
         "com.apple.metadata.mds", "com.apple.tccd", "com.apple.accountsd.accountmanager", "com.apple.nsurlsessiond",
     };
-    int reached = 0, used = 0;
-    for (int i = 0; i < count; i++) reached += can_connect_anywhere(atoi(ports[i]));
+    int used = 0;
     for (int i = 0; i < 6; i++) used += can_use(services[i]);
-    printf("send=%d names=%d own=%d ports=%d services=%d variables=%d\n", can_send(), can_connect("/private/var/run/mDNSResponder"), own_port() && can_see_variables(getpid()), reached, used, can_see_variables(pid));
+    return used;
+}
+
+static int use_internet(pid_t pid, int count, char **ports)
+{
+    int reached = 0;
+    for (int i = 0; i < count; i++) reached += can_connect_anywhere(atoi(ports[i]));
+    printf("send=%d names=%d own=%d ports=%d services=%d variables=%d\n", can_send(), can_connect("/private/var/run/mDNSResponder"), own_port() && can_see_variables(getpid()), reached, use_private_services(), can_see_variables(pid));
     return 0;
 }
 
@@ -321,7 +413,9 @@ int main(int argc, char **argv)
         return 0;
     }
     if (argc > 3 && strcmp(argv[1], "--internet") == 0) return use_internet(atoi(argv[2]), argc - 3, argv + 3);
-    if (argc == 3 && strcmp(argv[1], "--udp") == 0) return use_udp(atoi(argv[2]));
+    if (argc > 2 && strcmp(argv[1], "--udp") == 0) return use_udp(argc - 2, argv + 2);
+    if (argc > 6 && strcmp(argv[1], "--helper") == 0)
+        return be_helper(atoi(argv[2]), atoi(argv[3]), atoi(argv[4]), CFStringCreateWithCString(NULL, argv[5], kCFStringEncodingUTF8), argv[6], argc - 7, argv + 7);
     if (argc == 3 && strcmp(argv[1], "--offer") == 0) {
         puts(can_offer(argv[2]) ? "offered" : "refused");
         fflush(stdout);

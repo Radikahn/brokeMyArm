@@ -74,7 +74,9 @@ public struct HelpTopic: Identifiable, Hashable, Sendable {
             Choose one of these under **Access** on the game's page. It counts for everything in the game's bottle, so give more only if you trust every program there.
 
             \(SandboxLevel.allCases.map { "**\($0.name):** \($0.reach)" }.joined(separator: "\n\n"))
-            """, keywords: "sandbox safe safety security internet network online files folders privacy virus permission bottle"),
+
+            A mod for playing together can have a small Mac program beside the game, which passes on what the game sends. Then the page shows it under **On This Mac**, where you can turn it off.
+            """, keywords: "sandbox safe safety security internet network online multiplayer port udp relay helper files folders privacy virus permission bottle"),
         HelpTopic("logs", "Logs", """
             A log has the messages of the game and of Wine, which runs it. Choose **Show Logs** in the ⋯ menu for one game, or **All Logs** in the Game menu. \
             You can show only the errors, search, copy and save.

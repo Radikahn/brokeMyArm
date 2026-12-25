@@ -12,6 +12,8 @@ struct WindowsSetup {
     /// The Wine server makes the connections and may outlive setup. Programs that
     /// join it have the internet only if it does.
     var sandbox = SandboxLevel.on
+    /// For the same reason, these have to be the bottle's.
+    var ports: LocalPorts?
     /// The bottle's setting.
     var usesFastSync = true
     /// How long the Wine server may outlive setup before it's told to end.
@@ -73,7 +75,7 @@ struct WindowsSetup {
 
     private func start(_ command: [String]) async throws -> ExitStatus {
         let spec = if let sandboxTool {
-            ProcessSpec(executable: sandboxTool, arguments: ["--engine", engine.directory.path, "--run-dir", paths.data.path] + sandbox.toolArguments + ["--"] + command,
+            ProcessSpec(executable: sandboxTool, arguments: ["--engine", engine.directory.path, "--run-dir", paths.data.path] + sandbox.toolArguments + (ports?.toolArguments ?? []) + ["--"] + command,
                         environment: environment, workingDirectory: paths.data, log: log)
         } else {
             ProcessSpec(executable: engine.wine, arguments: command, environment: environment, workingDirectory: paths.data, log: log)

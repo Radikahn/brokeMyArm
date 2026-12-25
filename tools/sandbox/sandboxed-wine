@@ -3,7 +3,7 @@
 # can't read your files, can't touch your other programs, and can only write inside
 # its own run directory and the folders you name with --write.
 #
-#   sandboxed-wine --engine DIR --run-dir DIR [--read DIR]... [--write DIR]... [--internet] [--udp-port PORT] -- PROGRAM [ARGS...]
+#   sandboxed-wine --engine DIR --run-dir DIR [--read DIR]... [--write DIR]... [--internet] [--udp-port PORT]... -- PROGRAM [ARGS...]
 #
 # --engine   Wine install to use (the directory that contains bin/wine)
 # --run-dir  Holds everything the program may write: Wine prefix, home, temp files
@@ -11,8 +11,9 @@
 # --write    Extra directory the program may read and change, such as one for games.
 #            Give its real path, without links. Repeatable.
 # --internet Lets the program use the network, for launchers and online games
-# --udp-port Lets the program talk to what waits at this UDP port on this Mac, and to
-#            nothing else. It has to connect its socket there, without binding it first.
+# --udp-port Lets the program talk to what waits at this UDP port on this Mac, such as a
+#            helper (see sandboxed-helper). It has to connect its socket there, without
+#            binding it first. Repeatable.
 #
 # A folder that several sandboxed programs may write to is a way for them to reach
 # each other, and whatever else runs the programs in it. Never run a file from such
@@ -39,7 +40,7 @@
 # first one.
 set -euo pipefail
 
-usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 realdir() { (cd "$1" && pwd -P); }
 quote() { printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')"; }
 
@@ -47,7 +48,7 @@ quote() { printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')"; }
 within() { case "$1/" in "${2%/}"/*) return 0 ;; *) return 1 ;; esac; }
 refuse() { echo "$1. Nothing was started." >&2; exit 1; }
 
-engine='' run='' internet='' udp_port='' reads=() writes=()
+engine='' run='' internet='' udp_ports=() reads=() writes=()
 while [ $# -gt 0 ]; do
   case $1 in
     --engine)  [ $# -ge 2 ] || usage; engine=$2; shift 2 ;;
@@ -55,7 +56,7 @@ while [ $# -gt 0 ]; do
     --read)    [ $# -ge 2 ] || usage; reads+=("$2"); shift 2 ;;
     --write)   [ $# -ge 2 ] || usage; writes+=("$2"); shift 2 ;;
     --internet) internet=1; shift ;;
-    --udp-port) [[ ${2:-} =~ ^[1-9][0-9]{0,4}$ ]] && [ "$2" -le 65535 ] || usage; udp_port=$2; shift 2 ;;
+    --udp-port) [[ ${2:-} =~ ^[1-9][0-9]{0,4}$ ]] && [ "$2" -le 65535 ] || usage; udp_ports+=("$2"); shift 2 ;;
     --) shift; break ;;
     *) usage ;;
   esac
@@ -139,9 +140,6 @@ EOF
   # is started here would follow a link that this one puts in their place.
   for dir in "$run" "$server_dir" ${writable[@]+"${writable[@]}"}; do echo "(deny file-write* (literal $(quote "$dir")))"; done
   echo "(allow network-outbound network-inbound network-bind (subpath $(quote "$server_dir")))"
-  # "localhost" is this Mac, at any of its addresses. Only a connected socket gets answers,
-  # and only from there: to receive anything else would need network-inbound.
-  [ -z "$udp_port" ] || echo "(allow network-outbound (remote udp \"localhost:$udp_port\"))"
   for dir in "${readable[@]}"; do
     echo "(allow file-read* (subpath $(quote "$dir")))"
     # Resolving a path needs metadata, but not contents, for each parent directory.
@@ -153,6 +151,10 @@ EOF
   done
   echo "(deny file-read* file-write* (subpath $(quote "$signing")))"
   [ -z "$internet" ] || internet_profile
+  # After the rules for the internet, which close ports on this Mac. "localhost" is this Mac,
+  # at any of its addresses. Only a connected socket gets answers, and only from there: to
+  # receive anything else would need network-inbound.
+  for port in ${udp_ports[@]+"${udp_ports[@]}"}; do echo "(allow network-outbound (remote udp \"localhost:$port\"))"; done
   # Wine's programs find their server by two names, made from the prefix's device and
   # inode. Through the second one they get memory with everything that threads wait
   # for (server/msync.c in our Wine). So only this prefix's, also for offering them:
@@ -161,7 +163,7 @@ EOF
   echo "(allow mach-lookup mach-register (global-name $(quote "${server_dir#/private}")) (global-name $(quote "wine-${server_dir##*/server-}-msync")))"
 }
 
-# What --internet adds. These rules come last, so they win over the ones above.
+# What --internet adds. These rules come after the ones above, so they win over them.
 internet_profile() {
   cat <<'EOF'
 ; Any address, both ways. A rule can only name "*" or "localhost", and that also

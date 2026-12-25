@@ -72,7 +72,7 @@ extension ProgramRunner {
         defer { try? folder.removeFile(name) }
         if bottle.settings.sandbox && sandboxTool == nil { throw CoreError.sandboxToolMissing }
         try await WindowsSetup(engine: store.engines.engine(bottle.settings.engine), paths: bottle.paths, runtime: store.runtime,
-                               sandboxTool: bottle.settings.sandbox ? sandboxTool : nil, sandbox: bottle.settings.sandboxLevel,
+                               sandboxTool: bottle.settings.sandbox ? sandboxTool : nil, sandbox: bottle.settings.sandboxLevel, ports: bottle.settings.ports,
                                usesFastSync: bottle.settings.usesFastSync)
             .importRegistry(bottle.paths.temporary.appending(path: name))
         try store.save(id) {

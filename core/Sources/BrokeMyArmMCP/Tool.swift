@@ -49,6 +49,7 @@ public struct Parameter: Sendable {
     enum Kind: Sendable {
         case text(choices: [String])
         case number(ClosedRange<Int>)
+        case numbers(ClosedRange<Int>)
         case flag
         case texts
         /// Names with a text each, or null to remove that name.
@@ -66,6 +67,10 @@ public struct Parameter: Sendable {
     }
     public static func number(_ name: String, _ description: String, in range: ClosedRange<Int>) -> Parameter {
         Parameter(name: name, description: description, kind: .number(range))
+    }
+    /// A list of them.
+    public static func numbers(_ name: String, _ description: String, in range: ClosedRange<Int>) -> Parameter {
+        Parameter(name: name, description: description, kind: .numbers(range))
     }
     public static func flag(_ name: String, _ description: String) -> Parameter { Parameter(name: name, description: description, kind: .flag) }
     public static func texts(_ name: String, _ description: String) -> Parameter { Parameter(name: name, description: description, kind: .texts) }
@@ -87,6 +92,9 @@ public struct Parameter: Sendable {
             schema["type"] = "integer"
             schema["minimum"] = .int(range.lowerBound)
             schema["maximum"] = .int(range.upperBound)
+        case .numbers(let range):
+            schema["type"] = "array"
+            schema["items"] = ["type": "integer", "minimum": .int(range.lowerBound), "maximum": .int(range.upperBound)]
         case .flag: schema["type"] = "boolean"
         case .texts:
             schema["type"] = "array"
@@ -106,6 +114,9 @@ public struct Parameter: Sendable {
             return choices.isEmpty || choices.contains(text) ? nil : "\"\(name)\" can be: \(choices.joined(separator: ", "))."
         case .number(let range):
             return value.number.map(range.contains) == true ? nil : "\"\(name)\" has to be a whole number from \(range.lowerBound) to \(range.upperBound)."
+        case .numbers(let range):
+            return value.items?.allSatisfy { $0.number.map(range.contains) == true } == true ? nil
+                : "\"\(name)\" has to be a list of whole numbers from \(range.lowerBound) to \(range.upperBound), such as [\(range.lowerBound), \(range.upperBound)]."
         case .flag: return value.flag != nil ? nil : "\"\(name)\" has to be true or false."
         case .texts: return value.items?.allSatisfy { $0.text != nil } == true ? nil : "\"\(name)\" has to be a list of texts, such as [\"a\", \"b\"]."
         case .map:
@@ -177,6 +188,7 @@ public struct ToolCall: Sendable {
 
     public func text(_ name: String) -> String? { arguments[name]?.text }
     public func number(_ name: String) -> Int? { arguments[name]?.number }
+    public func numbers(_ name: String) -> [Int]? { arguments[name]?.items?.compactMap(\.number) }
     public func flag(_ name: String) -> Bool? { arguments[name]?.flag }
     public func texts(_ name: String) -> [String]? { arguments[name]?.items?.compactMap(\.text) }
     /// A name whose value is nil has to be removed.

@@ -33,18 +33,29 @@ extension AppModel {
     }
 
     public func addFolder(_ url: URL, to bottle: Bottle.ID) async {
-        await changeFolders("The folder couldn't be added") { _ = try await $0.addFolder(url, to: bottle) }
+        await change("The folder couldn't be added") { _ = try await $0.addFolder(url, to: bottle) }
     }
 
     public func moveFolder(_ letter: String, of bottle: Bottle.ID, to url: URL) async {
-        await changeFolders("The drive couldn't be changed") { _ = try await $0.changeFolder(letter, of: bottle, to: url) }
+        await change("The drive couldn't be changed") { _ = try await $0.changeFolder(letter, of: bottle, to: url) }
     }
 
     public func removeFolder(_ letter: String, from bottle: Bottle.ID) async {
-        await changeFolders("The drive couldn't be removed") { try await $0.removeFolder(letter, from: bottle) }
+        await change("The drive couldn't be removed") { try await $0.removeFolder(letter, from: bottle) }
     }
 
-    private func changeFolders(_ title: String, _ change: (BottleStore) async throws -> Void) async {
+    /// Closes the ports of this Mac that were open to a bottle, and no longer runs its helper.
+    public func closePorts(of bottle: Bottle.ID) async {
+        await change("The ports couldn't be closed") { try await $0.setPorts(bottle, nil) }
+    }
+
+    /// Why a bottle's helper can't run. Looks at the disk, so it runs off the main thread.
+    public func helperProblem(_ bottle: Bottle) async -> String? {
+        let store = workspace.bottles
+        return await Task.detached { bottle.settings.ports?.helper.flatMap(store.problem) }.value
+    }
+
+    private func change(_ title: String, _ change: (BottleStore) async throws -> Void) async {
         await finishSaving()
         do {
             try await change(workspace.bottles)

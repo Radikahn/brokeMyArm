@@ -76,7 +76,8 @@ public struct LaunchPlan: Sendable, Hashable {
     /// Things worth telling the person, such as settings the sandbox ignores.
     public let notes: [String]
 
-    init(request: LaunchRequest, bottle: Bottle, engine: Engine, sandboxTool: URL?, personalHome: URL, folderRules: FolderRules) throws {
+    /// - Parameter helperProblem: Why the bottle's helper can't run, if it has one.
+    init(request: LaunchRequest, bottle: Bottle, engine: Engine, sandboxTool: URL?, personalHome: URL, folderRules: FolderRules, helperProblem: String?) throws {
         let paths = bottle.paths
         let file = try Self.locate(request.program, paths: paths, folders: bottle.settings.folders)
         let program = try WindowsProgram(url: file)
@@ -128,14 +129,15 @@ public struct LaunchPlan: Sendable, Hashable {
             notes.append("WINEMSYNC among the bottle's variables has no effect. Use the Fast sync setting.")
         }
         if request.desktop != nil && request.isFullScreen && !engine.showsDesktopsAtAnySize { notes.append(Engine.windowCaution) }
-        let sandbox = request.isSandboxed ? .on : bottle.settings.sandboxLevel
+        let sandbox = request.isSandboxed ? .on : bottle.settings.sandboxLevel, ports = bottle.settings.ports
+        var process: ProcessSpec
         if sandbox.isSandboxed {
             guard let sandboxTool, FileManager.default.isExecutableFile(atPath: sandboxTool.path) else { throw CoreError.sandboxToolMissing }
             notes.append(sandbox == bottle.settings.sandboxLevel
                 ? "This bottle always uses the sandbox\(sandbox == .withInternet ? ", with internet" : "")."
                 : "From now on, this bottle always uses the sandbox, without internet, because the program could change its Windows files.")
             if sandbox == .withInternet && !engine.checksCertificatesInSandbox { notes.append(Engine.certificateCaution) }
-            var arguments = ["--engine", engine.directory.path, "--run-dir", paths.data.path] + sandbox.toolArguments
+            var arguments = ["--engine", engine.directory.path, "--run-dir", paths.data.path] + sandbox.toolArguments + (ports?.toolArguments ?? [])
             for (drive, state) in drives where state.isUsable {
                 // The settings can be edited by hand, so check again.
                 try folderRules.check(drive.path)
@@ -163,6 +165,15 @@ public struct LaunchPlan: Sendable, Hashable {
             process = ProcessSpec(executable: engine.wine, arguments: command,
                                   environment: environment, workingDirectory: working, log: nil)
         }
+        if let ports, let helper = ports.helper {
+            // A game is worth starting without it.
+            if let tool = sandboxTool?.deletingLastPathComponent().appending(path: "sandboxed-helper"), helperProblem == nil {
+                process.helper = .init(name: helper.name, command: [tool.path] + ports.toolArguments + ["--", helper.program] + helper.arguments)
+            } else {
+                notes.append("\(helper.program) doesn't run beside it: \(helperProblem ?? "the sandbox tool is missing").")
+            }
+        }
+        self.process = process
         self.program = program
         self.engine = engine
         self.sandbox = sandbox

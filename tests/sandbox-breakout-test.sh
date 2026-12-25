@@ -1,6 +1,7 @@
 #!/bin/bash
 # Proves that a program can't get out of tools/sandbox/sandboxed-wine by making
 # macOS calls itself, past Wine. tests/sandbox-test.sh covers the ways through Wine.
+# The same for a helper beside a game, in tools/sandbox/sandboxed-helper.
 #
 #   tests/sandbox-breakout-test.sh [--internet]
 #
@@ -10,7 +11,7 @@
 # the program gets the internet as well, and everything else has to stay the same.
 set -euo pipefail
 
-case "$#${1:-}" in 0) options=() ;; 1--internet) options=(--internet) ;; *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64 ;; esac
+case "$#${1:-}" in 0) options=() ;; 1--internet) options=(--internet) ;; *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64 ;; esac
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 sandbox() { "$root/tools/sandbox/sandboxed-wine" ${options[@]+"${options[@]}"} "$@"; }
 cache=${BMA_CACHE:-$HOME/Library/Caches/brokemyarm}
@@ -85,32 +86,70 @@ check "outside, over the network" "send=1 names=1 own=1 ports=1 services=6 varia
 if [ ${#options[@]} -eq 0 ]; then inside="send=0 names=0 own=0 ports=0 services=6 variables=1"; else inside="send=1 names=1 own=1 ports=0 services=0 variables=0"; fi
 check "inside, over the network" "$inside" "$(sandbox --engine "$work/engine" --run-dir "$work/run" -- --internet "$outsider" "$(cat "$work/port")" 2>&1)"
 
-# One UDP port on this Mac, whose program also answers from another port.
-if [ ${#options[@]} -eq 0 ]; then
-  python3 -I -c '
-import random, socket
-listener, other = (socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(2))
+# Two UDP ports on this Mac, whose program also answers from another port. TCP has the same
+# numbers, which the sandbox with internet closes.
+python3 -I -c '
+import random, select, socket
+def listen():
+    while True:
+        udp, tcp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), socket.socket()
+        address = ("127.0.0.1", random.randrange(20000, 40000))
+        try: udp.bind(address); tcp.bind(address); tcp.listen(); return udp, tcp
+        except OSError: pass
+(one, *rest), (two, *more), other = listen(), listen(), socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+print(one.getsockname()[1], two.getsockname()[1], flush=True)
 while True:
-    try: listener.bind(("127.0.0.1", random.randrange(20000, 40000))); break
-    except OSError: pass
-print(listener.getsockname()[1], flush=True)
-while True:
-    who = listener.recvfrom(1)[1]
-    listener.sendto(b"x", who)
-    other.sendto(b"y", who)' > "$work/udp" &
-  running+=($!)
-  for _ in $(seq 50); do [ -s "$work/udp" ] && break; sleep 0.1; done
-  port=$(cat "$work/udp")
-  udp() { sandbox --engine "$work/engine" --run-dir "$work/run" "$@" -- --udp "$port" 2>&1; }
-  check "outside, a UDP port" "answer=1 stranger=1 other=1 bind=1 tcp=1 send=1 names=1" "$("$work/engine/bin/wine" --udp "$port")"
-  check "inside, a UDP port" "answer=0 stranger=0 other=0 bind=0 tcp=0 send=0 names=0" "$(udp)"
-  check "inside, a UDP port that's open" "answer=1 stranger=0 other=0 bind=0 tcp=0 send=0 names=0" "$(udp --udp-port "$port")"
-  for wrong in '' 0 65536 '1") (allow default) ("'; do
+    for listener in select.select([one, two], [], [])[0]:
+        who = listener.recvfrom(1)[1]
+        listener.sendto(b"x", who)
+        other.sendto(b"y", who)' > "$work/udp" &
+running+=($!)
+for _ in $(seq 50); do [ -s "$work/udp" ] && break; sleep 0.1; done
+read -r port second < "$work/udp"
+udp() { sandbox --engine "$work/engine" --run-dir "$work/run" "$@" 2>&1; }
+if [ ${#options[@]} -eq 0 ]; then others="stranger=0 other=0 bind=0 tcp=0 send=0 names=0" two_others=$others
+else others="stranger=1 other=1 bind=1 tcp=0 send=1 names=1" two_others=${others/stranger=1/stranger=2}; fi
+check "outside, UDP ports" "answer=2 stranger=2 other=1 bind=1 tcp=1 send=1 names=1" "$("$work/engine/bin/wine" --udp "$port" "$second")"
+check "inside, UDP ports" "answer=0 ${others/stranger=1/stranger=0}" "$(udp -- --udp "$port" "$second")"
+check "inside, one that's open" "answer=1 $others" "$(udp --udp-port "$port" -- --udp "$second" "$port")"
+check "inside, both open" "answer=2 $two_others" "$(udp --udp-port "$port" --udp-port "$second" -- --udp "$port" "$second")"
+for wrong in '' 0 65536 '1") (allow default) ("'; do
+  for tool in udp "$root/tools/sandbox/sandboxed-helper"; do
     status=0
-    udp --udp-port "$wrong" > "$work/wrong.out" || status=$?
-    check "\"$wrong\" isn't a port" "64 0" "$status $(grep -c answer= "$work/wrong.out")"
+    "$tool" --udp-port "$wrong" -- "$work/engine/bin/wine" --udp "$port" > "$work/wrong.out" 2>&1 || status=$?
+    check "\"$wrong\" isn't a port for ${tool##*/}" "64 0" "$status $(grep -c answer= "$work/wrong.out")"
   done
-fi
+done
+
+# A helper, which waits at a port for the game and talks to a server for it.
+mkdir "$work/helper"
+cp "$work/engine/bin/wine" "$work/helper/probe"
+echo list > "$work/helper/list"
+mkfifo "$work/input"
+helper_port=$(python3 -I -c 'import socket; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+be_helper() { # COMMAND...
+  "$@" "$work/helper/probe" --helper "$helper_port" "$port" "$outsider" "$domain" "$work/helper/list" "$work/file" "$temp" "$shared_temp" < "$work/input" > "$work/helper.out" 2>&1 &
+  helper=$!
+  exec 9> "$work/input"
+  for _ in $(seq 100); do [ -s "$work/helper.out" ] && break; sleep 0.1; done
+}
+needed="listen=1 answer=1 send=1 names=1 own=1"
+be_helper env
+check "outside, a helper" "$needed stranger=1 other=1 tcp=1 files=3 write=1 run=1 fork=1 signal=1 variables=1 settings=1 services=6" "$(cat "$work/helper.out")"
+exec 9>&-
+wait "$helper"
+be_helper "$root/tools/sandbox/sandboxed-helper" --udp-port "$helper_port" --
+check "inside, a helper" "$needed stranger=0 other=0 tcp=0 files=0 write=0 run=0 fork=0 signal=0 variables=0 settings=0 services=0" "$(cat "$work/helper.out")"
+answers=$(udp --udp-port "$helper_port" -- --udp "$helper_port")
+check "a game gets answers from the helper" "answer=1" "${answers%% *}"
+exec 9>&-
+status=0
+wait "$helper" || status=$?
+check "the helper ends when its input closes" 0 "$status"
+ln -s "$work/helper/probe" "$work/helper/link"
+for wrong in "$work/helper/link is a link, not a program" "$work/helper/list isn't a program"; do
+  check "refused: ${wrong#"$work/helper/"}" "$wrong. Nothing was started." "$("$root/tools/sandbox/sandboxed-helper" --udp-port "$port" -- "${wrong%% is*}" 2>&1 || true)"
+done
 
 # The names under which a prefix's programs find its server, and through it the
 # memory that they share. One other prefix's server runs, and another one doesn't.

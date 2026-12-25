@@ -187,7 +187,8 @@ private struct BottleRow: View {
             }
         }
         LabeledContent("Engine", value: model.engine(for: bottle)?.displayName ?? "Missing: \(bottle.settings.engine ?? "none installed")")
-        LabeledContent("Access", value: bottle.settings.sandboxLevel.name).help(bottle.settings.sandboxLevel.reach)
+        LabeledContent("Access", value: bottle.settings.sandboxLevel.name + (bottle.settings.ports.map { ", and UDP \($0.text) on this Mac" } ?? ""))
+            .help(bottle.settings.sandboxLevel.reach)
         HStack {
             Button("Rename…") { ask(.rename(bottle)) }.accessibilityLabel("Rename \(bottle.name)")
             Button("Duplicate…") { ask(.duplicate(bottle)) }

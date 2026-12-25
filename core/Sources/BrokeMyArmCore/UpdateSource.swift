@@ -78,7 +78,7 @@ struct RepoUpdates: UpdateSource {
     /// no update.
     static let ingredients = ["app/Package.swift", "app/Package.resolved", "app/Sources/BrokeMyArm", "app/Sources/BrokeMyArmUI", "app/bundle", "app/build.sh",
                               "core/Package.swift", "core/Package.resolved", "core/Sources", ":!core/Sources/BrokeMyArmTestSupport",
-                              "recipes", ":!recipes/*.md", "tools/sandbox/sandboxed-wine", "tools/fetch-prebuilt-engine.sh"]
+                              "recipes", ":!recipes/*.md", "tools/sandbox/sandboxed-wine", "tools/sandbox/sandboxed-helper", "tools/fetch-prebuilt-engine.sh"]
     /// What to have on the disk. The rest of the repo is a hundred times bigger.
     private static let folders = ["app", "core", "recipes", "tools"]
     private static let main = "refs/remotes/origin/main"

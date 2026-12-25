@@ -35,7 +35,7 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
-mkdir -p "$work/cache/engines" "$work/bin" "$work/canary"
+mkdir -p "$work/cache/engines" "$work/bin" "$work/canary" "$work/relay"
 ln -s "$engine" "$work/cache/engines/"
 export BMA_CACHE=$work/cache BMA_BOTTLES=$work/bottles
 
@@ -51,6 +51,8 @@ for arch in 32:i686 64:x86_64; do
   printf 'int main(void) { *(volatile int *)16 = 1; }\n' | "$clang" -x c -o "$work/bin/crash-$bits.exe" -
 done
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/d3d8-32.exe" "$src/probe_d3d8.c" -ld3d8 -lgdi32 -luser32
+"$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/port-32.exe" "$root/tests/programs/asks_port.c" -lws2_32
+clang -O2 -o "$work/relay/answers" "$root/tests/programs/answers_port.c"
 
 failed=0
 known=0
@@ -83,6 +85,11 @@ check() { # NAME COMMAND...
 bottle_dir() { "$bma" bottle list | awk -v n="$1  " 'index($0, n) == 1 { sub(/^.*  \//, "/"); print }'; }
 no_outside_links() { # every link in the Windows user folders has to stay in the bottle
   [ -d "$1/data/prefix/drive_c/users" ] && [ -z "$(find "$1/data/prefix/drive_c" -type l ! -lname "$1/*")" ]
+}
+wait_for_log() { # BOTTLE PROGRAM LINE, which can come after `bma run` has ended
+  for _ in $(seq 100); do "$bma" logs "$1" --program "$2" | grep -qxF -- "$3" && return 0; sleep 0.1; done
+  "$bma" logs "$1" | tail -5
+  return 1
 }
 wait_for_state() { # BOTTLE STATE
   for _ in $(seq 100); do "$bma" bottle list | grep -q "^$1 .* $2  " && return 0; sleep 0.1; done
@@ -272,6 +279,16 @@ expect "give it the internet" 0 '"TEST boxed": Sandbox with internet.' "$bma" bo
 expect "with internet, it reaches the network but no files" 1 "read=0 list=0 write=0 connect=1" "$bma" run "TEST boxed" "$work/bin/sandbox-64.exe" "${reach[@]}"
 expect "take the internet away" 0 '"TEST boxed": Sandbox.' "$bma" bottle sandbox "TEST boxed" on
 expect "it's contained again" 0 "$contained" "$bma" run "TEST boxed" "$work/bin/sandbox-64.exe" "${reach[@]}"
+# A port on this Mac, and a helper that answers there while something runs in the bottle.
+udp=$(python3 -I -c 'import socket; s = socket.socket(type=socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+expect "open a port, with a helper" 0 "\"$work/relay/answers\" $udp" "$bma" bottle ports "TEST boxed" "$udp" --helper "$work/relay/answers" -- "$udp"
+expect "a program talks to the helper" 0 "answer: you said hello" "$bma" run "TEST boxed" "$work/bin/port-32.exe" -- "$udp"
+check "the helper got it" wait_for_log "TEST boxed" answers "got: hello"
+check "the helper is asked to end after the program" wait_for_log "TEST boxed" answers "my input has ended"
+check "the helper is gone" test -z "$(pgrep -f "$work/relay/answers")"
+expect "otherwise it's contained" 0 "$contained" "$bma" run "TEST boxed" "$work/bin/sandbox-64.exe" "${reach[@]}"
+expect "close the port" 0 "has no ports" "$bma" bottle ports "TEST boxed" --none
+expect "the port is closed" 1 "error 10013" "$bma" run "TEST boxed" "$work/bin/port-32.exe" -- "$udp"
 # Launchers start with Windows and stay. One that did so here would keep the change waiting.
 cp "$work/bin/sleep-64.exe" "$(bottle_dir "TEST boxed")/data/prefix/drive_c/launcher.exe"
 expect "a program starts with Windows" 0 "" "$bma" run "TEST boxed" 'C:\windows\system32\reg.exe' -- add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' /v Launcher /d 'C:\launcher.exe'

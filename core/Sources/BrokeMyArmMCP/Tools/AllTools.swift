@@ -10,6 +10,7 @@ extension Tool {
         launchers,
         app,
         folders,
+        ports,
         storage,
         snapshots,
         logs,

@@ -224,4 +224,10 @@ struct PersonalFolders {
         return holdsPersonalFiles(folder) || ["Applications", "Library", "System", "Users", "private", "tmp", "Volumes"].contains { parts == ["/", $0] }
             || (parts.count == 3 && parts[1] == "Volumes")
     }
+
+    /// For a helper, which can read its whole folder and send it away.
+    func isTooBroadForHelper(_ folder: URL) -> Bool {
+        // What is directly in the Library are the folders that all apps share.
+        isTooBroad(folder) || folder.pathComponents == ["/", "private", "tmp"] || folder.deletingLastPathComponent().pathComponents == home + ["Library"]
+    }
 }

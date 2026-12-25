@@ -82,10 +82,11 @@ With the folder of a version that is packed already, such as `releases` from a r
 
 ### Publishing
 
-**What lands on `main` reaches everybody who uses BrokeMyArm.** After each change of the app there, GitHub runs its tests, builds it, runs `app/update-test.sh` on a Mac without developer tools, and publishes it as a [release](https://github.com/Radikahn/brokeMyArm/releases). Every installed copy looks for a new version when it starts and every four hours. [`app.yml`](../.github/workflows/app.yml) has the steps, and [`publish.sh`](publish.sh) does the work.
+**What lands on `main` reaches everybody who uses BrokeMyArm.** After each change of the app there, GitHub runs its tests, builds it, puts the developer tools away, runs `app/update-test.sh`, and publishes it as a [release](https://github.com/Radikahn/brokeMyArm/releases). Every installed copy looks for a new version when it starts and every four hours. [`app.yml`](../.github/workflows/app.yml) has the steps, and [`publish.sh`](publish.sh) does the work.
 
 - **To take a version back,** revert its change on `main`. That makes a newer version without it. Deleting a release only keeps others from getting it.
-- **If GitHub can't do it,** any Mac with Xcode and `gh` can: `app/publish.sh pack FOLDER`, try it with `app/update-test.sh FOLDER`, then `app/publish.sh send FOLDER`. It never publishes something older than what's there.
+- **GitHub doesn't always have a Mac at once.** It gives up after 15 minutes, and tries again every three hours until the change is published.
+- **If you don't want to wait for GitHub,** any Mac with Xcode and `gh` can: `app/publish.sh pack FOLDER`, try it with `app/update-test.sh FOLDER`, then `app/publish.sh send FOLDER`. It never publishes something older than what's there.
 - **A copy of the repo on GitHub** gets its own releases, and apps built from it look there.
 - The app isn't signed with a certificate from Apple. Each Mac signs it for itself: see [The signature](../core/README.md#the-signature).
 

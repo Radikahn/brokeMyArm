@@ -7,7 +7,7 @@ extension Tool {
         "update_app", title: "Update BrokeMyArm", .changes,
         """
         Looks for a new version of BrokeMyArm itself and says what it brings. With install true it also puts it in: the person is asked first, \
-        and BrokeMyArm quits and opens again. Games and launchers have to be closed for that. Building the new version takes a few minutes. \
+        and BrokeMyArm quits and opens again. Games and launchers have to be closed for that. \
         Call it without install to see what is new.
         """,
         parameters: [.flag("install", "true to install the new version. Leave it out to only look.")]
@@ -33,7 +33,7 @@ extension Tool {
             }
             guard running.isEmpty else { throw CoreError.updateWaits(running: running) }
             try await job.ask("Update BrokeMyArm to \(update.version)?",
-                              message: AppUpdate.whatHappens + " It's built on this Mac first, which takes a few minutes.\n\nIt brings:\n"
+                              message: AppUpdate.whatHappens + "\n\nIt brings:\n"
                                   + update.whatItBrings.map { "• " + PlainText.visible($0) }.joined(separator: "\n"))
             let outcome = try await updater.install(update, inFront: false) { job.report($0.message) }
             return ["installed": .string(update.version), "result": .string(outcome.message), "note": .string(ToolCall.oldServer)]

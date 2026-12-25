@@ -23,11 +23,11 @@ struct UpdatesTests {
         if case .installing = model.appUpdates.screen { true } else { false }
     }
 
-    /// Waits until the build has begun, where it stays until a test ends it.
+    /// Waits until the download has begun, where it stays until a test ends it.
     private func startInstalling() async throws {
         model.installUpdate(next)
-        try await eventually("the build") {
-            if case .installing(_, .building) = model.appUpdates.screen { true } else { false }
+        try await eventually("the download") {
+            if case .installing(_, .downloading(0.4)) = model.appUpdates.screen { true } else { false }
         }
     }
 
@@ -150,15 +150,15 @@ struct UpdatesTests {
     }
 
     @Test func aFailureIsExplainedAndCanBeTriedAgain() async throws {
-        updates.setBuildFailure("the newest version can't be built")
+        updates.setFailure("the server has a problem")
         model.installUpdate(next)
         await model.finishUpdating()
         guard case .failed(let title, let message, let update) = model.appUpdates.screen else {
             Issue.record("\(String(describing: model.appUpdates.screen))")
             return
         }
-        #expect(title == "BrokeMyArm wasn't updated" && message.contains("can't be built") && update == next)
-        updates.setBuildFailure(nil)
+        #expect(title == "BrokeMyArm wasn't updated" && message.contains("the server has a problem") && update == next)
+        updates.setFailure(nil)
         try await startInstalling()
         model.cancelUpdate()
         await model.finishUpdating()

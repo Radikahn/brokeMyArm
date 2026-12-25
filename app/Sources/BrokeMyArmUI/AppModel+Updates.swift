@@ -77,7 +77,7 @@ extension AppModel {
         do {
             appUpdates.found = try await newestVersion()
         } catch CoreError.updateUnavailable {
-            // Such as no Xcode: that doesn't change in minutes.
+            // Such as a version that needs a newer macOS: that doesn't change in minutes.
             appUpdates.nextLook = appUpdates.interval
             return false
         } catch {
@@ -128,7 +128,7 @@ extension AppModel {
     /// Only ever after a click. The app quits and opens again, unless something goes wrong.
     public func installUpdate(_ update: AppUpdate) {
         guard appUpdates.installation == nil else { return }
-        appUpdates.screen = .installing(update, .getting)
+        appUpdates.screen = .installing(update, .downloading(0))
         let updater = updater
         appUpdates.installation = Task {
             defer { appUpdates.installation = nil }

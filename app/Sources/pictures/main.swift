@@ -72,7 +72,7 @@ func drawAll() async throws {
     try await draw("9-update-library", size: window, MainView(model: newer.model))
     for (name, screen): (String, UpdateScreen) in [
         ("9-update-offer", .offer(PretendUpdates.next)),
-        ("9-update-building", .installing(PretendUpdates.next, .building(0.4))),
+        ("9-update-downloading", .installing(PretendUpdates.next, .downloading(0.4))),
         ("9-update-done", .finished(UpdateOutcome(result: .installed, from: "0.4", update: PretendUpdates.next, asksForPermissions: true))),
         ("9-update-failed", .failed(title: "BrokeMyArm wasn't updated", message: CoreError.updateUndone(version: "0.5", reason: "it ended right away").description, update: PretendUpdates.next)),
     ] {

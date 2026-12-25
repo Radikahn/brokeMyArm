@@ -29,7 +29,7 @@ public struct UpdateView: View {
         case .installing(let update, let step):
             heading("Updating to BrokeMyArm \(update.version)")
             ProgressView(value: step.fraction) { Text(step.message) }
-            Text("This can take a few minutes. BrokeMyArm then quits and opens again.").font(.callout).foregroundStyle(.secondary)
+            Text("When it's here, BrokeMyArm quits and opens again.").font(.callout).foregroundStyle(.secondary)
             buttons { if step != .installing { Button("Stop") { model.cancelUpdate() } } }
         case .failed(let title, let message, let update):
             heading(title)

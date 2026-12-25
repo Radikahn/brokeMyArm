@@ -5,6 +5,8 @@
 #
 #   app/publish.sh pack FOLDER [APP]    builds the app and packs it, or packs APP
 #   app/publish.sh send FOLDER          publishes what was packed. Needs `gh`, signed in
+#   app/publish.sh waiting              prints "yes" if the app has changed since the newest
+#                                       release, and otherwise "no". Needs `gh` too
 #
 # FOLDER has the same layout as the releases on GitHub: the files of each version are in
 # download/TAG, and latest/download leads to the newest. So app/install.sh and the app can
@@ -55,13 +57,27 @@ pack() {
   echo "$folder/download/$tag"
 }
 
-# Works on Linux too, so it can run apart from what builds the app.
+# The number of the newest version that is published, which is the time of its commit.
+newest() {
+  gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName | select(test("^v[0-9.]+-[0-9]{8}\\.[0-9]{6}$")) | split("-")[1]' | sort | tail -1
+}
+
+# The files are those under `paths` in app.yml.
+waiting() {
+  local changed newest
+  changed=$(TZ=UTC0 git -C "$root" log -1 --date=format-local:%Y%m%d.%H%M%S --format=%cd -- .github/workflows/app.yml LICENSE \
+    app core recipes tools/fetch-prebuilt-engine.sh tools/sandbox ':!*.md' ':!app/Tests' ':!core/Tests')
+  newest=$(newest)
+  if [[ $changed > $newest ]]; then echo yes; else echo no; fi
+}
+
+# This one and `waiting` work on Linux too, so they can run apart from what builds the app.
 send() {
   local files=$1/latest/download tag commit version newest
   field() { jq -er ".$1" "$files/update.json"; }
   tag=$(field tag) commit=$(field commit) version=$(field version)
   # Never back to an older version, such as when an old run on GitHub is started again.
-  newest=$(gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName | select(test("^v[0-9.]+-[0-9]{8}\\.[0-9]{6}$")) | split("-")[1]' | sort | tail -1)
+  newest=$(newest)
   if [[ -n $newest && ! ${tag#*-} > $newest ]]; then
     echo "Nothing to do: a version from $newest is published already, and this one is from ${tag#*-}."
     return
@@ -78,5 +94,6 @@ send() {
 case "${1:-} $#" in
   "pack 2" | "pack 3") pack "${@:2}" ;;
   "send 2") send "$2" ;;
-  *) die "Usage: app/publish.sh pack FOLDER [APP], or app/publish.sh send FOLDER" ;;
+  "waiting 1") waiting ;;
+  *) die "Usage: app/publish.sh pack FOLDER [APP], app/publish.sh send FOLDER, or app/publish.sh waiting" ;;
 esac

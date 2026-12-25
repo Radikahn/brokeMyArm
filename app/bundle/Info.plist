@@ -15,6 +15,8 @@
 	<key>LSMinimumSystemVersion</key><string>15.0</string>
 	<key>LSApplicationCategoryType</key><string>public.app-category.games</string>
 	<key>NSPrincipalClass</key><string>NSApplication</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>Free software under the GNU General Public License, version 3. It comes without any warranty.</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<!-- `bma mcp` opens the app with these, to ask the person something or to show a page. -->
 	<key>CFBundleURLTypes</key>

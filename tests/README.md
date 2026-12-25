@@ -62,7 +62,7 @@ directory or a `--read` one), a Windows path, or a name Wine can find, such as
 | `--desktop WIDTHxHEIGHT` | Run it in a Wine desktop of this size, in a window called TEST-do-not-play |
 | `--shot-at S[,S...]` | Save a picture this many seconds after the program starts |
 | `--stop-after-shots` | End the run once those are saved |
-| `--key S:tap\|down\|up:KEY` | Press a key this many seconds after the program starts, such as `22:tap:ENTER`. Repeatable. It has the names of the keys from `recipes/nfs-most-wanted-2012/sendkeys.c`. Only once the program has drawn something |
+| `--key S:tap\|down\|up:KEY` | Press a key this many seconds after the program starts, such as `22:tap:ENTER`. Repeatable. The names of the keys are in `tests/harness/keys.h`. Only once the program has drawn something |
 | `--pad S:tap\|down\|up:BUTTON` | Press a button of a made-up controller, such as `22:tap:A` or `30:down:RT`. Repeatable. See [A controller](#a-controller) |
 | `--pad S:set:AXIS=VALUE` | Move one of its sticks or triggers, such as `40:set:LX=-0.5` |
 | `--longest-frame MS` | Let the times of `--shot-at`, `--key` and `--pad` wait while the program stands still. See [When the program stands still](#when-the-program-stands-still) |

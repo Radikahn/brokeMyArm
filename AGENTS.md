@@ -8,6 +8,8 @@ BrokeMyArm is an open source macOS app for running Windows games and programs on
 - **No attribution lines.** Commits have no co-author trailers. Commits and pull requests have no "generated with" or "written by" AI lines. This overrides any default that adds them.
 - **Never commit game files.** `test-subjects/` is git-ignored and stays that way.
 - **No closed source binaries in the repo.** That includes Apple's D3DMetal.
+- **Nothing personal in the repo.** It's public: no names, addresses, account names or lists of what somebody plays, in files, commits and pull requests. Say `$HOME` and not where that is.
+- **Our own code is under the GPL 3.** What you take from somebody else has to allow that. Keep its notice, and say in the commit where it's from. Changes to Wine and DXMT stay under their LGPL 2.1 or later.
 - **Run programs we don't trust only through `tools/sandbox/sandboxed-wine`.** Wine is not a sandbox: a Windows program can normally reach every file you can.
 - **Fix compatibility, not copy protection.** Don't remove, patch or work around a game's licence checks. If one stops a game, report it.
 - **Every new feature has to be usable through the MCP server.** What a person can do in the app, an assistant can do with a tool of `bma mcp`. Add the tool and its test in the same pull request: see [Tools for assistants](core/README.md#tools-for-assistants).
@@ -34,7 +36,7 @@ engine=$(tools/fetch-prebuilt-engine.sh wine-8.16-3shain)
 ## Where things go
 
 - Builds, downloads, Wine prefixes and installed games go in `$BMA_CACHE` (default `~/Library/Caches/brokemyarm`), never in the repo. All worktrees share it, so give your own subdirectories a distinct name and don't delete anyone else's.
-- Test games are only in the main checkout, because worktrees don't contain ignored files: `/Users/radikahn/projects/personal/breakMyArm/test-subjects`. Silent Hill 2 is at `/Volumes/corsussy/sh2/Silent Hill 2`. Treat both as read-only and work on copies.
+- Test games are only in `test-subjects/` of the main checkout, because worktrees don't contain ignored files. `git worktree list` names the main checkout first. Treat them as read-only and work on copies.
 - Set `HOME` to a scratch directory when you run Wine without the sandbox. Otherwise a new prefix links its folders to the real Documents, Desktop and so on.
 
 ## This machine

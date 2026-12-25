@@ -4,7 +4,7 @@
 
 Play Need for Speed: Most Wanted (2012) on an Apple silicon Mac. The way there is an open source app that does what CrossOver does: install Windows programs into isolated environments ("bottles"), run them with sensible settings, and let people change those settings per game. Mods for the game are a project of their own.
 
-For now the only user is the repo owner. It becomes a public open source project later.
+The repo is public since December 2026, and its own code is [free software](../README.md#licence).
 
 ## How a game runs
 
@@ -55,7 +55,7 @@ Directories appear when they have something in them.
 - **D3DMetal stays out of the repo.** It's closed source, and its licence limits use to developing, testing or evaluating games. Apple's open source `game-porting-toolkit` repo has Metal debugging skills that are useful for our own work.
 - **Programs run in a sandbox** with no network and no access to personal files, unless the person gives a bottle more. There are three levels: the sandbox, the sandbox with internet, and no sandbox. Launchers and online games need at least the second. Steam and the EA app work in it, so launchers get that one unless the person chooses none.
 - **Builds and tests run locally.** No hosted or self-hosted CI for now.
-- **Licence for our own code: not chosen yet.** Decide before the repo goes public. Wine and DXMT are LGPL 2.1 or later.
+- **Our own code is under the GPL 3,** chosen by the owner on 25 December 2026: whoever passes on a changed version shares its source too. Wine and DXMT keep the LGPL 2.1 or later, and so does everything we change in them.
 
 ## Stages
 
@@ -153,22 +153,22 @@ Do these with the display on, with the app from `app/build.sh` and an engine fro
 2. **Game windows.** Resizing and full screen work with Most Wanted. What nobody has tried yet, such as the mouse in menus, is listed [in the engine's README](../engine/README.md#what-a-person-has-to-check).
 3. **VoiceOver.** Open the app, press Command-F5 and go through the library, a game's page and Settings with Control-Option and the arrow keys. Every control should say what it is.
 4. **Real clicks.** In the app, add a game by dragging its folder onto the window, and use the menus and their shortcuts. The owner has clicked through installing launchers and changing an engine.
-5. **Keys with the screen locked.** This one is only needed if you want unattended tests that press keys: [recipes/nfs-most-wanted-2012](../recipes/nfs-most-wanted-2012/README.md) has `keys.sh`.
+5. **Keys with the screen locked.** This one is only needed if you want unattended tests that press keys, with [`tools/game-test run --key`](../tests/README.md).
 6. **The other four launchers:** follow [Setting one up](launchers.md#setting-one-up). Steam and the EA app work. Nobody has downloaded a game in the EA app yet, or chosen a folder on a network disk.
 7. **Snapshots with a real game.** In the app, take one of Most Wanted (⋯, Snapshots…), change a setting in the game, go back, and check that the setting and the saved game are as before. With `bma` this worked on a copy of the game: a deleted saved game, a changed file and the engine came back, and the game ran.
 8. **Hot Pursuit Remastered at an even rate.** On a 120 Hz display it chose 100 Hz, where 60 frames a second move unevenly. With an engine that lists `even-display-rates`, it should only offer 60 and 120. Is driving smoother?
 9. **A launcher beside a game.** Let a launcher download something while a game is in front. The launcher steps back then: does the download still go on well?
 10. **A controller and the display.** Play with only a controller for longer than the display's sleep time. The display should stay on, and sleep as usual after you quit.
 
-### Before the repo goes public
+### Before the repo went public
 
-Done: the builder's user name is no longer in the engine's binaries, and `engine/check-engine.sh` fails if it comes back (engines built earlier still have it). NVIDIA's `nvapi.lib` and `nvapi64.lib` are deleted from the tree; they're still in Git's history.
+What was checked, on 25 December 2026, in all files and the whole history:
 
-Still open:
-
-- Choose a licence for our own code. It's the owner's decision.
-- Decide whether the Most Wanted recipe stays. It unpacks one particular installer, which isn't the official one.
-- Decide whether the history, which still has NVIDIA's two files, has to be rewritten.
+- **No secrets, no game files and no closed source programs.** A search for keys and passwords only finds test data that belongs to Wine and DXMT.
+- **NVIDIA's `nvapi.lib` and `nvapi64.lib`** came with DXMT and are only in the history now. NVIDIA put them under the MIT licence, so they can stay there.
+- **Code from others keeps its notices:** msync (LGPL 2.1 or later), and the layer that shows another process's picture (from neutron, MIT).
+- **The scripts that installed and started Most Wanted** are gone. The app does that for any copy that is installed.
+- **The builder's user name** is no longer in the engine's programs, and `engine/check-engine.sh` fails if it comes back.
 
 ## Known risks
 

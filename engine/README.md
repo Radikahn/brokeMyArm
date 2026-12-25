@@ -99,10 +99,10 @@ The owner played Most Wanted in such a window on 22 December 2026, and said that
 
 #### Five minutes with Most Wanted
 
-`play.sh` uses an engine without these windows, so use the app, built with `app/build.sh`, and an engine from `engine/build.sh`.
+Use the app and an engine from `engine/build.sh`: the ready-made ones don't have these windows.
 
 - **The game is in your library:** open its page and press **Change Engine…** under **Display**. That takes about 15 seconds, and settings and saved games stay. To go back, choose the old engine under **Advanced**.
-- **It isn't:** choose **Add Game…** and pick `~/Library/Caches/brokemyarm/games/nfs-most-wanted-2012/run/game`. That makes a copy (5.6 GB) with settings and saves of its own, so turn Reverberation off in the game's audio settings.
+- **It isn't:** choose **Add Game…** and pick the folder of the installed game. That makes a copy (5.6 GB) with settings and saves of its own.
 
 1. **Start it.** The window has a title bar. Drag a corner: the picture grows with it, keeps its shape, with black bars at the sides or above and below, and doesn't flicker.
 2. **Full screen.** Press the green button, then press Control-Option-Command-F to come back. The window returns to its size and place.

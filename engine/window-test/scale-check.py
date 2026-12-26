@@ -6,6 +6,7 @@ the way it should be. scale-test.sh calls this.
     scale-check.py OUTPUT DRAW none             a run without a Wine desktop
     scale-check.py OUTPUT DRAW again            two starts in one prefix
     scale-check.py OUTPUT DRAW fullscreen       a start in full screen
+    scale-check.py OUTPUT DRAW away WIDTH HEIGHT   the person turns to another app and comes back
 """
 import re
 import sys
@@ -34,6 +35,37 @@ def letterbox(room, width, height):
     return [room[0] + (room[2] - w) / 2, room[1] + (room[3] - h) / 2, w, h]
 
 
+def away(game, spy, width, height):
+    """A game in exclusive full screen, while its person is in another app."""
+    result("ACTIVATEAPP 0" not in game, "Windows doesn't tell the game that the person left")
+    before = game.index("KEY-DOWN 87") if "KEY-DOWN 87" in game else 0
+    changes = [line for line in game[before:] if line.startswith(("SIZE", "MOVED", "DISPLAYCHANGE", "SetFullscreenState"))]
+    result(before and not changes, "the game stays in its full screen", "; ".join(changes) or "the key didn't arrive")
+    windows = [line for line in spy if line.startswith("WINDOW game")]
+    contents = [numbers(line.split("content", 1)[1])[:4] for line in windows]
+    result(len(windows) == 4 and all(" style f " in line and " mini 0 " in line for line in windows) and
+           all(near(content, contents[0]) for content in contents),
+           "its window on the Mac stays as the person had it, and can still go to full screen", "; ".join(line[:150] for line in windows))
+
+    keys = [line for line in game if line.startswith("KEY")]
+    result(keys == ["KEY-DOWN 87", "KEY-UP 87", "KEY-DOWN 83", "KEY-UP 83"],
+           "a key that was down comes up when the person leaves, and keys arrive again later", "; ".join(keys))
+
+    holds = [line for line in spy if line.startswith("HOLD")]
+    result(len(holds) == 4 and holds[0] == holds[2] == "HOLD none" and near(numbers(holds[1])[2:4], numbers(holds[3])[2:4]) and
+           len(numbers(holds[1])) == 4, "the pointer is free while the person is away, and held again afterwards", "; ".join(holds))
+    steps = [n for n, line in enumerate(spy) if line in ("STEP leave", "STEP back")]
+    moves = [sum(line.startswith("WARP") for line in part) for part in (spy[steps[0]:steps[1]], spy[steps[1]:steps[2]], spy[steps[2]:])]
+    result(moves[0] > 0 and moves[1] == 0 and moves[2] > 0, "the game can't move the pointer meanwhile, though it goes on trying", str(moves))
+    start, end = next((n for n, line in enumerate(game) if line.startswith("KEY-UP 87")), 0), len(game)
+    end = next((n for n, line in enumerate(game) if line.startswith("KEY-DOWN 83")), end)
+    cursors = [numbers(line.split("cursor", 1)[1]) for line in game[start:end] if line.startswith("STATE")]
+    result(cursors and all(near(cursor, [width / 2, height / 2]) for cursor in cursors),
+           "and doesn't hear where it is", str(cursors))
+    click = [numbers(line)[:2] for line in game if line.startswith("LEFT-DOWN")]
+    result(len(click) == 1 and near(click[0], [width / 4, height / 4]), "a click arrives in the right place afterwards", str(click))
+
+
 def main():
     out, draw = open(sys.argv[1], errors="replace").read(), sys.argv[2]
     game_text, _, spy_text = out.partition("== spy")
@@ -52,6 +84,10 @@ def main():
     result(any(line.startswith("DONE") for line in game), "the game ran to its end")
     result("SCRIPT-DONE" in spy, "the test did all its steps")
     result(f"DRAWING {draw}" in game, f"the game draws with {draw}")
+
+    if sys.argv[3] == "away":
+        away(game, spy, int(sys.argv[4]), int(sys.argv[5]))
+        return
 
     if sys.argv[3] == "none":
         window = next((line for line in spy if line.startswith("WINDOW game")), "")

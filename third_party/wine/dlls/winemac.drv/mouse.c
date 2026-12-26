@@ -667,16 +667,15 @@ BOOL macdrv_ClipCursor(const RECT *clip, BOOL reset)
 BOOL macdrv_GetCursorPos(LPPOINT pos)
 {
     CGPoint pt;
-    BOOL ret;
 
-    ret = macdrv_get_cursor_position(&pt);
-    if (ret)
+    /* If this says no, the pointer is where Windows last knew it to be. */
+    if (macdrv_get_cursor_position(&pt))
     {
         TRACE("pointer at (%g,%g) server pos %d,%d\n", pt.x, pt.y, pos->x, pos->y);
         pos->x = floor(pt.x);
         pos->y = floor(pt.y);
     }
-    return ret;
+    return TRUE;
 }
 
 

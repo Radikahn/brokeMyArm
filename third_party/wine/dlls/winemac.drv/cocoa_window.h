@@ -108,11 +108,14 @@
     - (void) updateFullscreen;
 
     - (void) postKeyEvent:(NSEvent *)theEvent;
+    - (void) releaseKeys;
     - (void) postBroughtForwardEvent;
 
     - (WineWindow*) ancestorWineWindow;
 
     - (void) updateForCursorClipping;
+
+    - (BOOL) keepsFocus;
 
     - (void) setRetinaMode:(BOOL)mode;
 

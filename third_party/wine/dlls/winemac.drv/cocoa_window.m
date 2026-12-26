@@ -1265,6 +1265,16 @@ static inline BOOL stage_manager_enabled(void)
         return [[self presentedWindows] firstObject];
     }
 
+    /* When Windows takes the focus away from a game in exclusive full screen, the
+       game goes back to a small window, and many leave it at that when the focus
+       returns. A presented window has its own place on the Mac, which the person
+       doesn't want to lose by turning to another app. So Windows isn't told, and
+       the game goes on as if nothing had happened. */
+    - (BOOL) keepsFocus
+    {
+        return presented && macdrv_window_is_exclusive(hwnd);
+    }
+
     /* The file in the prefix that remembers where the person left a presented
        window, or nil. WINE_PRESENTED_NAME keeps games in one prefix apart. */
     static NSString* presented_memory_path(void)
@@ -2429,6 +2439,29 @@ static inline BOOL stage_manager_enabled(void)
                 event:theEvent];
     }
 
+    /* The keys that are down now will come up in another app. */
+    - (void) releaseKeys
+    {
+        WineApplicationController* controller = [WineApplicationController sharedController];
+        unsigned long time_ms = [controller ticksForEventTime:[[NSProcessInfo processInfo] systemUptime]];
+        uint16_t keyCode;
+
+        lastModifierFlags &= NX_ALPHASHIFTMASK;
+        for (keyCode = 0; keyCode < 128; keyCode++)
+        {
+            macdrv_event* event;
+
+            if (![controller isKeyPressed:keyCode]) continue;
+            event = macdrv_create_event(KEY_RELEASE, self);
+            event->key.keycode   = keyCode;
+            event->key.modifiers = lastModifierFlags;
+            event->key.time_ms   = time_ms;
+            [queue postEvent:event];
+            macdrv_release_event(event);
+            [controller noteKey:keyCode pressed:FALSE];
+        }
+    }
+
     - (void) setWineMinSize:(NSSize)minSize maxSize:(NSSize)maxSize
     {
         savedContentMinSize = minSize;
@@ -3121,6 +3154,8 @@ static inline BOOL stage_manager_enabled(void)
 
         TRACE("win %p/%p\n", self.hwnd, self);
 
+        [controller userReturns];
+
         if (event)
             [self flagsChanged:event];
 
@@ -3241,7 +3276,10 @@ static inline BOOL stage_manager_enabled(void)
 
         if (causing_becomeKeyWindow) return;
 
-        macdrv_window_lost_focus(hwnd);
+        if ([self keepsFocus])
+            [[WineApplicationController sharedController] userLeavesGame:self];
+        else
+            macdrv_window_lost_focus(hwnd);
     }
 
     - (void)windowDidResize:(NSNotification *)notification skipSizeMove:(BOOL)skipSizeMove

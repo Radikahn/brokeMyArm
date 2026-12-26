@@ -206,19 +206,27 @@ static struct object *completion_get_sync( struct object *obj )
 static int completion_close_handle( struct object *obj, struct process *process, obj_handle_t handle )
 {
     struct completion *completion = (struct completion *)obj;
-    struct completion_wait *wait, *wait_next;
+    struct completion_wait *wait;
+    struct thread *thread;
+    struct list *ptr;
 
     if (completion->obj.handle_count != 1) return 1;
 
-    LIST_FOR_EACH_ENTRY_SAFE( wait, wait_next, &completion->wait_queue, struct completion_wait, wait_queue_entry )
+    while ((ptr = list_head( &completion->wait_queue )))
     {
+        wait = LIST_ENTRY( ptr, struct completion_wait, wait_queue_entry );
         assert( wait->completion );
         wait->completion = NULL;
         list_remove( &wait->wait_queue_entry );
         if (!wait->msg)
         {
+            /* waking the thread can end it, see add_completion() */
+            thread = (struct thread *)grab_object( wait->thread );
+            grab_object( &wait->obj );
             wake_up( &wait->obj, 0 );
-            cleanup_thread_completion( wait->thread );
+            release_object( &wait->obj );
+            cleanup_thread_completion( thread );
+            release_object( thread );
         }
     }
     signal_sync( completion->sync );
@@ -234,7 +242,11 @@ void cleanup_thread_completion( struct thread *thread )
         close_handle( thread->process, thread->completion_wait->handle );
         thread->completion_wait->handle = 0;
     }
-    if (thread->completion_wait->completion) list_remove( &thread->completion_wait->wait_queue_entry );
+    if (thread->completion_wait->completion)
+    {
+        list_remove( &thread->completion_wait->wait_queue_entry );
+        thread->completion_wait->completion = NULL;
+    }
     release_object( &thread->completion_wait->obj );
     thread->completion_wait = NULL;
 }
@@ -265,6 +277,7 @@ void add_completion( struct completion *completion, apc_param_t ckey, apc_param_
 {
     struct comp_msg *msg = mem_alloc( sizeof( *msg ) );
     struct completion_wait *wait;
+    struct list *ptr;
 
     if (!msg)
         return;
@@ -276,9 +289,17 @@ void add_completion( struct completion *completion, apc_param_t ckey, apc_param_
 
     list_add_tail( &completion->queue, &msg->queue_entry );
     completion->depth++;
-    LIST_FOR_EACH_ENTRY( wait, &completion->wait_queue, struct completion_wait, wait_queue_entry )
+    LIST_FOR_EACH( ptr, &completion->wait_queue )
     {
+        wait = LIST_ENTRY( ptr, struct completion_wait, wait_queue_entry );
+
+        /* The thread's process may have been killed from outside without us having
+         * noticed yet. Then the thread can't be woken, and wake_up() ends it. That
+         * releases this wait, and others too if the process ends with it. */
+        grab_object( &wait->obj );
         wake_up( &wait->obj, 1 );
+        if (!wait->completion) ptr = &completion->wait_queue;  /* it's off the list, start again */
+        release_object( &wait->obj );
         if (list_empty( &completion->queue )) return;
     }
     if (!list_empty( &completion->queue )) signal_sync( completion->sync );

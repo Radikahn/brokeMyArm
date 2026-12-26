@@ -75,6 +75,7 @@ These faults are in code that we imported, and we haven't reported them. **When 
 | msync: a wait for all objects that puts some back wakes nobody and gives away mutexes the thread already had | `6f58c3a9` | `put-back`, `owned` | No |
 | msync: a wait for all objects spins on an abandoned mutex | `2c2ea826` | `abandoned` | No |
 | msync: `ReleaseSemaphore` with a negative count takes one away | `e4b8bd18` | `objects` | No |
+| Wine: when programs are killed from outside, its server can crash. It wakes a thread that waits for news of a job, notices only then that the thread is gone, and frees the wait it is still using. What programs wrote to the registry in the last half minute is lost | #142 | "killed at once" in `tests/sync-test.sh` | No: not in Wine (`master` at `4b6832c7`, looked at on 25 December) |
 | Wine: a thread killed during a call to the server keeps `fd_cache_mutex` | `452ad4fa` | `terminated` | Not in Wine (`master` at `8233e7e4`). Yes in Mach9 0.8.1, by `ad4ab964` |
 
 msync has no releases of its own. Our copy comes from the branch `arm64-patched` of [athei/wine](https://github.com/athei/wine), and the same author releases it in [Mach9](https://github.com/athei/mach9/releases). The Wine source of each release has a tag such as `mach9-v0.8.1`. In 0.8.1 and 0.9.0-rc.1, both `msync.c` files are the same as the ones we imported. The branch gets rewritten, so look for a commit by its title:

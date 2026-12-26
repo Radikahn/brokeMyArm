@@ -101,6 +101,21 @@ for mode in "${modes[@]}"; do
     wait
   done
 
+  # The other way round: programs that are killed from outside, all at once, while each
+  # waits for news of another one. If the server went with them, it would lose what
+  # programs had written to the registry in the last half minute.
+  "$engine/bin/wineserver" -p60 2> "$work/server"
+  server=$(lsof -t "$(server_dir)/lock")
+  # In a shell of their own, which doesn't report that they were killed.
+  for i in 1 2 3 4 5 6 7 8; do ("$engine/bin/wine" "$work/bin/sync-64.exe" watches > "$work/watches-$i" 2> /dev/null &); done
+  for _ in $(seq 100); do [ "$(cat "$work"/watches-? | grep -c RUNNING)" = 8 ] && break; sleep 0.2; done
+  before=$(count)
+  programs | xargs kill -KILL
+  sleep 1
+  if [ "$before" -ge 16 ] && [ "$(lsof -t "$(server_dir)/lock")" = "$server" ]; then report ok "$mode: the server is still there after $before programs were killed at once"
+  else report FAIL "$mode: the server is gone after $before programs were killed at once: $(cat "$work/server")"; fi
+  stop
+
   # Two prefixes at once, whose programs use the same names, each in its own sandbox.
   for bottle in one two; do
     (

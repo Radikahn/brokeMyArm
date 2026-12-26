@@ -3,6 +3,8 @@
  *
  *   sync_stress.exe NAME...           short tests, "all" for all of them
  *   sync_stress.exe soak SECONDS      everything at once, for as long as you like
+ *   sync_stress.exe watches           a program that waits for news of another one, until
+ *                                     somebody kills it: for tests/sync-test.sh
  *
  * Prints "ok NAME: what happened" or "FAIL NAME: why", and exits with 1 if one failed.
  * A test that hangs says so after its time limit, and ends the program. */
@@ -587,6 +589,16 @@ static int echo(const char *name)
     while (WaitForSingleObject(pair[0], 30000) == WAIT_OBJECT_0) SetEvent(pair[1]);
     return 0;
 }
+/* As launchers do: another program in a job, and a thread that waits to hear of its end. */
+static int watches(void)
+{
+    HANDLE port = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 0), job = CreateJobObjectA(NULL, NULL), other = child("sleeps");
+    JOBOBJECT_ASSOCIATE_COMPLETION_PORT news = { NULL, port };
+    if (!SetInformationJobObject(job, JobObjectAssociateCompletionPortInformation, &news, sizeof news) || !AssignProcessToJobObject(job, other)) return 3;
+    puts("RUNNING");
+    fflush(stdout);
+    for (;;) { DWORD what; ULONG_PTR key; OVERLAPPED *who; GetQueuedCompletionStatus(port, &what, &key, &who, INFINITE); }
+}
 static void processes(void)
 {
     char name[60], arguments[100];
@@ -786,6 +798,8 @@ int main(int argc, char **argv)
     if (argc == 3 && !strcmp(argv[1], "hold")) return hold(argv[2]);
     if (argc == 3 && !strncmp(argv[1], "crowd-", 6)) return crowd(argv[2], atoi(argv[1] + 6));
     if (argc == 3 && !strcmp(argv[1], "echo")) return echo(argv[2]);
+    if (argc == 2 && !strcmp(argv[1], "watches")) return watches();
+    if (argc == 2 && !strcmp(argv[1], "sleeps")) Sleep(INFINITE);
     CloseHandle(start(watchdog, NULL));
     if (argc == 3 && !strcmp(argv[1], "soak")) { current = "soak"; soak(atoi(argv[2])); return failed; }
     for (int i = 1; i < argc; i++)

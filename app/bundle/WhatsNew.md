@@ -7,6 +7,7 @@ What people notice about each version, the newest first. The app shows the lines
 - Updating takes seconds: BrokeMyArm downloads new versions, and no longer needs Xcode for that.
 - You can put BrokeMyArm on another Mac with one line in Terminal. The project's page on GitHub has it.
 - One click installs BrokeMyArm's own engine, which also runs launchers such as Steam and shows games in windows of any size.
+- macOS 15 and 26 also remember the permissions you gave BrokeMyArm when it's updated.
 
 ## 0.4
 

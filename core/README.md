@@ -470,7 +470,7 @@ A `bma mcp` that runs during an update stays the old version until the assistant
 
 - The key is in `~/Library/Application Support/BrokeMyArm Signing`, which only the user can open. Whoever has it can sign a program that macOS takes for BrokeMyArm. No sandboxed program can read it, whatever folders are opened to it: `tests/signing-key-test.sh` checks that. A program without a sandbox can, like all your files.
 - If it's lost, the next update makes a new one. Updates still work, and macOS asks for the permissions once more.
-- It isn't in the cache, so that emptying the cache doesn't lose it. The login keychain isn't used.
+- It isn't in the cache, so that emptying the cache doesn't lose it. The login keychain isn't used, and the list of keychains that all programs search stays as it is. Before macOS 27, `codesign` only finds a key through such a list, so `sign.sh` gives it a scratch home folder with one of its own.
 
 ## Recipes
 

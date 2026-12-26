@@ -28,7 +28,8 @@ public:
     if (Iter == ConstantBuffers.end())
       return {};
     auto Pointer = GetArgument(Builder, ConstantBufferTableIndex, Iter->second.arg_index);
-    return ConstantBufferDescriptor{Pointer, nullptr};
+    auto NumRegisters = GetArgument(Builder, ConstantBufferTableIndex, Iter->second.arg_num_registers_index);
+    return ConstantBufferDescriptor{Pointer, nullptr, NumRegisters};
   }
 
   virtual llvm::Optional<SamplerDescriptor>

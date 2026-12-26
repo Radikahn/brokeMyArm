@@ -62,6 +62,7 @@ struct ConstantBufferInfo {
   ResourceRange range;
   uint32_t size_in_vec4;
   uint32_t arg_index;
+  uint32_t arg_num_registers_index;
 };
 struct SamplerInfo {
   ResourceRange range;

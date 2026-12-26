@@ -8,6 +8,9 @@ What people notice about each version, the newest first. The app shows the lines
 - You can put BrokeMyArm on another Mac with one line in Terminal. The project's page on GitHub has it.
 - One click installs BrokeMyArm's own engine, which also runs launchers such as Steam and shows games in windows of any size.
 - macOS 15 and 26 also remember the permissions you gave BrokeMyArm when it's updated.
+- With the newest engine, a game stays in full screen when you click on something else.
+- With the newest engine, the cars in Need for Speed: Most Wanted keep all their parts: bonnets and wings no longer vanish for a moment.
+- You get the newest engine in Settings > Engines. For a game you already have, choose it under Advanced on the game's page.
 
 ## 0.4
 

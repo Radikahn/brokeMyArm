@@ -78,8 +78,11 @@ jobs:
             recipes
             tools
       # One after another: these Macs have only a few cores, and many tests wait for something.
+      # They take six and three minutes. A test that hangs shouldn't keep the Mac for an hour.
       - run: swift test --no-parallel --package-path core
+        timeout-minutes: 20
       - run: swift test --no-parallel --package-path app
+        timeout-minutes: 15
       - run: app/publish.sh pack "$RUNNER_TEMP/releases"
       # From here on it's a Mac as most people have it, without Xcode and the Command Line Tools.
       - name: Put the developer tools away

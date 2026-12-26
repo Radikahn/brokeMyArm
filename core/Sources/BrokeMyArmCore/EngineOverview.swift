@@ -34,6 +34,7 @@ extension Engine {
         var result = (manifest?.features ?? []).compactMap { names[$0] }
         if manifest?.fixes?.contains(Self.modeSwitchFix) == true { result.append("stable 32-bit programs") }
         if manifest?.fixes?.contains("low-priority-threads") == true { result.append("steady sound in more games") }
+        if manifest?.fixes?.contains("keeps-full-screen") == true { result.append("full screen that stays when you click elsewhere") }
         return result
     }
 }

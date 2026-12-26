@@ -23,7 +23,7 @@ An open source macOS app for running Windows games and programs on Apple silicon
 
 ## First steps
 
-You need an Apple silicon Mac with macOS 27. Paste this line into Terminal and press return:
+You need an Apple silicon Mac with macOS 27. On macOS 15 and 26 you can install and update BrokeMyArm and run small Windows programs, but nobody has tried a game there yet. Paste this line into Terminal and press return:
 
 ```sh
 curl -fsSL https://github.com/Radikahn/brokeMyArm/releases/latest/download/install.sh | bash

@@ -51,6 +51,19 @@ WINE_PRESENTED_FULLSCREEN=y "$here/scale-run.sh" "$engine" gdi 1280x720 7 "wait 
 [ -z "${KEEP_OUTPUT:-}" ] || cp "$out" "$KEEP_OUTPUT.full"
 "$here/scale-check.py" "$out" gdi fullscreen || failed=1
 
+# The game holds the pointer and a key is down when the person turns to another
+# app: 13 is W on a Mac's keyboard, and 1 is S.
+away="wait 3; back; dump start; rightclick 0.5 0.5; keydown 13; wait 1; dump held
+  leave; point 0.9 0.9; wait 2.5; dump away
+  back; dump returned; keydown 1; keyup 1; rightclick 0.5 0.5; wait 0.5; click 0.25 0.25"
+for run in "d3d9 1024 768" "d3d11 1280 720"; do
+  set -- $run
+  echo "== another app comes to the front while a game has exclusive full screen, with $1"
+  "$here/scale-run.sh" "$engine" "$1" "$2x$3" 16 "$(echo "$away" | tr '\n' ';')" --exclusive y > "$out" 2>&1
+  [ -z "${KEEP_OUTPUT:-}" ] || cp "$out" "$KEEP_OUTPUT.away-$1"
+  "$here/scale-check.py" "$out" "$1" away "$2" "$3" || failed=1
+done
+
 echo "== d3d11 without a Wine desktop"
 "$here/scale-run.sh" "$engine" d3d11 none 6 "wait 3; dump start" > "$out" 2>&1
 [ -z "${KEEP_OUTPUT:-}" ] || cp "$out" "$KEEP_OUTPUT.none"

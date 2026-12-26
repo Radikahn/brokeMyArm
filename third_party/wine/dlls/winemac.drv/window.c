@@ -1905,6 +1905,20 @@ void macdrv_window_lost_focus(HWND hwnd)
 
 
 /***********************************************************************
+ *              macdrv_window_is_exclusive
+ *
+ * Whether a game has this window in exclusive full screen. The main thread
+ * asks, so this must not wait for the window's data.
+ */
+bool macdrv_window_is_exclusive(HWND hwnd)
+{
+    RECT rect;
+
+    return hwnd && NtUserGetPresentRect(hwnd, &rect, 0);
+}
+
+
+/***********************************************************************
  *              macdrv_window_maximize_requested
  *
  * Handle a maximize request from Cocoa.

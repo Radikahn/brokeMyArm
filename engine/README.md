@@ -99,11 +99,19 @@ BrokeMyArm chooses for each game instead, with two variables that a game inherit
 
 A game that a launcher starts is a child of the launcher, so BrokeMyArm can't wrap it in a desktop or give it variables. Instead it writes `HKCU\Software\Wine\AppDefaults\game.exe\Explorer` `Desktop` for the programs in the game's folder, with `PresentedFullScreen` and `PresentedName` under `Mac Driver` next to it. Upstream Wine ignores that `Desktop` value in a program whose parent already has a desktop. Our `win32u` doesn't (`get_app_desktop` in `winstation.c`). Window messages don't cross desktops, so a game that talks to its launcher that way would not work with a window of its own, which is why it's off until someone turns it on.
 
+### When the person turns to another app
+
+Upstream Wine takes the focus away from a game as soon as another Mac app is in front. A game can then pause, and that's right for most of them. But a game in *exclusive* full screen leaves it at that moment, as Windows expects of it, and many wait for the person to choose full screen again. On a Mac nobody expects that: a window in full screen has a place of its own and stays there.
+
+So when a presented window has exclusive full screen, our driver doesn't tell Windows (`-[WineWindow keepsFocus]`). The game goes on, and can be heard. The keys that are down come up. Until the person is back, the game doesn't hold the pointer, can't move it, and doesn't hear where it is, because it goes on asking for all three (`userLeavesGame:` and `userReturns` in `cocoa_app.m`). When another *Windows* program comes to the front, the game is told, as before.
+
+### The test
+
 ```sh
 tools/test-turn engine/window-test/scale-test.sh "$engine"   # no FAIL lines, exit status 0
 ```
 
-The test starts a pretend game (`game.c`) with GDI, Direct3D 9 (OpenGL) and Direct3D 11 (DXMT), and loads `scalespy.m` into Wine, which resizes the window and clicks in it without touching the real pointer. It checks where macOS has put the views, what size the game still draws at, where clicks, drags and the wheel arrive in Windows, how large the pointer's picture is, and where the pointer is held when the game holds it. It runs with the display off. With the display on it also compares colours on the screen.
+The test starts a pretend game (`game.c`) with GDI, Direct3D 9 (OpenGL) and Direct3D 11 (DXMT), and loads `scalespy.m` into Wine, which resizes the window and clicks in it without touching the real pointer. It checks where macOS has put the views, what size the game still draws at, where clicks, drags and the wheel arrive in Windows, how large the pointer's picture is, and where the pointer is held when the game holds it. It also has another app come to the front while the game has exclusive full screen: the test can't take the focus from whoever uses the Mac, so it tells the driver what macOS would. It runs with the display off. With the display on it also compares colours on the screen.
 
 ### What a person has to check
 
@@ -120,7 +128,8 @@ Use the app and our own engine: the ones that others built don't have these wind
 2. **Full screen.** Press the green button, then press Control-Option-Command-F to come back. The window returns to its size and place.
 3. **Mouse in menus.** In the window at another size, and again in full screen, point at menu items near the corners and click them. The item under the pointer is the one that lights up and opens.
 4. **Remembered.** Resize and move the window, quit the game and start it again. It comes back there.
-5. **Starts as.** On the game's page set **Starts as** to **Full Screen** and start it. Note whether it fills the screen at once or only after a click.
+5. **Starts as.** On the game's page set **Starts as** to **Full Screen** and start it. It fills the screen after the first click on it, because BrokeMyArm stays in front until then.
+6. **Another app.** In full screen, click on the other display or press Command-Tab, and come back. The game is still in full screen, and the mouse and the keyboard work as before. On 25 December 2026 Most Wanted stayed there while another app was in front, but nobody has played on afterwards.
 
 What else to look for, also with other games:
 
@@ -172,7 +181,7 @@ Every engine has this file at its root, next to `bin/`:
   "hostArchitecture": "x86_64",
   "windowsArchitectures": ["i386", "x86_64"],
   "graphicsMethods": ["dxmt", "wine"],
-  "fixes": ["wow64-mode-switch", "desktop-output", "late-local-port", "many-com-servers", "low-priority-threads", "default-frame-latency", "even-display-rates"],
+  "fixes": ["wow64-mode-switch", "desktop-output", "late-local-port", "many-com-servers", "low-priority-threads", "default-frame-latency", "even-display-rates", "past-constants", "keeps-full-screen"],
   "features": ["browser-arguments", "resizable-desktop", "cross-process-windows", "fast-sync", "launchers-step-back"]
 }
 ```
@@ -202,6 +211,7 @@ In this engine, DXMT's `d3d10core`, `d3d11` and `dxgi` DLLs replace Wine's. So `
 | `default-frame-latency` | A game that asks DXMT for a frame latency of 0, which means the default, waits for each frame to be finished before it starts the next one. Need for Speed: Most Wanted does that, and ran at half its speed |
 | `even-display-rates` | A game is offered every rate that a display has, and Need for Speed: Hot Pursuit Remastered chose 100 Hz. There, a third of a game's 60 frames a second stay for half as long as the others. With it, only multiples of 60 are offered, and what divides the desktop's own rate evenly |
 | `past-constants` | A shader that reads past the end of a constant buffer gets whatever is in that memory, and not the 0 that Direct3D promises. Need for Speed: Most Wanted reads there for its cars, and now and then a bonnet or a wing isn't drawn for a moment |
+| `keeps-full-screen` | A game in a Wine desktop that has exclusive full screen goes back to a small window when the person clicks on another Mac app, and many games stay there. Need for Speed: Most Wanted did, and then its window had no button for full screen any more. See [Game windows of any size](#when-the-person-turns-to-another-app) |
 
 | Feature | What it does |
 |---|---|

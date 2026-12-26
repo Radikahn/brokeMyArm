@@ -92,6 +92,8 @@ enum {
     CGRect wineCursorClipRect;
     BOOL haveWineCursorClipRect;
 
+    BOOL userIsAway;
+
     NSImage* applicationIcon;
 
     BOOL beenActive;
@@ -104,6 +106,10 @@ enum {
 
 @property (readonly) BOOL clippingCursor;
 @property (nonatomic) NSTimeInterval lastSetCursorPositionTime;
+
+/* Whether a game that keeps the focus in Windows doesn't have it on the Mac.
+   See -[WineWindow keepsFocus]. */
+@property (readonly, nonatomic) BOOL userIsAway;
 
     + (WineApplicationController*) sharedController;
 
@@ -120,7 +126,11 @@ enum {
 
     - (BOOL) waitUntilQueryDone:(bool*)done timeout:(NSDate*)timeout processEvents:(BOOL)processEvents;
 
+    - (BOOL) isKeyPressed:(uint16_t)keyCode;
     - (void) noteKey:(uint16_t)keyCode pressed:(BOOL)pressed;
+
+    - (void) userLeavesGame:(WineWindow*)window;
+    - (void) userReturns;
 
     - (void) window:(WineWindow*)window isBeingDragged:(BOOL)dragged;
     - (void) windowWillOrderOut:(WineWindow*)window;

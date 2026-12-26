@@ -29,7 +29,8 @@ mkdir "$work/home"
 
 clang -arch x86_64 -fobjc-arc -Wno-deprecated-declarations -dynamiclib -framework Cocoa -framework QuartzCore \
   -framework Metal -framework IOSurface -framework OpenGL -o "$work/scalespy.dylib" "$here/scalespy.m"
-"$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/game.exe" "$here/game.c" -ld3d11 -ld3d9 -ldxgi -lgdi32 -luser32 -luuid
+# A console window would open late and take the front from the game.
+"$cc/x86_64-w64-mingw32-clang" -O2 -mwindows -o "$work/game.exe" "$here/game.c" -ld3d11 -ld3d9 -ldxgi -lgdi32 -luser32 -luuid
 
 # A scratch HOME keeps the new prefix from linking to your real folders.
 export HOME=$work/home WINEDEBUG=${WINEDEBUG:--all} WINEDLLOVERRIDES="mscoree,mshtml,appwiz.cpl=;winemenubuilder.exe=d"

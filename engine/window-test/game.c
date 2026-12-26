@@ -7,10 +7,12 @@
  *   --seconds N             run for N seconds (default 20)
  *   --log PATH              where to write (default: standard output)
  *   --title TEXT            the window's title
+ *   --exclusive y           ask Direct3D for exclusive full screen
  *
  * A right click makes it hold the pointer in the middle quarter of the window
  * and move it to the centre, as a game does for mouse look. The next right
- * click lets it go again.
+ * click lets it go again. In exclusive full screen it moves it there for each
+ * frame.
  */
 #define COBJMACROS
 #define INITGUID
@@ -28,7 +30,8 @@
 
 static FILE *out;
 static ULONGLONG start;
-static int width, height, holding;
+static int width, height, holding, exclusive;
+static IDXGISwapChain *chain;
 
 static void note(const char *format, ...)
 {
@@ -107,6 +110,19 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wp, LPARAM
         break;
     case WM_ACTIVATEAPP:
         note("ACTIVATEAPP %d", (int)wp);
+        /* As Need for Speed: Most Wanted does it, which doesn't go back by itself later. With
+         * Direct3D 9, Direct3D leaves full screen and minimizes the window. */
+        if (!wp && exclusive && chain) {
+            DXGI_MODE_DESC mode = {width, height, {60, 1}, DXGI_FORMAT_R8G8B8A8_UNORM};
+            IDXGISwapChain_ResizeTarget(chain, &mode);
+            note("SetFullscreenState 0 -> %lx", (unsigned long)IDXGISwapChain_SetFullscreenState(chain, FALSE, NULL));
+        }
+        break;
+    case WM_KEYDOWN:
+        if (!(lp & 0x40000000)) note("KEY-DOWN %d", (int)wp); /* not when it repeats */
+        break;
+    case WM_KEYUP:
+        note("KEY-UP %d", (int)wp);
         break;
     case WM_SYSCOMMAND:
         note("SYSCOMMAND %04x", (unsigned)wp & 0xfff0);
@@ -145,7 +161,7 @@ static int start_d3d9(HWND window)
     D3DPRESENT_PARAMETERS pp = {0};
     IDirect3D9 *d3d = Direct3DCreate9(D3D_SDK_VERSION);
     if (!d3d) return 0;
-    pp.Windowed = TRUE;
+    pp.Windowed = !exclusive;
     pp.SwapEffect = D3DSWAPEFFECT_DISCARD;
     pp.BackBufferFormat = D3DFMT_X8R8G8B8;
     pp.BackBufferWidth = width;
@@ -167,7 +183,6 @@ static void draw_d3d9(void)
 
 static ID3D11Device *device11;
 static ID3D11DeviceContext *context11;
-static IDXGISwapChain *chain;
 static ID3D11Texture2D *picture;
 
 static int start_d3d11(HWND window)
@@ -189,6 +204,7 @@ static int start_d3d11(HWND window)
     if (FAILED(D3D11CreateDeviceAndSwapChain(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0, D3D11_SDK_VERSION,
                                              &desc, &chain, &device11, NULL, &context11)))
         return 0;
+    if (exclusive && FAILED(IDXGISwapChain_SetFullscreenState(chain, TRUE, NULL))) return 0;
 
     /* Red and blue are swapped in this format. */
 #define SWAP(c) (0xff000000 | ((c) & 0xff00) | ((c) >> 16 & 255) | ((c) & 255) << 16)
@@ -229,6 +245,7 @@ int main(int argc, char **argv)
 
     out = log ? fopen(log, "w") : stdout;
     if (!out) return 2;
+    exclusive = argument(argc, argv, "--exclusive", "n")[0] == 'y';
     start = GetTickCount64();
     width = GetSystemMetrics(SM_CXSCREEN);
     height = GetSystemMetrics(SM_CYSCREEN);
@@ -243,7 +260,8 @@ int main(int argc, char **argv)
     class.hCursor = CreateCursor(NULL, 8, 8, 32, 32, opaque, white);
     class.hbrBackground = GetStockObject(BLACK_BRUSH);
     RegisterClassA(&class);
-    window = CreateWindowA("bma-pretend-game", argument(argc, argv, "--title", "TEST-do-not-play"), WS_POPUP,
+    window = CreateWindowA("bma-pretend-game", argument(argc, argv, "--title", "TEST-do-not-play"),
+                           exclusive ? WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX : WS_POPUP,
                            0, 0, width, height, 0, 0, class.hInstance, NULL);
     ShowWindow(window, SW_SHOW);
     SetForegroundWindow(window);
@@ -267,17 +285,21 @@ int main(int argc, char **argv)
         if (holding && GetForegroundWindow() == window) {
             RECT hold = {width / 4, height / 4, width * 3 / 4, height * 3 / 4};
             ClipCursor(&hold);
+            if (exclusive) SetCursorPos(width / 2, height / 2);
         }
         if (!strcmp(draw, "d3d9")) draw_d3d9();
         else if (!strcmp(draw, "d3d11")) draw_d3d11();
         else draw_gdi(window);
         if (!(++frames % 60)) {
             RECT client;
+            POINT cursor = {-1, -1};
             GetWindowRect(window, &rect);
             GetClientRect(window, &client);
-            note("STATE frames %d window %ld %ld %ld %ld client %ld %ld screen %d %d foreground %d", frames,
+            GetCursorPos(&cursor);
+            note("STATE frames %d window %ld %ld %ld %ld client %ld %ld screen %d %d foreground %d cursor %ld %ld", frames,
                  rect.left, rect.top, rect.right, rect.bottom, client.right, client.bottom,
-                 GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), GetForegroundWindow() == window);
+                 GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), GetForegroundWindow() == window,
+                 cursor.x, cursor.y);
         }
         Sleep(15);
     }

@@ -121,6 +121,7 @@ static NSString* WineLocalizedString(unsigned int stringID)
     @synthesize cursorFrames, cursorTimer, cursor;
     @synthesize mouseCaptureWindow;
     @synthesize lastSetCursorPositionTime;
+    @synthesize userIsAway;
 
     + (void) initialize
     {
@@ -1162,6 +1163,8 @@ static NSString* WineLocalizedString(unsigned int stringID)
     {
         BOOL ret;
 
+        if (userIsAway) return TRUE;
+
         if ([windowsBeingDragged count])
             ret = FALSE;
         else if (self.clippingCursor && [clipCursorHandler respondsToSelector:@selector(setCursorPosition:)])
@@ -1260,6 +1263,10 @@ static NSString* WineLocalizedString(unsigned int stringID)
         haveWineCursorClipRect = !CGRectIsInfinite(rect);
         wineCursorClipRect = rect;
 
+        /* It counts again from -userReturns on. */
+        if (userIsAway)
+            return [self stopClippingCursor];
+
         if (!CGRectIsInfinite(rect))
         {
             WineWindow* window = [WineWindow presentedWindowForWineLocation:CGPointMake(CGRectGetMidX(rect), CGRectGetMidY(rect))];
@@ -1321,6 +1328,35 @@ static NSString* WineLocalizedString(unsigned int stringID)
             pressedKeyCodes[index] |= mask;
         else
             pressedKeyCodes[index] &= ~mask;
+    }
+
+    /* The user turned to another app, or to something like Spotlight, and the game
+       doesn't know. It goes on asking for the pointer, which isn't ours now. So
+       until the user is back, we neither hold nor move the pointer, and don't
+       say where it is. */
+    - (void) userLeavesGame:(WineWindow*)window
+    {
+        if (userIsAway) return;
+
+        TRACE("win %p/%p\n", macdrv_get_window_hwnd(window), window);
+
+        [window releaseKeys];
+        self.lastFlagsChanged = nil;
+        [self releaseMouseCapture];
+        [self stopClippingCursor];
+        userIsAway = TRUE;
+    }
+
+    - (void) userReturns
+    {
+        if (!userIsAway || ![NSApp isActive]) return;
+
+        TRACE("\n");
+
+        userIsAway = FALSE;
+        forceNextMouseMoveAbsolute = TRUE;
+        if (haveWineCursorClipRect)
+            [self clipCursorToWineRect:wineCursorClipRect];
     }
 
     - (void) window:(WineWindow*)window isBeingDragged:(BOOL)dragged
@@ -1387,7 +1423,7 @@ static NSString* WineLocalizedString(unsigned int stringID)
         WineWindow* targetWindow;
         BOOL drag = [anEvent type] != NSEventTypeMouseMoved;
 
-        if ([windowsBeingDragged count])
+        if ([windowsBeingDragged count] || userIsAway)
             targetWindow = nil;
         else if (mouseCaptureWindow)
             targetWindow = mouseCaptureWindow;
@@ -1698,6 +1734,8 @@ static NSString* WineLocalizedString(unsigned int stringID)
     {
         int x_scroll = 0, y_scroll = 0;
         WineWindow* window;
+
+        if (userIsAway) return;
 
         if (mouseCaptureWindow)
             window = mouseCaptureWindow;
@@ -2316,26 +2354,40 @@ static NSString* WineLocalizedString(unsigned int stringID)
         // movement deltas are invalidated.  Make sure the next mouse move event
         // starts over from an absolute baseline.
         forceNextMouseMoveAbsolute = TRUE;
+
+        [self userReturns];
     }
 
     - (void)applicationDidResignActive:(NSNotification *)notification
     {
         HWND foreground = NtUserGetForegroundWindow();
+        WineWindow* front = nil;
         WineWindow* window;
 
         TRACE("\n");
-
-        NtUserClipCursor(NULL);
 
         for (window in [NSApp windows])
         {
             if ([window isKindOfClass:[WineWindow class]] &&
                 macdrv_get_window_hwnd(window) == foreground)
             {
-                TRACE("setting fg to desktop\n");
-                NtUserSetForegroundWindowInternal(NtUserGetDesktopWindow());
+                front = window;
                 break;
             }
+        }
+
+        if ([front keepsFocus])
+        {
+            [self userLeavesGame:front];
+            return;
+        }
+
+        NtUserClipCursor(NULL);
+
+        if (front)
+        {
+            TRACE("setting fg to desktop\n");
+            NtUserSetForegroundWindowInternal(NtUserGetDesktopWindow());
         }
 
         [self releaseMouseCapture];
@@ -2586,16 +2638,25 @@ void macdrv_set_cursor(CFStringRef name, CFArrayRef frames)
  */
 int macdrv_get_cursor_position(CGPoint *pos)
 {
+    __block int ret = TRUE;
+
     OnMainThread(^{
         NSPoint location = [NSEvent mouseLocation];
         WineWindow* window;
+
+        if ([WineApplicationController sharedController].userIsAway)
+        {
+            ret = FALSE;
+            return;
+        }
+
         location = [[WineApplicationController sharedController] flippedMouseLocation:location];
         if ((window = [WineWindow presentedWindowForScreenLocation:NSPointToCGPoint(location)]))
             location = NSPointFromCGPoint([window wineLocationFromScreen:NSPointToCGPoint(location) clamp:FALSE]);
         *pos = cgpoint_win_from_mac(NSPointToCGPoint(location));
     });
 
-    return TRUE;
+    return ret;
 }
 
 /***********************************************************************

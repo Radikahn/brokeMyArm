@@ -11,11 +11,15 @@
 //   fullscreen            what the green button does
 //   zoom                  what a double click on the title bar does
 //   front                 what macOS tells a window that comes to the front
+//   leave                 what macOS tells the app when another one comes to the front
+//   back                  what macOS tells it when the person is back in the game
 //   minimize, restore
 //   click FX FY           a left click at this fraction of the window's content
 //   rightclick FX FY      a right click there
 //   drag FX FY FX2 FY2    press at the first place, move to the second, let go
 //   wheel FX FY           one notch of the wheel there
+//   point FX FY           the pretend pointer is there now, and nobody is told
+//   keydown CODE, keyup CODE   a key, by its number on the Mac
 //   shot NAME             save what macOS shows of the window as SPY_SHOTS/NAME.png
 // A plain move can't be tested: the driver asks macOS which window is under
 // it, and the test's window may be behind others.
@@ -65,6 +69,17 @@ static CGPoint spy_location(CGEventRef event) {
 static CGError spy_associate(boolean_t connected) {
     return kCGErrorSuccess;
 }
+
+// macOS doesn't give a test's app the front. After "leave" and "back", it believes what they say.
+static int pretend_active = -1;
+
+@interface NSApplication (Spy)
+@end
+@implementation NSApplication (Spy)
+- (BOOL)spy_isActive {
+    return pretend_active < 0 ? [self spy_isActive] : pretend_active;
+}
+@end
 
 // An event made from a CGEvent belongs to no window. This gives it one.
 static const char window_key;
@@ -308,6 +323,29 @@ static void run_step(void) {
         [(id<NSWindowDelegate>)window.delegate windowDidBecomeKey:
             [NSNotification notificationWithName:NSWindowDidBecomeKeyNotification object:window]];
         pause = 1.5;
+    } else if ([verb isEqual:@"leave"] || [verb isEqual:@"back"]) {
+        id<NSApplicationDelegate> app = NSApp.delegate;
+        id<NSWindowDelegate> game = window.delegate;
+        pretend_active = [verb isEqual:@"back"];
+        if (pretend_active) {
+            [app applicationDidBecomeActive:[NSNotification notificationWithName:NSApplicationDidBecomeActiveNotification object:NSApp]];
+            [game windowDidBecomeKey:[NSNotification notificationWithName:NSWindowDidBecomeKeyNotification object:window]];
+        } else {
+            [game windowDidResignKey:[NSNotification notificationWithName:NSWindowDidResignKeyNotification object:window]];
+            [app applicationDidResignActive:[NSNotification notificationWithName:NSApplicationDidResignActiveNotification object:NSApp]];
+        }
+        pause = 1;
+    } else if ([verb isEqual:@"point"]) {
+        NSPoint point = content_point(window, a, b);
+        NSRect on_screen = [window convertRectToScreen:NSMakeRect(point.x, point.y, 0, 0)];
+        pretend = CGPointMake(on_screen.origin.x, primary_height() - on_screen.origin.y);
+        have_pretend = YES;
+    } else if ([verb isEqual:@"keydown"] || [verb isEqual:@"keyup"]) {
+        CGEventRef key = CGEventCreateKeyboardEvent(NULL, (CGKeyCode)a, [verb isEqual:@"keydown"]);
+        CGEventSetFlags(key, 0);
+        // Not through NSApp, which gives keys to the window that is in front on the Mac.
+        [(id)window performSelector:@selector(postKeyEvent:) withObject:[NSEvent eventWithCGEvent:key]];
+        CFRelease(key);
     } else if ([verb isEqual:@"zoom"]) {
         [window performZoom:nil];
         pause = 1;
@@ -344,6 +382,8 @@ __attribute__((constructor)) static void start(void) {
                                    class_getInstanceMethod(NSEvent.class, @selector(spy_window)));
     method_exchangeImplementations(class_getClassMethod(NSEvent.class, @selector(mouseLocation)),
                                    class_getClassMethod(NSEvent.class, @selector(spy_mouseLocation)));
+    method_exchangeImplementations(class_getInstanceMethod(NSApplication.class, @selector(isActive)),
+                                   class_getInstanceMethod(NSApplication.class, @selector(spy_isActive)));
     steps = [@(script) componentsSeparatedByString:@";"];
     [NSNotificationCenter.defaultCenter addObserverForName:NSWindowWillEnterFullScreenNotification object:nil queue:nil
                                                 usingBlock:^(NSNotification *note) { if (out) say(@"ENTERING-FULLSCREEN"); }];

@@ -114,7 +114,9 @@ struct PlayTests {
 
         // Wine's server stays for a few seconds. That's no reason to wait.
         sleeper.terminate()
-        sleeper.waitUntilExit()
+        // Not `waitUntilExit()`: on another thread than the one that started the process,
+        // it sometimes never returns.
+        while sleeper.isRunning { try await Task.sleep(for: .milliseconds(10)) }
         #expect(store.activity(ref.bottle).isRunning)
         _ = try await runner.launch(game: ref.game, in: ref.bottle)
         #expect(programsStarted == 3)

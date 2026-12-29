@@ -1,5 +1,6 @@
 MODULE    = sensapi.dll
 IMPORTLIB = sensapi
+IMPORTS   = ws2_32
 
 SOURCES = \
 	sensapi.c

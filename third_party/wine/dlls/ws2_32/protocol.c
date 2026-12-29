@@ -23,6 +23,7 @@
  */
 
 #include "ws2_32_private.h"
+#include "wine/offline.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(winsock);
 WINE_DECLARE_DEBUG_CHANNEL(winediag);
@@ -2143,6 +2144,14 @@ int WINAPI WSALookupServiceBeginA( WSAQUERYSETA *query, DWORD flags, HANDLE *loo
  */
 int WINAPI WSALookupServiceBeginW( WSAQUERYSETW *query, DWORD flags, HANDLE *lookup )
 {
+    if (query && lookup && query->dwNameSpace == NS_NLA && is_network_refused())
+    {
+        /* The question is which networks are connected. The answer is a list with nothing in it:
+         * WSALookupServiceNext says at once that there are no more. Chromium asks like this. */
+        TRACE( "the system refuses every network, so none is connected\n" );
+        *lookup = (HANDLE)(ULONG_PTR)NS_NLA;
+        return 0;
+    }
     FIXME( "(%p %#lx %p) Stub!\n", query, flags, lookup );
     SetLastError( WSA_NOT_ENOUGH_MEMORY );
     return -1;

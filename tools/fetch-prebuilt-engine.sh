@@ -60,12 +60,12 @@ choose() {
   case $1 in
     wine-12.0-rc3)
       # Everything is in it. Our builds have the same name on every Mac.
-      wine_root=local-wine-12.0-rc3-dxmt-0.81-1936ca18
+      wine_root=local-wine-12.0-rc3-dxmt-0.81-05be980c
       engine=$cache/engines/$wine_root
-      wine='https://github.com/Radikahn/brokeMyArm/releases/download/engine-wine-12.0-rc3-dxmt-0.81-1936ca18/local-wine-12.0-rc3-dxmt-0.81-1936ca18.tar.xz
-        c4aa30e05346f23097f627e463846bc2c01945292930f9809126e3d710f64335 212042824 local-wine-12.0-rc3-dxmt-0.81-1936ca18.tar.xz'
+      wine='https://github.com/Radikahn/brokeMyArm/releases/download/engine-wine-12.0-rc3-dxmt-0.81-05be980c/local-wine-12.0-rc3-dxmt-0.81-05be980c.tar.xz
+        c8ebd632ef3d51697f2c7ff76bb39e466af9bb0128d9fc113d3930323fb7ab57 212015412 local-wine-12.0-rc3-dxmt-0.81-05be980c.tar.xz'
       dxmt='' unpacking_bytes=0
-      installed_bytes=1030377472 ;;
+      installed_bytes=1030385664 ;;
     wine-11.23)
       wine='https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.23/wine-devel-11.23-macos-x64.tar.xz
         65b8b5c9a3efce2c9048e3f1210d2e16800266fd641b4ed608a74332fad23a40 225802776 wine-devel-11.23-macos-x64.tar.xz'

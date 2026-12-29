@@ -52,6 +52,12 @@ case $1 in
   -*) usage ;;
 esac
 
+# A turn inside of a turn would wait for itself for good, and so would everybody after it.
+parent=$$
+while parent=$(ps -o ppid= -p "$parent" | tr -d ' ') && [ "${parent:-0}" -gt 1 ]; do
+  [ "$parent" != "${BMA_TEST_TURN:-}" ] || { echo "test-turn: a turn inside of a turn would wait for itself, so this didn't run: ${what% }" >&2; exit 64; }
+done
+
 take_turn() {
   if ! lockf -s -t 0 9; then
     echo "test-turn: waiting for $(holder)" >&2
@@ -106,7 +112,7 @@ if $speed; then
 fi
 
 # The command doesn't inherit the lock, so nothing it leaves behind can keep it.
-"$@" 9>&- &
+BMA_TEST_TURN=$$ "$@" 9>&- &
 child=$!
 trap 'kill "$child" 2>/dev/null || true' HUP INT TERM
 status=0

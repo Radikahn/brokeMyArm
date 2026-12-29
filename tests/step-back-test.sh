@@ -60,8 +60,12 @@ expect() { # name back|normal
   echo "      priority $priority, $all% of a core, $fast% on the fast ones, 5 ms sleeps late by (average, worst, number): $(tr -d '\r' < "$run/prefix/drive_c/late.txt")"
 }
 say() { wine 'C:\step-back\moonsay.exe' say "$1"; }
+# macOS slows down a program itself (App Nap) when nobody has looked at it for a while, sometimes
+# after only 35 seconds. That looks like stepping back, but its 5 ms sleeps end 20 ms late, too.
+# So no launcher here runs for longer than half a minute.
+start_launcher() { wine "$launcher" launcher & sleep 3; }
 
-wine "$launcher" launcher & sleep 3
+start_launcher
 expect "the launcher runs normally by itself" normal
 wine "$game" game & sleep 2
 expect "it steps back when a game opens" back
@@ -71,6 +75,8 @@ say game
 expect "it steps back again when they return to the game" back
 say end-game
 expect "it's back when the game has ended" normal
+say end
+start_launcher
 wine explorer /desktop=TEST-do-not-play,640x480 "$game" game & sleep 4
 expect "it steps back for a game in a window of its own" back
 pkill -f 'step-back[^/]moongame[.]exe' || true

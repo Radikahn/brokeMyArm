@@ -497,6 +497,28 @@ void set_process_default_desktop( struct process *process, struct desktop *deskt
         set_thread_default_desktop( thread, desktop, handle );
 }
 
+/* move a process to another desktop than the one its parent handed down, with the threads that it has already */
+static void change_process_desktop( struct process *process, struct desktop *desktop, obj_handle_t handle )
+{
+    struct desktop *old_desktop;
+    struct thread *thread;
+
+    process->desktop = handle;
+
+    LIST_FOR_EACH_ENTRY( thread, &process->thread_list, struct thread, proc_entry )
+    {
+        if (thread->desktop == handle || thread->desktop_users) continue;
+
+        if (!(old_desktop = get_desktop_obj( process, thread->desktop, 0 ))) clear_error();  /* ignore errors */
+        else remove_desktop_thread( old_desktop, thread );
+
+        thread->desktop = handle;
+        add_desktop_thread( desktop, thread );
+        if (thread->queue) detach_thread_input( thread->queue, NULL, desktop );
+        if (old_desktop) release_object( old_desktop );
+    }
+}
+
 /* connect a process to its window station */
 void connect_process_winstation( struct process *process, struct unicode_str desktop_name,
                                  struct thread *parent_thread, struct process *parent_process )
@@ -887,6 +909,8 @@ DECL_HANDLER(set_thread_desktop)
 
     if (!current->process->desktop)
         set_process_default_desktop( current->process, new_desktop, req->handle );
+    else if (req->process && current->desktop == req->handle)
+        change_process_desktop( current->process, new_desktop, req->handle );
 
     if (old_desktop != new_desktop && current->queue) detach_thread_input( current->queue, NULL, new_desktop );
 

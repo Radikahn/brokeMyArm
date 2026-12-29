@@ -3116,6 +3116,7 @@ enum coords_relative
 /* Set the thread current desktop */
 @REQ(set_thread_desktop)
     obj_handle_t handle;          /* handle to the desktop */
+    int          process;         /* also for the process and its other threads? */
 @REPLY
     struct obj_locator locator;   /* locator for the shared session object */
 @END

@@ -40,6 +40,8 @@ export DXMT_LOG_LEVEL=${DXMT_LOG_LEVEL:-none} DXMT_LOG_PATH=none DXMT_SHADER_CAC
 "$engine/bin/wineserver" -w
 
 game=("Z:$work/game.exe" --draw "$draw" --seconds "$seconds" --log "Z:$work/game.log" "$@")
+# The spy looks for a window called TEST-do-not-play. An engine with this fix gives the window that name itself.
+if [ "$desktop" != none ] && grep -q '"test-window-title"' "$engine/engine.json" 2>/dev/null; then game+=(--title "The game's own title"); fi
 if [ "$desktop" = none ]; then cmd=("${game[@]}"); else cmd=(explorer "/desktop=TEST-do-not-play,$desktop" "${game[@]}"); fi
 # macOS has no timeout command, so let perl's alarm stop a hung program. perl
 # also sets the variable, because macOS removes it when it starts perl.

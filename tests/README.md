@@ -199,6 +199,7 @@ Programs outside this repo use these tools too, some of them an older copy, and 
 - **`events.log`:** the `frames` events with `pid`, `api`, `count`, `at_ms` and `clock_ms`. Others read them while the program runs, in the folder `bma-session-*` of the run directory.
 - **`tools/test-turn`:** a turn is an exclusive `flock` on `brokemyarm-test-turn.lock` in the folder that `getconf DARWIN_USER_CACHE_DIR` names. Others take the same lock shared, so that several silent test games run at once, but never during a turn of ours. The first line of `brokemyarm-test-turn.holder` beside it says who has the turn, and `--status` always prints one line.
 - **`bma game play`**, `bma bottle ports` and the [tools for assistants](../core/README.md#tools-for-assistants).
+- **A library of its own:** with `BMA_BOTTLES` set to an own folder, `bma game add --in-place` with `--program`, `--engine`, `--window` and `--full-screen`, `bma game play` with its exit codes, `bma run`, `bma ps` and `bma bottle delete --yes`. The app doesn't show what is in there, a new bottle is in the sandbox without internet, and its `data` folder is laid out like the run directory of `game-test`. That's how a program lets a person play a throwaway copy of a game. SIGINT, SIGTERM and SIGHUP end a game that `bma game play` started, except those that were ignored when it started.
 - **[A helper beside a game](../core/README.md#ports-on-this-mac):** what it can do in its sandbox, that it starts in its own folder, and that its input is closed when it should end.
 
 ## Engine limits you will meet

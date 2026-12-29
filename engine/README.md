@@ -76,6 +76,7 @@ These faults are in code that we imported, and we haven't reported them. **When 
 | msync: a wait for all objects spins on an abandoned mutex | `2c2ea826` | `abandoned` | No |
 | msync: `ReleaseSemaphore` with a negative count takes one away | `e4b8bd18` | `objects` | No |
 | Wine: when programs are killed from outside, its server can crash. It wakes a thread that waits for news of a job, notices only then that the thread is gone, and frees the wait it is still using. What programs wrote to the registry in the last half minute is lost | #142 | "killed at once" in `tests/sync-test.sh` | No: not in Wine (`master` at `4b6832c7`, looked at on 25 December) |
+| Wine: it says that a network with internet is connected as long as the Mac has an address, even when macOS refuses every connection of the program, as our sandbox without internet does. A launcher then looks for its servers, fails and stops, instead of opening its offline page | #143 | "Offline" in `tests/connections-test.sh` | No: not in Wine (`master` at `4b6832c7`, looked at on 28 December) |
 | Wine: a thread killed during a call to the server keeps `fd_cache_mutex` | `452ad4fa` | `terminated` | Not in Wine (`master` at `8233e7e4`). Yes in Mach9 0.8.1, by `ad4ab964` |
 
 msync has no releases of its own. Our copy comes from the branch `arm64-patched` of [athei/wine](https://github.com/athei/wine), and the same author releases it in [Mach9](https://github.com/athei/mach9/releases). The Wine source of each release has a tag such as `mach9-v0.8.1`. In 0.8.1 and 0.9.0-rc.1, both `msync.c` files are the same as the ones we imported. The branch gets rewritten, so look for a commit by its title:
@@ -182,7 +183,7 @@ Every engine has this file at its root, next to `bin/`:
   "hostArchitecture": "x86_64",
   "windowsArchitectures": ["i386", "x86_64"],
   "graphicsMethods": ["dxmt", "wine"],
-  "fixes": ["wow64-mode-switch", "desktop-output", "late-local-port", "many-com-servers", "low-priority-threads", "default-frame-latency", "even-display-rates", "past-constants", "keeps-full-screen"],
+  "fixes": ["wow64-mode-switch", "desktop-output", "late-local-port", "many-com-servers", "low-priority-threads", "default-frame-latency", "even-display-rates", "past-constants", "keeps-full-screen", "offline-answer"],
   "features": ["browser-arguments", "resizable-desktop", "cross-process-windows", "fast-sync", "launchers-step-back"]
 }
 ```
@@ -213,6 +214,7 @@ In this engine, DXMT's `d3d10core`, `d3d11` and `dxgi` DLLs replace Wine's. So `
 | `even-display-rates` | A game is offered every rate that a display has, and Need for Speed: Hot Pursuit Remastered chose 100 Hz. There, a third of a game's 60 frames a second stay for half as long as the others. With it, only multiples of 60 are offered, and what divides the desktop's own rate evenly |
 | `past-constants` | A shader that reads past the end of a constant buffer gets whatever is in that memory, and not the 0 that Direct3D promises. Need for Speed: Most Wanted reads there for its cars, and now and then a bonnet or a wing isn't drawn for a moment |
 | `keeps-full-screen` | A game in a Wine desktop that has exclusive full screen goes back to a small window when the person clicks on another Mac app, and many games stay there. Need for Speed: Most Wanted did, and then its window had no button for full screen any more. See [Game windows of any size](#when-the-person-turns-to-another-app) |
+| `offline-answer` | A program in a sandbox without internet asks Windows whether a network is connected, and hears yes, because the Mac has one. The EA app then stops with "Couldn't connect to servers" (EC:10005). With it, the answer is no while macOS refuses the program's connections, and the EA app opens its offline page, where installed games start for a few days after the last start with internet. The list of network adapters stays the same |
 
 | Feature | What it does |
 |---|---|

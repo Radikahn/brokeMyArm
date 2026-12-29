@@ -35,6 +35,7 @@
 
 #include "wine/debug.h"
 #include "wine/list.h"
+#include "wine/offline.h"
 #include "netprofm_private.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(netprofm);
@@ -1852,6 +1853,11 @@ static void init_networks( struct list_manager *mgr )
     list_init( &mgr->networks );
     list_init( &mgr->connections );
 
+    if (is_network_refused())
+    {
+        TRACE( "the system refuses every network, so none is connected\n" );
+        return;
+    }
     if (!(buf = get_network_adapters())) return;
 
     memset( &id, 0, sizeof(id) );

@@ -19,7 +19,8 @@
  *
  * Notes:
  * The System Event Notification Service reports the status of network
- * connections. For Wine we just report that we are always connected.
+ * connections. For Wine we just report that we are always connected, unless
+ * the system refuses us every network.
  */
 
 #include <stdarg.h>
@@ -31,22 +32,30 @@
 #include "sensapi.h"
 
 #include "wine/debug.h"
+#include "wine/offline.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(sensapi);
 
 BOOL WINAPI IsDestinationReachableA(LPCSTR lpszDestination, LPQOCINFO lpQOCInfo)
 {
     FIXME("%s,%p\n", lpszDestination, lpQOCInfo);
-    return TRUE;
+    return !is_network_refused();
 }
 BOOL WINAPI IsDestinationReachableW(LPCWSTR lpszDestination, LPQOCINFO lpQOCInfo)
 {
     FIXME("%s,%p\n", debugstr_w(lpszDestination), lpQOCInfo);
-    return TRUE;
+    return !is_network_refused();
 }
 
 BOOL WINAPI IsNetworkAlive(LPDWORD lpdwFlags)
 {
+    if (is_network_refused())
+    {
+        TRACE("no, the system refuses every network.\n");
+        if (lpdwFlags) *lpdwFlags = 0;
+        SetLastError(ERROR_SUCCESS); /* anything else would mean that we don't know */
+        return FALSE;
+    }
     TRACE("yes, using LAN type network.\n");
     if (lpdwFlags)
        *lpdwFlags = NETWORK_ALIVE_LAN;

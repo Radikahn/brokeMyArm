@@ -1,7 +1,8 @@
 #!/bin/bash
 # Checks two things that stop Steam on some Macs or after a while: the list of
 # connections has the right ports, also when macOS says them late (Wine bug 60704),
-# and a program can offer more than 63 objects to others (Wine bug 55705).
+# and a program can offer more than 63 objects to others (Wine bug 55705). And that
+# a program in a sandbox without internet hears that no network is connected.
 #
 #   tools/test-turn tests/connections-test.sh ENGINE_DIR
 #
@@ -29,6 +30,9 @@ mkdir "$work/home"
 for arch in i686:32 x86_64:64; do
   "$cc/${arch%:*}-w64-mingw32-clang" -O2 -o "$work/port-${arch#*:}.exe" "$root/tests/programs/local_port.c" -lws2_32 -liphlpapi
   "$cc/${arch%:*}-w64-mingw32-clang" -O2 -o "$work/many-${arch#*:}.exe" "$root/tests/programs/many_objects.c" -lole32 -luuid
+  mkdir -p "$work/programs"
+  "$cc/${arch%:*}-w64-mingw32-clang" -O2 -o "$work/programs/online-${arch#*:}.exe" "$root/tests/programs/is_online.c" \
+    -lole32 -luuid -lwininet -lws2_32 -liphlpapi -lsensapi
 done
 clang -arch x86_64 -dynamiclib -o "$work/late_port.dylib" "$root/tests/programs/late_port.c"
 
@@ -55,6 +59,31 @@ for late in "" late; do
   done
 done
 stop
+
+# --- Offline ------------------------------------------------------------------
+# macOS refuses every connection in a sandbox without internet, but the Mac's adapters stay
+# up. A program that hears of a network looks for its servers in vain and doesn't go offline.
+sandboxed() { # bits options...
+  local bits=$1
+  shift
+  limited 60 "$root/tools/sandbox/sandboxed-wine" --engine "$engine" --run-dir "$work/boxed" --read "$work/programs" "$@" \
+    -- "$work/programs/online-$bits.exe" 2>/dev/null | tr -d '\r' | grep '^list=' || echo "no answer"
+  WINEPREFIX=$work/boxed/prefix "$engine/bin/wineserver" -w
+}
+for bits in 32 64; do
+  out=$(sandboxed $bits)
+  ok=0; [ "$out" != "list=0,0 wininet=0 alive=0 awareness=0 adapters=1,1" ] || ok=1
+  report $ok "$bits-bit, sandbox without internet: $out"
+done
+if route -n get default > /dev/null 2>&1; then
+  for bits in 32 64; do
+    out=$(sandboxed $bits --internet)
+    ok=0; case $out in "list=1,1 wininet=1 alive=1 awareness="[!0]*" adapters=1,1") ok=1 ;; esac
+    report $ok "$bits-bit, sandbox with internet: $out"
+  done
+else
+  echo "SKIP  sandbox with internet: this Mac is offline itself"
+fi
 
 # --- Objects ------------------------------------------------------------------
 processor_time() { # hundredths of a second, of the server and both programs

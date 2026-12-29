@@ -44,6 +44,7 @@
 #include "wininet.h"
 #include "winnls.h"
 #include "wine/debug.h"
+#include "wine/offline.h"
 #include "winerror.h"
 #define NO_SHLWAPI_STREAM
 #include "shlwapi.h"
@@ -1601,7 +1602,7 @@ BOOL WINAPI InternetGetConnectedStateExW(LPDWORD lpdwStatus, LPWSTR lpszConnecti
     }
 
     status = INTERNET_RAS_INSTALLED;
-    for (aa = buf; aa; aa = aa->Next)
+    for (aa = is_network_refused() ? NULL : buf; aa; aa = aa->Next)
     {
         /* Connected, but not necessarily to internet */
         if (aa->FirstUnicastAddress)

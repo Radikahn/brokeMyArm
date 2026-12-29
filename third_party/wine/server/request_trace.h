@@ -2170,6 +2170,7 @@ static void dump_get_thread_desktop_reply( const struct get_thread_desktop_reply
 static void dump_set_thread_desktop_request( const struct set_thread_desktop_request *req )
 {
     fprintf( stderr, " handle=%04x", req->handle );
+    fprintf( stderr, ", process=%d", req->process );
 }
 
 static void dump_set_thread_desktop_reply( const struct set_thread_desktop_reply *req )

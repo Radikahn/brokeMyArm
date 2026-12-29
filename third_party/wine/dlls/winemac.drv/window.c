@@ -140,6 +140,32 @@ static BOOL should_present_window(struct macdrv_win_data *data, BOOL fullscreen,
 }
 
 
+/***********************************************************************
+ *              sync_window_title
+ *
+ * A presented window looks like the game itself, down to its title. Someone could
+ * take a test of their game for the game, and lose what they did in there. So in a
+ * Wine desktop called TEST-something, the window is called that as well.
+ */
+static void sync_window_title(struct macdrv_win_data *data, const WCHAR *title)
+{
+    static const WCHAR testW[] = {'T','E','S','T','-'};
+    WCHAR text[1024], desktop[64];
+
+    if (!title)
+    {
+        if (!NtUserInternalGetWindowText(data->hwnd, text, ARRAY_SIZE(text))) text[0] = 0;
+        title = text;
+    }
+    if (data->presented &&
+        NtUserGetObjectInformation(NtUserGetThreadDesktop(GetCurrentThreadId()), UOI_NAME, desktop, sizeof(desktop), NULL) &&
+        !memcmp(desktop, testW, sizeof(testW)))
+        title = desktop;
+
+    macdrv_set_cocoa_window_title(data->cocoa_window, title, wcslen(title));
+}
+
+
 /*******************************************************************
  *              can_window_become_foreground
  *
@@ -493,7 +519,6 @@ static void sync_window_min_max_info(HWND hwnd)
 static void create_cocoa_window(struct macdrv_win_data *data)
 {
     struct macdrv_thread_data *thread_data = macdrv_init_thread_data();
-    WCHAR text[1024];
     struct macdrv_window_features wf;
     CGRect frame;
     DWORD style, ex_style;
@@ -528,9 +553,7 @@ static void create_cocoa_window(struct macdrv_win_data *data)
 
     set_cocoa_window_properties(data);
 
-    /* set the window text */
-    if (!NtUserInternalGetWindowText(data->hwnd, text, ARRAY_SIZE(text))) text[0] = 0;
-    macdrv_set_cocoa_window_title(data->cocoa_window, text, wcslen(text));
+    sync_window_title(data, NULL);
 
     /* set the window region */
     if (win_rgn || IsRectEmpty(&data->rects.window)) sync_window_region(data, win_rgn);
@@ -1476,12 +1499,13 @@ void macdrv_SetWindowStyle(HWND hwnd, INT offset, STYLESTRUCT *style)
  */
 void macdrv_SetWindowText(HWND hwnd, LPCWSTR text)
 {
-    WineWindow *win;
+    struct macdrv_win_data *data;
 
     TRACE("%p, %s\n", hwnd, debugstr_w(text));
 
-    if ((win = macdrv_get_cocoa_window(hwnd, FALSE)))
-        macdrv_set_cocoa_window_title(win, text, wcslen(text));
+    if (!(data = get_win_data(hwnd))) return;
+    if (data->cocoa_window) sync_window_title(data, text);
+    release_win_data(data);
 }
 
 
@@ -1715,6 +1739,7 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
         data->presented = !data->presented;
         TRACE("win %p/%p %s presented\n", hwnd, data->cocoa_window, data->presented ? "is" : "is no longer");
         set_cocoa_window_properties(data);
+        sync_window_title(data, NULL);
     }
 
     if (data->on_screen)

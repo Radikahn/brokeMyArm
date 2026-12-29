@@ -571,17 +571,16 @@ HDESK WINAPI NtUserGetThreadDesktop( DWORD thread )
     return ret;
 }
 
-/***********************************************************************
- *           NtUserSetThreadDesktop   (win32u.@)
- */
-BOOL WINAPI NtUserSetThreadDesktop( HDESK handle )
+/* With process, also for the other threads of the program, and the ones that it still starts. */
+static BOOL set_thread_desktop( HDESK handle, BOOL process )
 {
     BOOL ret, was_virtual_desktop = is_virtual_desktop();
     struct obj_locator locator;
 
     SERVER_START_REQ( set_thread_desktop )
     {
-        req->handle = wine_server_obj_handle( handle );
+        req->handle  = wine_server_obj_handle( handle );
+        req->process = process;
         ret = !wine_server_call_err( req );
         locator = reply->locator;
     }
@@ -598,6 +597,14 @@ BOOL WINAPI NtUserSetThreadDesktop( HDESK handle )
         if (was_virtual_desktop != is_virtual_desktop()) update_display_cache( TRUE );
     }
     return ret;
+}
+
+/***********************************************************************
+ *           NtUserSetThreadDesktop   (win32u.@)
+ */
+BOOL WINAPI NtUserSetThreadDesktop( HDESK handle )
+{
+    return set_thread_desktop( handle, FALSE );
 }
 
 /***********************************************************************
@@ -1063,7 +1070,9 @@ void winstation_init(void)
         InitializeObjectAttributes( &attr, &str, OBJ_CASE_INSENSITIVE | OBJ_OPENIF, handle, NULL );
 
         handle = NtUserCreateDesktopEx( &attr, NULL, NULL, 0, MAXIMUM_ALLOWED, 0 );
-        if (handle) NtUserSetThreadDesktop( handle );
+        /* With all of its threads. If a program makes its window in another thread than this one, the
+           two have to be on the same desktop: elsewhere, this one never hears of any key. */
+        if (handle) set_thread_desktop( handle, TRUE );
     }
     NtClose( dir );
     free( buffer );

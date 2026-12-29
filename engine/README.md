@@ -99,7 +99,7 @@ A window is presented when it covers the whole screen of a Wine desktop, and sta
 
 BrokeMyArm chooses for each game instead, with two variables that a game inherits, and that the sandbox passes on. `WINE_PRESENTED_FULLSCREEN` = `y` is the same as the second registry value. `WINE_PRESENTED_NAME` names the file `window-NAME` in the prefix, where the driver writes where the person leaves the window. The next start puts it there, or as close as the screens allow.
 
-A game that a launcher starts is a child of the launcher, so BrokeMyArm can't wrap it in a desktop or give it variables. Instead it writes `HKCU\Software\Wine\AppDefaults\game.exe\Explorer` `Desktop` for the programs in the game's folder, with `PresentedFullScreen` and `PresentedName` under `Mac Driver` next to it. Upstream Wine ignores that `Desktop` value in a program whose parent already has a desktop. Our `win32u` doesn't (`get_app_desktop` in `winstation.c`). Window messages don't cross desktops, so a game that talks to its launcher that way would not work with a window of its own, which is why it's off until someone turns it on.
+A game that a launcher starts is a child of the launcher, so BrokeMyArm can't wrap it in a desktop or give it variables. Instead it writes `HKCU\Software\Wine\AppDefaults\game.exe\Explorer` `Desktop` for the programs in the game's folder, with `PresentedFullScreen` and `PresentedName` under `Mac Driver` next to it. Upstream Wine ignores that `Desktop` value in a program whose parent already has a desktop. Our `win32u` doesn't (`get_app_desktop` in `winstation.c`). By then the program can have more threads, and Wine's server has put them on the parent's desktop. They go along (`change_process_desktop` in the server's `winstation.c`), because threads on different desktops don't share the keyboard. Window messages don't cross desktops, so a game that talks to its launcher that way would not work with a window of its own, which is why it's off until someone turns it on.
 
 ### When the person turns to another app
 
@@ -183,7 +183,7 @@ Every engine has this file at its root, next to `bin/`:
   "hostArchitecture": "x86_64",
   "windowsArchitectures": ["i386", "x86_64"],
   "graphicsMethods": ["dxmt", "wine"],
-  "fixes": ["wow64-mode-switch", "desktop-output", "late-local-port", "many-com-servers", "low-priority-threads", "default-frame-latency", "even-display-rates", "past-constants", "keeps-full-screen", "offline-answer"],
+  "fixes": ["wow64-mode-switch", "desktop-output", "late-local-port", "many-com-servers", "low-priority-threads", "default-frame-latency", "even-display-rates", "past-constants", "keeps-full-screen", "offline-answer", "whole-program-desktop", "test-window-title"],
   "features": ["browser-arguments", "resizable-desktop", "cross-process-windows", "fast-sync", "launchers-step-back"]
 }
 ```
@@ -215,6 +215,8 @@ In this engine, DXMT's `d3d10core`, `d3d11` and `dxgi` DLLs replace Wine's. So `
 | `past-constants` | A shader that reads past the end of a constant buffer gets whatever is in that memory, and not the 0 that Direct3D promises. Need for Speed: Most Wanted reads there for its cars, and now and then a bonnet or a wing isn't drawn for a moment |
 | `keeps-full-screen` | A game in a Wine desktop that has exclusive full screen goes back to a small window when the person clicks on another Mac app, and many games stay there. Need for Speed: Most Wanted did, and then its window had no button for full screen any more. See [Game windows of any size](#when-the-person-turns-to-another-app) |
 | `offline-answer` | A program in a sandbox without internet asks Windows whether a network is connected, and hears yes, because the Mac has one. The EA app then stops with "Couldn't connect to servers" (EC:10005). With it, the answer is no while macOS refuses the program's connections, and the EA app opens its offline page, where installed games start for a few days after the last start with internet. The list of network adapters stays the same |
+| `whole-program-desktop` | A launcher's game that has a window of its own hears of no key, if it looks at the keyboard in one thread and has its window in another. Need for Speed: Hot Pursuit Remastered does. The fault was in our own change that gives such games a window: only the first thread got it. See [Game windows of any size](#game-windows-of-any-size) |
+| `test-window-title` | A test of a game has the game's own title, so someone may play in it and lose what they did. With it, the window has the name of the Wine desktop if that begins with `TEST-` |
 
 | Feature | What it does |
 |---|---|

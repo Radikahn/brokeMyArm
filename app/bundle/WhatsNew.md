@@ -10,6 +10,7 @@ What people notice about each version, the newest first. The app shows the lines
 - macOS 15 and 26 also remember the permissions you gave BrokeMyArm when it's updated.
 - With the newest engine, a game stays in full screen when you click on something else.
 - With the newest engine, the cars in Need for Speed: Most Wanted keep all their parts: bonnets and wings no longer vanish for a moment.
+- Programs that belong together can connect to each other without getting the internet: choose Sandbox with local connections.
 - You get the newest engine in Settings > Engines. For a game you already have, choose it under Advanced on the game's page.
 
 ## 0.4

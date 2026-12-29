@@ -91,6 +91,12 @@ let settingsChecks = [
         try app.see("Wine's own files in this bottle are replaced")
         try app.press("Change Engine")
         try app.expect("the engine to change") { bottle()?.engine == other.id }
+        try app.choose("Sandbox with local connections", from: "Access")
+        try app.see("another computer in your home network")
+        try app.press("Allow Local Connections")
+        try app.expect("local connections") { bottle()?.sandboxLevel == .withLocalConnections }
+        try app.choose("Sandbox", from: "Access")
+        try app.expect("no more connections") { bottle()?.sandboxLevel == .on }
         try app.choose("Sandbox with internet", from: "Access")
         try app.see("send away what is in the bottle")
         try app.press("Cancel")

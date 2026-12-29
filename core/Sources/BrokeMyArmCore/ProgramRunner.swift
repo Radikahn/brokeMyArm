@@ -225,7 +225,7 @@ public struct ProgramRunner: Sendable {
             "Bottle: \(bottle.name)",
             "Engine: \(plan.engine.id)",
             "Graphics: \(plan.method.name). \(plan.methodReason)",
-            "Sandbox: \(plan.sandbox == .withInternet ? "on, with internet" : plan.isSandboxed ? "on" : "off")",
+            "Sandbox: \(plan.isSandboxed ? "on" : "off")\(plan.sandbox.addition)",
             "Log detail: \(plan.logDetail.rawValue)",
             "WINEDLLOVERRIDES: \(environment["WINEDLLOVERRIDES"] ?? "")",
             "WINEDEBUG: \(environment["WINEDEBUG"] ?? "")",

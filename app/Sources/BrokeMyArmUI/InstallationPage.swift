@@ -49,10 +49,10 @@ struct InstallationPage: View {
             Text("This stops the installer and deletes the bottle with everything it installed. The installer itself isn't touched.")
         }
         .confirmationDialog("What may the installer reach?", isPresented: $asksForAccess) {
-            if bottle.settings.sandboxLevel == .on { Button("Allow the Internet") { Task { await model.repeatInstaller(bottle.id, sandbox: .withInternet) } } }
+            if bottle.settings.sandboxLevel < .withInternet { Button("Allow the Internet") { Task { await model.repeatInstaller(bottle.id, sandbox: .withInternet) } } }
             Button("Turn Off the Sandbox", role: .destructive) { Task { await model.repeatInstaller(bottle.id, sandbox: .off) } }
         } message: {
-            Text((bottle.settings.sandboxLevel == .on ? "With the internet: \(SandboxLevel.withInternet.reach)\n\n" : "") + "Without the sandbox: \(SandboxLevel.off.reach)\n\nIt lasts, for everything in this bottle. Only do this if you trust it.")
+            Text((bottle.settings.sandboxLevel < .withInternet ? "With the internet: \(SandboxLevel.withInternet.reach)\n\n" : "") + "Without the sandbox: \(SandboxLevel.off.reach)\n\nIt lasts, for everything in this bottle. Only do this if you trust it.")
         }
     }
 
@@ -69,7 +69,7 @@ struct InstallationPage: View {
     private var nothing: some View {
         let report = model.installerReports[bottle.id]
         return NoteBox(symbol: "exclamationmark.triangle.fill", tint: .orange, title: report?.title ?? "No game was installed",
-                       message: report?.message ?? "The installer ended without leaving a program behind. It may have been cancelled." + (bottle.settings.sandboxLevel == .on ? " Or it needs the internet, which it can't use in the sandbox." : "")) {
+                       message: report?.message ?? "The installer ended without leaving a program behind. It may have been cancelled." + (bottle.settings.sandboxLevel < .withInternet ? " Or it needs the internet, which it can't use in the sandbox." : "")) {
             Button("Run Again") { Task { await model.repeatInstaller(bottle.id) } }
             if bottle.settings.sandbox { Button("Run With More Access…") { asksForAccess = true } }
             Button("Show Log") { model.openLogs(LogTarget(bottle), openWindow) }

@@ -77,7 +77,7 @@ extension ProgramRunner {
     @concurrent
     public func install(_ new: NewInstallation, progress: @Sendable (BottleProgress) -> Void = { _ in }) async throws -> RunningProgram {
         try BottleSettings.validateName(new.name)
-        if let launcher = new.launcher, new.sandbox == .on { throw CoreError.invalidSetting(reason: "\(launcher.name) needs the internet, so it can't run in the sandbox without it") }
+        if let launcher = new.launcher, new.sandbox < .withInternet { throw CoreError.invalidSetting(reason: "\(launcher.name) needs the internet, so it can't run in the sandbox without it") }
         let installer = try LaunchPlan.realPath(new.installer.path)
         let program = NewInstallation.isPackage(installer) ? nil : try WindowsProgram(url: installer)
         let engine = try store.engines.engine(new.engine ?? program.flatMap { store.engines.recommended(for: $0)?.id })

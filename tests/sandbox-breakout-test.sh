@@ -3,15 +3,16 @@
 # macOS calls itself, past Wine. tests/sandbox-test.sh covers the ways through Wine.
 # The same for a helper beside a game, in tools/sandbox/sandboxed-helper.
 #
-#   tests/sandbox-breakout-test.sh [--internet]
+#   tests/sandbox-breakout-test.sh [--local | --internet]
 #
 # Puts a small Mac program where the sandbox expects Wine and runs it twice.
 # Outside the sandbox everything it tries must work, which shows that the program
-# is right. Inside, nothing may work except what Wine itself needs. With --internet
-# the program gets the internet as well, and everything else has to stay the same.
+# is right. Inside, nothing may work except what Wine itself needs. With --local it also
+# reaches itself over TCP, and with --internet it gets the internet as well. Everything
+# else has to stay the same.
 set -euo pipefail
 
-case "$#${1:-}" in 0) options=() ;; 1--internet) options=(--internet) ;; *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64 ;; esac
+case "$#${1:-}" in 0) options=() ;; 1--local|1--internet) options=("$1") ;; *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64 ;; esac
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 sandbox() { "$root/tools/sandbox/sandboxed-wine" ${options[@]+"${options[@]}"} "$@"; }
 cache=${BMA_CACHE:-$HOME/Library/Caches/brokemyarm}
@@ -83,11 +84,15 @@ while True: s.accept()[0].close()' > "$work/port" &
 running+=($!)
 for _ in $(seq 50); do [ -s "$work/port" ] && break; sleep 0.1; done
 check "outside, over the network" "send=1 names=1 own=1 ports=1 services=6 variables=1" "$("$work/engine/bin/wine" --internet "$outsider" "$(cat "$work/port")")"
-if [ ${#options[@]} -eq 0 ]; then inside="send=0 names=0 own=0 ports=0 services=6 variables=1"; else inside="send=1 names=1 own=1 ports=0 services=0 variables=0"; fi
+case ${options[*]-} in
+  --internet) inside="send=1 names=1 own=1 ports=0 services=0 variables=0" ;;
+  --local) inside="send=0 names=0 own=1 ports=0 services=0 variables=0" ;;
+  *) inside="send=0 names=0 own=0 ports=0 services=6 variables=1" ;;
+esac
 check "inside, over the network" "$inside" "$(sandbox --engine "$work/engine" --run-dir "$work/run" -- --internet "$outsider" "$(cat "$work/port")" 2>&1)"
 
 # Two UDP ports on this Mac, whose program also answers from another port. TCP has the same
-# numbers, which the sandbox with internet closes.
+# numbers, which the sandbox closes when it lets a program connect to others.
 python3 -I -c '
 import random, select, socket
 def listen():
@@ -107,12 +112,14 @@ running+=($!)
 for _ in $(seq 50); do [ -s "$work/udp" ] && break; sleep 0.1; done
 read -r port second < "$work/udp"
 udp() { sandbox --engine "$work/engine" --run-dir "$work/run" "$@" 2>&1; }
-if [ ${#options[@]} -eq 0 ]; then others="stranger=0 other=0 bind=0 tcp=0 send=0 names=0" two_others=$others
-else others="stranger=1 other=1 bind=1 tcp=0 send=1 names=1" two_others=${others/stranger=1/stranger=2}; fi
-check "outside, UDP ports" "answer=2 stranger=2 other=1 bind=1 tcp=1 send=1 names=1" "$("$work/engine/bin/wine" --udp "$port" "$second")"
-check "inside, UDP ports" "answer=0 ${others/stranger=1/stranger=0}" "$(udp -- --udp "$port" "$second")"
-check "inside, one that's open" "answer=1 $others" "$(udp --udp-port "$port" -- --udp "$second" "$port")"
-check "inside, both open" "answer=2 $two_others" "$(udp --udp-port "$port" --udp-port "$second" -- --udp "$port" "$second")"
+if [ "${options[*]-}" != --internet ]; then others="stranger=0 other=0 tcp=0 send=0 names=0" two_others=$others
+else others="stranger=1 other=1 tcp=0 send=1 names=1" two_others=${others/stranger=1/stranger=2}; fi
+binds=1  # whether it may take a port of its own
+[ ${#options[@]} -gt 0 ] || binds=0
+check "outside, UDP ports" "answer=2 bound=2 stranger=2 other=1 tcp=1 send=1 names=1" "$("$work/engine/bin/wine" --udp "$port" "$second")"
+check "inside, UDP ports" "answer=0 bound=0 ${others/stranger=1/stranger=0}" "$(udp -- --udp "$port" "$second")"
+check "inside, one that's open" "answer=1 bound=$binds $others" "$(udp --udp-port "$port" -- --udp "$second" "$port")"
+check "inside, both open" "answer=2 bound=$((2 * binds)) $two_others" "$(udp --udp-port "$port" --udp-port "$second" -- --udp "$port" "$second")"
 for wrong in '' 0 65536 '1") (allow default) ("'; do
   for tool in udp "$root/tools/sandbox/sandboxed-helper"; do
     status=0
@@ -120,6 +127,35 @@ for wrong in '' 0 65536 '1") (allow default) ("'; do
     check "\"$wrong\" isn't a port for ${tool##*/}" "64 0" "$status $(grep -c answer= "$work/wrong.out")"
   done
 done
+
+# UDP ports of its own, and what somebody else sends there.
+packets() { # COMMAND...
+  "$@" > "$work/packets" 2>&1 &
+  local waiting=$!
+  for _ in $(seq 100); do [ -s "$work/packets" ] && break; sleep 0.1; done
+  # To each address of this Mac, as another computer in the home network would.
+  python3 -I -c '
+import re, socket, subprocess, sys, time
+found = subprocess.run(["/sbin/ifconfig"], capture_output=True, text=True).stdout
+hosts = re.findall(r"inet ([0-9.]+)", found)
+four = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+for _ in range(5):
+    for port in filter(None, map(int, sys.argv[1:])):
+        for host in hosts * 3: four.sendto(b"x", (host, port))
+    time.sleep(0.1)' $(head -1 "$work/packets")
+  wait "$waiting"
+  tail -1 "$work/packets"
+}
+# macOS doesn't check read(), so there it gets them. If this ever fails with "read=0", macOS
+# checks it, and the notes in sandboxed-wine can go.
+case ${options[*]-} in
+  --internet) inside="ports=2 arrived=2 read=2" ;;
+  --local) inside="ports=2 arrived=0 read=2" ;;
+  *) inside="ports=0 arrived=0 read=0" ;;
+esac
+check "outside, packets for its own ports" "ports=2 arrived=2 read=2" "$(packets "$work/engine/bin/wine" --wait)"
+check "inside, packets for its own ports" "$inside" "$(packets udp -- --wait)"
+check "inside, the same with an open port" "$inside" "$(packets udp --udp-port "$port" -- --wait)"
 
 # A helper, which waits at a port for the game and talks to a server for it.
 mkdir "$work/helper"

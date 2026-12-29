@@ -23,12 +23,12 @@ BrokeMyArm is an open source macOS app for running Windows games and programs on
 ```sh
 git config core.hooksPath .githooks          # enforces the first three rules
 engine=$(tools/fetch-prebuilt-engine.sh)     # ready-made Wine + DXMT
-tests/run-probes.sh "$engine"                # nine PASS lines and eleven KNOWN ones
+tests/run-probes.sh "$engine"                # nine PASS lines and twelve KNOWN ones
 ```
 
 If only `d3d8-32` fails, run it again: this engine can crash 32-bit programs at random, which is what `KNOWN wow64-switch-32` means (see [docs/feasibility.md](docs/feasibility.md)). Engines built from our source have a fix, listed in their `engine.json` as `wow64-mode-switch`.
 
-DXMT can't draw in a window with this ready-made engine. When you need it to, use the older Wine that DXMT's own CI uses (eleven PASS and nine KNOWN: it has the same random crash, and it can't run 32-bit DirectX 9 and older):
+DXMT can't draw in a window with this ready-made engine. When you need it to, use the older Wine that DXMT's own CI uses (twelve PASS and nine KNOWN: it has the same random crash, and it can't run 32-bit DirectX 9 and older):
 
 ```sh
 engine=$(tools/fetch-prebuilt-engine.sh wine-8.16-3shain)
@@ -50,6 +50,7 @@ engine=$(tools/fetch-prebuilt-engine.sh wine-8.16-3shain)
 - Mute a game you test: `wine reg add 'HKCU\Software\Wine\Drivers' /v Audio /d '' /f` in its prefix. It lasts until you delete the value, so never do it in the owner's prefix. Turning off `winecoreaudio.drv` only mutes Wine 8.16.
 - At night the display is off. Games then still draw, and `tools/game-test` still takes pictures, but nothing limits the frame rate to the display's, and the tests in `engine/window-test` can't look at the picture. Don't wake the display for a test. Only `tools/test-turn --speed` may, and does it itself.
 - While the owner plays (`tools/test-turn --status` tells you), run builds with `taskpolicy -b` and hold stress tests.
+- Don't start or attach to a program with `lldb`. Developer mode is off, so macOS asks for the owner's password in a dialog that waits for a click. To find out where a program goes wrong, let it print `backtrace()` itself. `NSZombieEnabled=YES` names an Objective-C object that is used after its end.
 - Never open a window that waits for a click. A new Wine prefix asks to install Mono or Gecko unless the engine has the exact version, so set `WINEDLLOVERRIDES='appwiz.cpl='` while you create one.
 - Before you delete a prefix, stop its Wine server and wait for it: `wineserver -k`, then `wineserver -w`. Then check with `pgrep -fl '[.]exe'` that your program is gone, and `kill` it if it isn't. On an engine without the `wow64-mode-switch` fix, a 32-bit program that hangs survives both commands and keeps a processor core busy.
 - There is no `timeout` command. Use `perl -e 'alarm shift; exec @ARGV' SECONDS COMMAND`.

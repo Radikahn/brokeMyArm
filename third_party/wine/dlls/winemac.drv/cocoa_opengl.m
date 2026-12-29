@@ -43,11 +43,28 @@
 @dynamic view;
 @synthesize latentView, needsUpdate, needsReattach;
 
+    /* Only for -dealloc. */
+    - (void) finishDealloc
+    {
+        [super dealloc];
+    }
+
+    /* -[NSOpenGLContext dealloc] calls -clearDrawable. On any other thread than the
+       main one, that hands the main thread a block that retains self. It releases
+       the block after it has let this thread go on, and by then the memory of self
+       can be gone. So do all of it on the main thread, in a block that retains
+       nothing. */
     - (void) dealloc
     {
+        __block WineOpenGLContext* context = self;  /* __block: not retained */
+
         [[self view] release];
         [latentView release];
-        [super dealloc];
+        if ([NSThread isMainThread])
+            [super dealloc];
+        else OnMainThread(^{
+            [context finishDealloc];
+        });
     }
 
     + (NSView*) dummyView

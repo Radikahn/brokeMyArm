@@ -382,7 +382,7 @@ In Steam, add the folder as a drive in the same way, then add that drive under *
 The EA app starts games offline too. That's useful for tests, which then can't change anything of the account's: no cloud saves, no friends, no online games. Tried on 28 December 2026 with a duplicate of its bottle (`bma bottle duplicate`), which stays signed in:
 
 1. Give the bottle the **sandbox with local connections** (`bma bottle sandbox NAME local`). The strict sandbox isn't enough: the EA app, its service and the game talk to each other over TCP on this Mac, at port 3216 and at others that they choose each time. Hot Pursuit also takes a UDP port when it starts. If it doesn't get one, it crashes as soon as you go on from "Cannot connect to the EA servers".
-2. The engine has to list `offline-answer` in its `engine.json`, which no published one does yet. Others tell programs that there is internet, and the EA app then stops with `EC:10005` instead of showing its offline page.
+2. The engine has to list `offline-answer` in its `engine.json`. The newest one in Settings > Engines does. Others tell programs that there is internet, and the EA app then stops with `EC:10005` instead of showing its offline page.
 3. Open the EA app and press **Play** there. The page with the game is the first thing it shows. Links such as `origin2://game/launch`, which our own **Play** button uses, do nothing on that page.
 
 What to know before you count on it:

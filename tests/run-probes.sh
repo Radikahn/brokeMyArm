@@ -48,6 +48,7 @@ src=$root/tests/probes
 "$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/update-64.exe" "$src/probe_update.c" -ld3d11 -ld3dcompiler -ldxguid -luuid
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/constants-32.exe" "$src/probe_constants.c" -ld3d11 -ld3dcompiler -ldxguid -luuid
 "$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/constants-64.exe" "$src/probe_constants.c" -ld3d11 -ld3dcompiler -ldxguid -luuid
+"$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/gl-end-64.exe" "$src/probe_gl_end.c" -lopengl32 -lgdi32 -luser32
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/sandbox-32.exe" "$src/probe_sandbox.c" -lws2_32
 
 # Without winedbg, a probe that crashes just ends, instead of opening a dialog.
@@ -158,6 +159,15 @@ if [ "$status" -ne 0 ] && ! grep -q '"even-display-rates"' "$engine/engine.json"
   echo "KNOWN modes-64: games can choose a rate like 100 Hz with this Wine, on which 60 frames a second aren't even"
 else
   report modes-64 "$status" "$out"
+fi
+
+# Without our change to Wine, the main thread can use an OpenGL context once more after its end.
+status=0
+out=$(run_probe gl-end-64 60 2>"$work/gl-end-64.err") || status=$?
+if [ "$status" -ne 0 ] && ! grep -q '"opengl-context-end"' "$engine/engine.json" 2>/dev/null; then
+  echo "KNOWN gl-end-64: programs can crash at random with this Wine when they delete an OpenGL context, mostly at their start"
+else
+  report gl-end-64 "$status" "$out"
 fi
 
 # DXMT says why it can't open a window on stderr, so keep that and let it speak.

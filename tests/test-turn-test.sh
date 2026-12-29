@@ -33,6 +33,8 @@ in_lane() { (cd "$work/lane" && exec "$turn" "$@") 2>> "$work/said" & disown; sl
 expect "nobody has the turn" says free
 expect "the command's exit code is passed on" exits_with 7 "$turn" bash -c 'exit 7'
 expect "an unknown option is refused" exits_with 64 "$turn" --nothing 2> /dev/null
+expect "a turn in a turn is refused, not waited for" exits_with 64 perl -e 'alarm shift; exec @ARGV' 10 "$turn" bash -c '"$0" true' "$turn" 2> /dev/null
+expect "but it says who has the turn" [ "$("$turn" "$turn" --status | cut -d, -f1)" = "taken by $(basename "$PWD")" ]
 
 in_lane bash -c $'sleep 1\ntouch "$0"' "$work/first"
 expect "a turn that somebody has" is_taken_by "bash -c sleep 1 touch"

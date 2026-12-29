@@ -120,7 +120,7 @@ private struct Sidebar: View {
                     ForEach(model.launchers) { status in
                         HStack(spacing: 8) {
                             GameIcon(image: model.icons.icon(for: status), size: 20, symbol: "shippingbox.fill")
-                            Text(status.recipe.name).lineLimit(1)
+                            Text(status.name).lineLimit(1)
                             Spacer(minLength: 4)
                             if status.isRunning { Image(systemName: "play.circle.fill").foregroundStyle(.green).accessibilityLabel("Running") }
                         }

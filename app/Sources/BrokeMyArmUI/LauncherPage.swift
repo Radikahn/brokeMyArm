@@ -9,11 +9,12 @@ struct LauncherPage: View {
     @State private var asksToStop = false
     @State private var asksToRemove = false
     @State private var asksToRedraw = false
+    @State private var renaming: NameSheet.Purpose?
     @State private var newEngine: Engine?
     @State private var showsAdvanced = false
     @Environment(\.openWindow) private var openWindow
 
-    private var name: String { status.recipe.name }
+    private var name: String { status.name }
     private var engine: Engine? { model.engine(for: status.bottle) }
     private var state: LauncherState { model.state(of: status) }
     /// Whether anything runs in the bottle, not only the launcher.
@@ -41,6 +42,7 @@ struct LauncherPage: View {
         .navigationTitle(name)
         .navigationSubtitle(state == .running ? "Running" : "")
         .toolbar { toolbar }
+        .sheet(item: $renaming) { NameSheet(purpose: $0, model: model) }
         .confirmationDialog("Change the engine to \(newEngine?.displayName ?? "")?", isPresented: Binding { newEngine != nil } set: { if !$0 { newEngine = nil } }, presenting: newEngine) { engine in
             Button("Change Engine") { Task { await model.changeEngine(status.id, to: engine.id) } }
         } message: { _ in
@@ -76,7 +78,7 @@ struct LauncherPage: View {
 
     private var header: some View {
         PageHeader(name: name, icon: model.icons.icon(for: status), symbol: "shippingbox.fill") {
-            if status.isInstalled { Text(gameCount).foregroundStyle(.secondary) }
+            if !summary.isEmpty { Text(summary).foregroundStyle(.secondary) }
             statusLabel
         } actions: {
             mainButton.controlSize(.extraLarge)
@@ -86,6 +88,11 @@ struct LauncherPage: View {
                 Button { asksToStop = true } label: { Text("Stop…").frame(maxWidth: .infinity) }.accessibilityLabel("Stop everything in \(name)'s bottle")
             }
         }
+    }
+
+    /// Which launcher it is if it's called something else, and how many games it has.
+    private var summary: String {
+        [name == status.recipe.name ? nil : status.recipe.name, status.isInstalled ? gameCount : nil].compactMap(\.self).joined(separator: " · ")
     }
 
     private var gameCount: String {
@@ -224,6 +231,7 @@ struct LauncherPage: View {
     private var toolbar: some ToolbarContent {
         ToolbarItem {
             Menu("More", systemImage: "ellipsis.circle") {
+                Button("Rename…") { renaming = .rename(status.bottle) }
                 Button("Show Logs") { model.openLogs(LogTarget(status.bottle), openWindow) }
                 Button("Stop Everything…") { asksToStop = true }.disabled(!isActive)
                 Divider()

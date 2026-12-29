@@ -54,17 +54,27 @@ let launcherChecks = [
         try app.press("Quit Lunar Drift")
         try app.press("Quit Game")
         try app.expect("only the game ended") { test.wine.state.withLock { $0.signals.map(\.pid) } == [2] }
-        try app.menu("Game", "Open Moonbase")
-        try app.menu("Game", "Quit Moonbase…")
+        // A name of its own shows wherever the launcher does.
+        try app.choose("Rename…", from: "More")
+        try app.checkLabels("the sheet for a launcher's name")
+        try app.type("Moonbase (modded)", into: "Name")
+        try app.press("Rename")
+        try app.title("Moonbase (modded)")
+        try app.see("Moonbase · 2 games")
+        try app.menu("Game", "Open Moonbase (modded)")
+        try app.menu("Game", "Quit Moonbase (modded)…")
         try app.press("Quit")
         try app.expect("asked to quit") { test.wine.state.withLock { $0.specs.last?.arguments.last == "-shutdown" } }
         try app.sidebar("All Games")
-        try app.see("From Moonbase")
+        try app.see("From Moonbase (modded)")
         try app.checkLabels("a launcher's games in the library")
         try app.rightClick("Comet Chess", choose: "Show in Finder")
         try app.expectInFinder("Comet Chess")
         try app.press("Comet Chess")
-        try app.title("Moonbase")
+        try app.title("Moonbase (modded)")
+        try app.sidebar("All Games")
+        try app.sidebar("Moonbase (modded)")
+        try app.title("Moonbase (modded)")
     },
     Check(name: "launcher-window-black", prepare: { samples in
         try await samples.addLauncherEngine()

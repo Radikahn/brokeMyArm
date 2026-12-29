@@ -313,6 +313,13 @@ func drawLaunchers(_ library: Samples) async throws {
     for entry in library.model.reports.keys { library.model.dismissReport(entry) }
     await library.model.refresh()
     try await draw("14-readme", size: window, MainView(model: library.model))
+
+    // One that the person gave a name of its own.
+    await run([], in: id, library)
+    await library.model.rename(id, to: "Moonbase (modded)")
+    try await draw("12-launcher-renamed", size: window, MainView(model: library.model))
+    library.model.selection = .library
+    try await draw("12-launcher-renamed-library", size: window, MainView(model: library.model))
 }
 
 /// A bottle's snapshots.

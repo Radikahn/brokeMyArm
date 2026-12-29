@@ -75,7 +75,7 @@ public struct AppCommands: Commands {
     }
 
     @ViewBuilder private func items(_ launcher: LauncherStatus) -> some View {
-        let state = model.state(of: launcher), name = launcher.recipe.name
+        let state = model.state(of: launcher), name = launcher.name
         Button("Open \(name)") { Task { await model.openLauncher(launcher.id) } }
             .keyboardShortcut("r").disabled(![.stopped, .running, .bottleBusy].contains(state) || model.engineChanges[launcher.id] != nil)
         // Without a way to ask it, its page explains what to do instead.

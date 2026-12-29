@@ -25,6 +25,8 @@ struct ToolTests {
         let test = try await TestServer()
         #expect(try await test.error("get_game", ["game": "Doom"]).contains("There are: Tiny Orbit"))
         #expect(try await test.error("get_bottle", ["bottle": "Doom"]).contains("list_library"))
+        // The game in a copy keeps its name if it isn't called like the bottle, and then there are two.
+        _ = try await test.store.rename(test.ref.bottle, to: "Original")
         _ = try await test.store.duplicate(test.ref.bottle, as: "Copy")
         #expect(try await test.error("get_game", ["game": "Tiny Orbit"]).contains("Copy"))
         #expect(try await test.call("get_game", ["game": "Tiny Orbit", "bottle": "Copy"])["bottle"]?["name"] == "Copy")

@@ -214,6 +214,17 @@ struct LauncherTests {
         #expect(try await !runner.quitLauncher(in: id))
     }
 
+    /// Two of a kind can only be told apart by what the person calls them.
+    @Test func aLauncherWithANameOfItsOwn() async throws {
+        let id = try await installed()
+        try put("Program Files/Moonbase/steamapps/appmanifest_15.acf", Self.app("15", "Big Orbit", "Big", flags: 1026, more: "\"BytesToDownload\" \"400\" \"BytesDownloaded\" \"100\""), in: id)
+        #expect(await store.launcherStatus(of: try store.bottle(id), recipe: try recipe()).name == "Moonbase")
+        let status = await store.launcherStatus(of: try await store.rename(id, to: "Moonbase (modded)"), recipe: try recipe())
+        #expect(status.name == "Moonbase (modded)" && status.recipe.name == "Moonbase")
+        #expect(status.whatElseEnds == "Downloading Big Orbit stops until you open Moonbase (modded) again.")
+        try await runner.stop(id)
+    }
+
     // MARK: Steam's library
 
     private static func app(_ id: String, _ name: String, _ folder: String, flags: Int, more: String = "") -> String {

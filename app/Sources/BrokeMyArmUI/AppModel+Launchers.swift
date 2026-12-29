@@ -65,7 +65,7 @@ extension AppModel {
         do {
             _ = try await workspace.runner.openLauncher(in: id)
         } catch {
-            show(error, title: "\(status.recipe.name) couldn't be opened")
+            show(error, title: "\(status.name) couldn't be opened")
             return await refresh()
         }
         await refresh()
@@ -161,14 +161,14 @@ extension AppModel {
         defer { quittingLaunchers.remove(id) }
         do {
             if try await !workspace.runner.quitLauncher(in: id) {
-                notice = Notice(title: "\(status.recipe.name) can't be asked to quit",
+                notice = Notice(title: "\(status.name) can't be asked to quit",
                                 message: "Use its own menu to quit it. Stop Everything forces it to end, along with anything else in its bottle.")
             } else if await !wait(30, until: { $0.launcher(id)?.isRunning != true }) {
-                notice = Notice(title: "\(status.recipe.name) is still running",
+                notice = Notice(title: "\(status.name) is still running",
                                 message: "It was asked to quit. Its window may have a question for you. If it doesn't react any more, choose Stop Everything in the menu at the top right of its page.")
             }
         } catch {
-            show(error, title: "\(status.recipe.name) couldn't be quit")
+            show(error, title: "\(status.name) couldn't be quit")
         }
         await refresh()
     }

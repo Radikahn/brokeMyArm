@@ -30,6 +30,7 @@ $bma game window "My Game" --limit 60                  # at most 60 frames a sec
 $bma game add ~/Games/MyGame --copy-to /Volumes/Games    # copies to a folder of your choice, seen as a drive
 $bma game add /Volumes/Games/MyGame --in-place           # plays it where it is, without a copy
 $bma game install ~/Discs/setup.exe --folder /Volumes/Games/Installed   # the installer can install there
+$bma game rename "My Game" "My Game (modded)"            # its name in the library
 $bma game move "My Game" --to /Volumes/Games             # moves it to another folder or disk; --to-bottle moves it back
 $bma storage                                             # what takes space on each disk
 $bma game remove "My Game"                               # takes it off the list; files stay

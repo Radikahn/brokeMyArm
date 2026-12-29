@@ -27,7 +27,7 @@ extension Tool {
 
     private static let duplicateBottle = Tool(
         "duplicate_bottle", title: "Copy a bottle", .changes,
-        "Copies a bottle with everything in it, for example to try a change without risk. It has to be stopped. Snapshots aren't copied; to only be able to undo a change, take_snapshot.",
+        "Copies a bottle with everything in it, for example to try a change without risk. It has to be stopped. A game that's called like its bottle gets the copy's name. Snapshots aren't copied; to only be able to undo a change, take_snapshot.",
         parameters: [.bottle, .text("new_name", "The copy's name.").required]
     ) { call in
         let bottle = try call.bottle(), name = try call.required("new_name")

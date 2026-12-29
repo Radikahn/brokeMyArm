@@ -16,6 +16,8 @@ What people notice about each version, the newest first. The app shows the lines
 - With the newest engine, Need for Speed: Hot Pursuit Remastered hears the keyboard when it has a window of its own.
 - With the newest engine, Stop Everything doesn't lose the settings that a program saved just before.
 - You get the newest engine in Settings > Engines. For a game you already have, choose it under Advanced on the game's page.
+- A launcher shows under the name you give it, so you can tell two EA apps apart. Rename it in the ⋯ menu on its page.
+- When you duplicate a game's bottle, the game in the copy gets the copy's name.
 
 ## 0.4
 

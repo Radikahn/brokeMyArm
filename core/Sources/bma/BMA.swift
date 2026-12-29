@@ -275,7 +275,7 @@ struct BottleCommand: AsyncParsableCommand {
 struct GameCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "game", abstract: "Add games to the library that the app shows, and play them.",
-        subcommands: [Add.self, Install.self, List.self, Play.self, Window.self, Move.self, Settings.self, Remove.self])
+        subcommands: [Add.self, Install.self, List.self, Play.self, Window.self, Rename.self, Move.self, Settings.self, Remove.self])
 
     struct Add: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
@@ -488,6 +488,19 @@ struct GameCommand: AsyncParsableCommand {
             if let engine, !engine.showsDesktopsAtAnySize {
                 printError("Note: \(Engine.windowCaution)")
             }
+        }
+    }
+
+    struct Rename: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Give a game another name in the library.", discussion: "Its bottle keeps its own name: `bma bottle rename` changes that.")
+        @Argument(help: "The game's current name.") var game: String
+        @Argument(help: "The new name.") var name: String
+        @Option(help: "The bottle it's in, when several games have this name.") var bottle: String?
+
+        func run() async throws {
+            let match = try GameCommand.find(game, bottle: bottle)
+            let renamed = try await workspace.bottles.updateGame(match.game.id, in: match.bottle.id) { [name] in $0.name = name }
+            print("Renamed \"\(match.game.name)\" to \"\(renamed.name)\"")
         }
     }
 

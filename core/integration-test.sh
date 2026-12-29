@@ -251,6 +251,7 @@ for bits in 32 64; do
   expect "$bits-bit game can still be stopped" 0 "Stopped" "$bma" stop "$game"
   expect "a crash of a $bits-bit game is added" 0 'Added "TEST crash' "$bma" game add "$work/installed/$game" --name "TEST crash $bits" --program crash.exe --bottle "$game"
   expect "a crash of a $bits-bit game is explained" 1 "TEST crash $bits crashed" "$bma" game play "TEST crash $bits"
+  expect "a $bits-bit game is renamed" 0 "to \"TEST renamed $bits\"" "$bma" game rename "TEST crash $bits" "TEST renamed $bits"
   expect "$bits-bit bottle stops" 0 "topped" "$bma" stop "$game"
 done
 

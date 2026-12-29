@@ -69,11 +69,13 @@ struct LauncherTests {
         #expect(app.model.selectedLauncher?.id == id && app.model.selectedGame == nil)
     }
 
+    /// It's named as the person calls it, who may have two of them.
     @Test func aLauncherThatDoesNotQuit() async throws {
         let app = try await TestApp(launcher: TestLauncher.recipe), id = try await installed(app)
+        await app.model.rename(id, to: "Moonbase (modded)")
         await runs(app, id, [TestLauncher.process(1)])
         await app.model.quitLauncher(id)
-        #expect(app.model.notice?.title == "Moonbase is still running")
+        #expect(app.model.notice?.title == "Moonbase (modded) is still running")
         #expect(try state(app, id) == .running)
         await runs(app, id, [TestLauncher.process(2, game: "Lunar Drift")])
         #expect(try state(app, id) == .bottleBusy)

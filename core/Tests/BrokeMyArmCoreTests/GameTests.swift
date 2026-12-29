@@ -239,12 +239,22 @@ struct GameStoreTests {
         }
         let game = try store.game(ref.game, in: ref.bottle)
         #expect(game.desktop == nil && game.arguments == ["-w", "a b"] && game.graphicsMethod == .method(.wine))
+        // One that isn't called like its bottle keeps its name in a copy.
+        _ = try await store.rename(ref.bottle, to: "Something else")
         let copy = try await store.duplicate(ref.bottle, as: "Copy")
         #expect(copy.settings.games == [game])
         await #expect(throws: CoreError.self) { try await store.updateGame(ref.game, in: ref.bottle) { $0.name = " " } }
         await #expect(throws: CoreError.self) { try await store.updateGame(ref.game, in: ref.bottle) { $0.program = #"Z:\etc\x.exe"# } }
         await #expect(throws: CoreError.self) { try await store.updateGame(ref.game, in: ref.bottle) { $0.desktop = DesktopSize(width: 1, height: 1) } }
         #expect(try store.game(ref.game, in: ref.bottle) == game)
+    }
+
+    /// Else the library shows two games under one name.
+    @Test func theGameInACopyIsCalledLikeTheCopy() async throws {
+        let ref = try await store.addGame(newGame())
+        let copy = try await store.duplicate(ref.bottle, as: "Tiny Orbit (modded)")
+        #expect(copy.settings.games.map(\.name) == ["Tiny Orbit (modded)"])
+        #expect(try store.game(ref.game, in: ref.bottle).name == "Tiny Orbit")
     }
 
     @Test func handWrittenGame() throws {

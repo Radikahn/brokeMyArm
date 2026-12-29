@@ -179,6 +179,8 @@ public struct BottleStore: Sendable {
         try original.paths.checkFolders()
         var settings = original.settings
         settings.name = name
+        // Most games are called like their bottle. The library would show two under one name.
+        if settings.games.count == 1, Self.same(settings.games[0].name, original.name) { settings.games[0].name = name }
         settings.created = .now
         // Those are the original's to clean up.
         settings.leftovers = []

@@ -41,6 +41,9 @@ public struct LauncherStatus: Sendable, Hashable, Identifiable {
     public let runningGames: Set<LauncherGame.ID>
 
     public var id: Bottle.ID { bottle.id }
+    /// What the app calls it: the launcher's own name, until the person gives its bottle
+    /// another. That's how they tell two of a kind apart.
+    public var name: String { bottle.name }
     public var isInstalled: Bool { program != nil }
     public var downloads: [LauncherGame] { library.games.filter { $0.download != nil } }
 
@@ -50,7 +53,7 @@ public struct LauncherStatus: Sendable, Hashable, Identifiable {
         let games = library.games.filter { runningGames.contains($0.id) }.map(\.name)
         if !games.isEmpty { parts.append("\(games.formatted(.list(type: .and))) may end too, without saving.") }
         let waiting = downloads.filter { $0.download?.isPaused == false }.map(\.name)
-        if !waiting.isEmpty { parts.append("Downloading \(waiting.formatted(.list(type: .and))) stops until you open \(recipe.name) again.") }
+        if !waiting.isEmpty { parts.append("Downloading \(waiting.formatted(.list(type: .and))) stops until you open \(name) again.") }
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 }

@@ -22,7 +22,7 @@ private struct LauncherPlayButton: View {
     }
 
     static func question(_ status: LauncherStatus) -> String {
-        "This force quits the game. Progress you haven't saved is lost. It's safer to quit from the game's own menu. \(status.recipe.name) and its downloads keep running."
+        "This force quits the game. Progress you haven't saved is lost. It's safer to quit from the game's own menu. \(status.name) and its downloads keep running."
     }
 }
 
@@ -51,7 +51,7 @@ private struct LauncherGameCommands: View {
             }
             .disabled(model.speed(key).step != .idle)
         }
-        Button("Show \(status.recipe.name)") { model.selection = .launcher(status.id) }
+        Button("Show \(status.name)") { model.selection = .launcher(status.id) }
         // Only shows it. See `Finder`.
         Button("Show in Finder") { if let folder = status.bottle.macURL(windowsPath: game.folder) { Finder.reveal(folder) } }.disabled(!game.isInstalled)
         Button("Show Logs") { model.openLogs(LogTarget(status.bottle), openWindow) }
@@ -164,7 +164,7 @@ struct LauncherShelf: View {
         VStack(alignment: .leading, spacing: 12) {
             Button { model.selection = .launcher(status.id) } label: {
                 HStack(spacing: 5) {
-                    Text("From \(status.recipe.name)").font(.title3.weight(.semibold))
+                    Text("From \(status.name)").font(.title3.weight(.semibold))
                     Image(systemName: "chevron.right").font(.callout.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
@@ -173,7 +173,7 @@ struct LauncherShelf: View {
             .accessibilityHint("Shows the launcher's page")
             TileGrid {
                 ForEach(games) { game in
-                    LibraryTile(name: game.name, icon: model.icons.icon(for: game, in: status), hint: "Shows \(status.recipe.name)'s page") {
+                    LibraryTile(name: game.name, icon: model.icons.icon(for: game, in: status), hint: "Shows \(status.name)'s page") {
                         model.selection = .launcher(status.id)
                     } status: {
                         game.label(in: status, model)

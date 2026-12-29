@@ -101,6 +101,9 @@ struct LibraryChangeTests {
         #expect(try await test.call("get_bottle", ["bottle": "Other", "size": true])["size_in_bytes"]?.number ?? 0 > 0)
         _ = try await test.call("delete_bottle", ["bottle": "Other"])
         #expect(try test.store.list().bottles.map(\.name).sorted() == ["Spare", "Tiny Orbit"])
+        // The game in a copy has the copy's name, so each name still means one game.
+        _ = try await test.call("duplicate_bottle", ["bottle": "Tiny Orbit", "new_name": "Tiny Orbit (modded)"])
+        for name in ["Tiny Orbit", "Tiny Orbit (modded)"] { #expect(try await test.call("get_game", ["game": .string(name)])["bottle"]?["name"]?.text == name) }
     }
 
     /// They load code into Wine on the Mac, so they're not an ordinary setting.

@@ -1,7 +1,7 @@
 import BrokeMyArmCore
 import SwiftUI
 
-/// The three choices, for something that nothing has run in yet. A warning is enough here.
+/// The choices, for something that nothing has run in yet. A warning is enough here.
 struct SandboxChoice: View {
     @Binding var level: SandboxLevel
     let engine: Engine?
@@ -28,13 +28,24 @@ struct SandboxSetting: View {
     var body: some View {
         SandboxPicker(level: Binding { level } set: { new in if new > level { asked = new } else { model.setSandbox(bottle.id, new) } }, levels: levels)
             .disabled(isDisabled)
-            .confirmationDialog(asked == .off ? "Turn off the sandbox for \(name)?" : "Let \(name) use the internet?",
-                                isPresented: Binding { asked != nil } set: { if !$0 { asked = nil } }, presenting: asked) { new in
-                Button(new == .off ? "Turn Off the Sandbox" : "Allow the Internet", role: new == .off ? .destructive : nil) { model.setSandbox(bottle.id, new) }
+            .confirmationDialog(question, isPresented: Binding { asked != nil } set: { if !$0 { asked = nil } }, presenting: asked) { new in
+                switch new {
+                case .off: Button("Turn Off the Sandbox", role: .destructive) { model.setSandbox(bottle.id, new) }
+                case .withInternet: Button("Allow the Internet") { model.setSandbox(bottle.id, new) }
+                case .on, .withLocalConnections: Button("Allow Local Connections") { model.setSandbox(bottle.id, new) }
+                }
             } message: { new in
                 Text(new.warning + " Anything that programs left behind there earlier can do this too, so only allow it if you trust all of it.")
             }
         SandboxNote(level: level, engine: model.engine(for: bottle))
+    }
+
+    private var question: String {
+        switch asked {
+        case .off: "Turn off the sandbox for \(name)?"
+        case .withLocalConnections: "Let programs of \(name) connect to each other?"
+        case .on, .withInternet, nil: "Let \(name) use the internet?"
+        }
     }
 }
 
@@ -59,6 +70,6 @@ private struct SandboxNote: View {
 
     var body: some View {
         FootNote(text: level.reach + (level == .off ? advice : ""), isWarning: level == .off)
-        if level == .withInternet, let engine, !engine.checksCertificatesInSandbox { FootNote(text: Engine.certificateCaution, isWarning: true) }
+        if let engine, let caution = level.caution(engine) { FootNote(text: caution, isWarning: true) }
     }
 }

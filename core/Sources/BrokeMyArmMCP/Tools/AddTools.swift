@@ -147,7 +147,7 @@ extension Tool {
             if level != .on {
                 let path = bottle.settings.installation?.installer ?? ""
                 let asked = try AskedFile(bottle.macURL(windowsPath: path) ?? URL(filePath: path))
-                try await call.ask(job, about: bottle, level == .off ? "Run the installer again without a sandbox?" : "Run the installer again with internet?", message:
+                try await call.ask(job, about: bottle, level == .off ? "Run the installer again without a sandbox?" : "Run the installer again with \(level == .withInternet ? "internet" : "local connections")?", message:
                     level.warning + (level > now ? " This lasts." : "") + call.caution(level, engine: bottle.settings.engine)
                     + "\n\nBrokeMyArm will run:\n\(PlainText.visible(path))" + ToolCall.startsWith(bottle))
                 try asked.requireSame()

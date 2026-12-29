@@ -150,9 +150,15 @@ struct BottleCommand: AsyncParsableCommand {
                 printTable([["NAME", "STATE", "SANDBOX", "METHOD", "ENGINE", "FOLDER"]] + listing.bottles.map { bottle in
                     let state = switch workspace.bottles.activity(bottle.id) {
                     case .stopped: "stopped"
-                    case .running(let session): switch session?.sandbox { case .on: "running (sandbox)"; case .withInternet: "running (sandbox, internet)"; default: "running" }
+                    case .running(let session): 
+                        switch session?.sandbox {
+                        case .on: "running (sandbox)"
+                        case .withLocalConnections: "running (sandbox, local)"
+                        case .withInternet: "running (sandbox, internet)"
+                        case .off, nil: "running"
+                        }
                     }
-                    return [bottle.name, state, bottle.settings.sandboxLevel == .withInternet ? "internet" : bottle.settings.sandbox ? "on" : "off", bottle.settings.graphicsMethod.text, bottle.settings.engine ?? "default", bottle.paths.directory.path]
+                    return [bottle.name, state, BottleCommand.Sandbox.Setting(bottle.settings.sandboxLevel).rawValue, bottle.settings.graphicsMethod.text, bottle.settings.engine ?? "default", bottle.paths.directory.path]
                 })
             }
             for damaged in listing.damaged { printError("\nBottle \(damaged.id): \(damaged.error)") }
@@ -208,8 +214,13 @@ struct BottleCommand: AsyncParsableCommand {
 
     struct Sandbox: AsyncParsableCommand {
         enum Setting: String, ExpressibleByArgument, CaseIterable {
-            case on, internet, off
-            var level: SandboxLevel { switch self { case .on: .on; case .internet: .withInternet; case .off: .off } }
+            case on, local, internet, off
+
+            init(_ level: SandboxLevel) {
+                self = switch level { case .on: .on; case .withLocalConnections: .local; case .withInternet: .internet; case .off: .off }
+            }
+
+            var level: SandboxLevel { switch self { case .on: .on; case .local: .withLocalConnections; case .internet: .withInternet; case .off: .off } }
         }
 
         static let configuration = CommandConfiguration(
@@ -219,17 +230,18 @@ struct BottleCommand: AsyncParsableCommand {
                 changed the bottle's Windows files. Only let it reach more if you trust everything that has run in it.
 
                   on        \(SandboxLevel.on.reach)
+                  local     \(SandboxLevel.withLocalConnections.reach)
                   internet  \(SandboxLevel.withInternet.reach)
                   off       \(SandboxLevel.off.reach)
                 """)
         @Argument(help: "The bottle's name.") var bottle: String
-        @Argument(help: "on, internet or off.") var setting: Setting
+        @Argument(help: "on, local, internet or off.") var setting: Setting
 
         func run() async throws {
             let bottle = try workspace.bottles.bottle(named: bottle)
             _ = try await workspace.bottles.setSandbox(bottle.id, setting.level)
             print("\"\(bottle.name)\": \(setting.level.name). \(setting.level.reach)" + (setting == .on ? "" : " So can anything that earlier programs left in the bottle."))
-            if setting == .internet, try !workspace.engines.engine(bottle.settings.engine).checksCertificatesInSandbox { printError("Note: \(Engine.certificateCaution)") }
+            if let caution = try setting.level.caution(workspace.engines.engine(bottle.settings.engine)) { printError("Note: \(caution)") }
         }
     }
 

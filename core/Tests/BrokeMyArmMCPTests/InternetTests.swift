@@ -4,7 +4,7 @@ import Foundation
 import Testing
 @testable import BrokeMyArmMCP
 
-/// The sandbox with internet, over MCP.
+/// The sandbox with internet and the one with local connections, over MCP.
 struct InternetTests {
     private func level(_ test: TestServer) throws -> SandboxLevel { try test.store.bottle(test.ref.bottle).settings.sandboxLevel }
 
@@ -29,6 +29,25 @@ struct InternetTests {
         _ = try await test.call("set_sandbox", ["bottle": "Tiny Orbit", "on": true])
         #expect(try level(test) == .on && test.assistants.pending().isEmpty)
         #expect(try await test.error("set_sandbox", ["bottle": "Tiny Orbit", "on": false, "internet": false]).contains("Only the sandbox"))
+    }
+
+    @Test func localConnectionsAreAskedToo() async throws {
+        let test = try await TestServer()
+        async let answer = test.call("set_sandbox", ["bottle": "Tiny Orbit", "on": true, "local_connections": true])
+        let question = try await test.person(says: true)
+        #expect(question.title.contains("connect to each other") && question.message.contains("another computer in your home network"), "\(question.message)")
+        let result = try await answer["result"]
+        #expect(result?["sandbox"] == true && result?["internet"] == false && result?["local_connections"] == true)
+        #expect(try level(test) == .withLocalConnections)
+        let bottle = try await test.call("get_bottle", ["bottle": "Tiny Orbit"])
+        #expect(bottle["internet"] == false && bottle["local_connections"] == true)
+
+        // The internet is more than that, and nothing at all is less.
+        async let refused = test.error("set_sandbox", ["bottle": "Tiny Orbit", "on": true, "internet": true])
+        #expect(try await test.person(says: false).title.contains("use the internet"))
+        _ = try await refused
+        _ = try await test.call("set_sandbox", ["bottle": "Tiny Orbit", "on": true])
+        #expect(try level(test) == .on && test.assistants.pending().isEmpty)
     }
 
     @Test func aNewBottleWithInternetIsAsked() async throws {

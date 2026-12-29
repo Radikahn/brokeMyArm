@@ -24,7 +24,7 @@ extension Tool {
         return try await call.job("Run \(file.lastPathComponent) in \(bottle.name)", canCancel: false) { job in
             // What we have to say comes before what the assistant wrote.
             var message = switch bottle.settings.sandboxLevel {
-            case .on: ""
+            case .on, .withLocalConnections: ""
             case .withInternet: "The program can use the internet, and send away what is in the bottle and its folders.\n\n"
             case .off: "The bottle has no sandbox, so the program can read, change and delete your files, and use the internet.\n\n"
             }

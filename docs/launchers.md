@@ -16,6 +16,7 @@ Tried on macOS 27.3 with our own engine (`local-wine-12.0-rc3-dxmt-0.81-19d0c761
 | Keeps its games in a folder on the Mac | Yes, also downloads them there | The folder can be chosen. Nobody has downloaded a game yet |
 | Uses a game that is already on the Mac | Not tried | Yes, once [the game's own setup has run](#a-game-that-is-already-on-the-mac) |
 | Plays a game | You Have to Win the Game: 32-bit, OpenGL, full screen | Need for Speed: Hot Pursuit Remastered: 64-bit, Direct3D 11. The EA app's licence check and saved games in the cloud work |
+| Plays a game without the internet | Not tried | Yes, for a few days: see [Without the internet](#without-the-internet) |
 | Plays games with kernel anti-cheat | No | No: this rules out recent Battlefield and EA Sports FC games |
 
 This is what we expect of the others:
@@ -29,7 +30,7 @@ This is what we expect of the others:
 
 [Soju](https://github.com/BCD1210/soju/blob/main/README.md) reports GOG Galaxy, Epic and Battle.net signing in and playing on Apple silicon, and Ubisoft Connect up to its sign-in window. It uses CodeWeavers' Wine 11 with changes of its own, so this shows what is possible, not what our engine does.
 
-A launcher needs the internet, so it runs in the **sandbox with internet**, unless the person chooses none. There, the launcher and its games can't reach the person's other files. See [In the sandbox](#in-the-sandbox).
+A launcher needs the internet to be installed and to sign in, so it runs in the **sandbox with internet**, unless the person chooses none. There, the launcher and its games can't reach the person's other files. See [In the sandbox](#in-the-sandbox).
 
 ### What only the real ones showed
 
@@ -376,11 +377,28 @@ bma launcher open "EA app"
 
 In Steam, add the folder as a drive in the same way, then add that drive under **Settings > Storage**. Steam finds the games in `SteamLibrary` there. Nobody has tried that yet.
 
+## Without the internet
+
+The EA app starts games offline too. That's useful for tests, which then can't change anything of the account's: no cloud saves, no friends, no online games. Tried on 28 December 2026 with a duplicate of its bottle (`bma bottle duplicate`), which stays signed in:
+
+1. Give the bottle the **sandbox with local connections** (`bma bottle sandbox NAME local`). The strict sandbox isn't enough: the EA app, its service and the game talk to each other over TCP on this Mac, at port 3216 and at others that they choose each time. Hot Pursuit also takes a UDP port when it starts. If it doesn't get one, it crashes as soon as you go on from "Cannot connect to the EA servers".
+2. The engine has to list `offline-answer` in its `engine.json`, which no published one does yet. Others tell programs that there is internet, and the EA app then stops with `EC:10005` instead of showing its offline page.
+3. Open the EA app and press **Play** there. The page with the game is the first thing it shows. Links such as `origin2://game/launch`, which our own **Play** button uses, do nothing on that page.
+
+What to know before you count on it:
+
+- **A game needs a licence that is only a few days old.** Five days after its last start with the internet, Hot Pursuit was refused with `EC:204`, "The game license has expired". One start with the internet brings a new one. That's how EA wants it, so don't look for a way around it.
+- **EA wants a sign-in with the internet at least every 30 days** ([EA Help](https://help.ea.com/en/articles/platforms/play-games-offline-ea-app/)).
+- **Each start with the internet syncs the saved games in the cloud,** and there is no switch for that in the offline page. So a duplicate that plays online writes to the same saved games as the original.
+- **Only one EA app can run at a time,** also in different bottles, because each waits at port 3216.
+- **Games with Denuvo count computers,** and a new version of Wine can count as another one. People report five in 24 hours. Don't try one game on many engines on the same day.
+- **The EA app crashes now and then** a few seconds after an offline game has started. The game goes on. We don't know why yet.
+
 ## In the sandbox
 
 Everything that Steam, the EA app and their two games did above worked in the sandbox with internet.
 
-- **To change it,** stop the launcher. On its page, under **Safety**, **Access** has the two levels. If the games folder is also used by another bottle, both need the same setting.
+- **To change it,** stop the launcher. On its page, under **Safety**, **Access** has the levels: with local connections, with internet, and none. If the games folder is also used by another bottle, both need the same setting.
 - **What ran without the sandbox could already reach everything,** so turning it on later only protects you from then on. For a clean start, install the launcher again in the sandbox.
 - **If something fails,** find out what macOS refused. Our own logs don't show it, but the Mac's log does. Run these right after it:
 

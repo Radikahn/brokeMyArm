@@ -40,7 +40,7 @@ public final class LauncherInstallModel: Identifiable {
         }
         let engine = model.engines.first { $0.id == engine }
         if let caution = model.launcherCaution(engine: engine) { result.append(caution) }
-        if sandbox == .withInternet, let engine, !engine.checksCertificatesInSandbox { result.append(Engine.certificateCaution) }
+        if let engine, let caution = sandbox.caution(engine) { result.append(caution) }
         return result
     }
 
@@ -113,7 +113,7 @@ public struct LauncherInstallSheet: View {
                 }
                 Section {
                     Picker(selection: $sheet.sandbox) {
-                        ForEach(SandboxLevel.forLaunchers, id: \.self) { Text($0.name).tag($0) }
+                        ForEach([SandboxLevel.withInternet, .off], id: \.self) { Text($0.name).tag($0) }
                     } label: {
                         Text("What it can reach")
                         Text(sheet.sandbox.reach)
@@ -196,6 +196,6 @@ private struct StepLabel: View {
 }
 
 extension SandboxLevel {
-    /// A launcher can't do anything without the internet.
-    static let forLaunchers = [withInternet, off]
+    /// A launcher can't be installed without the internet, but some start games offline later.
+    static let forLaunchers = [withLocalConnections, withInternet, off]
 }

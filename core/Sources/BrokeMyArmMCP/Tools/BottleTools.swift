@@ -41,7 +41,8 @@ extension Tool {
             "installer": settings.installation.map { .name($0.installer) }, "installed_programs": installed, "size_in_bytes": size,
             "id": .string(bottle.id.description), "name": .name(bottle.name), "now": running,
             "engine": .string((try? call.workspace.engines.engine(settings.engine).id) ?? settings.engine ?? "none installed"),
-            "sandbox": .bool(settings.sandbox), "internet": .bool(settings.sandboxLevel.hasInternet), "method": .string(settings.graphicsMethod.text),
+            "sandbox": .bool(settings.sandbox), "internet": .bool(settings.sandboxLevel.hasInternet), "local_connections": .bool(settings.sandboxLevel.hasLocalConnections),
+            "method": .string(settings.graphicsMethod.text),
             "environment": .object(settings.environment.mapValues(JSON.name)), "dll_overrides": .object(settings.dllOverrides.mapValues { .string($0.rawValue) }),
             "wine_debug": .name(settings.wineDebug), "log_detail": .string(settings.logDetail.rawValue), "folder": .string(bottle.paths.directory.path),
             "games": .array(settings.games.map { ["id": .string($0.id.uuidString), "name": .name($0.name)] }),
@@ -91,18 +92,26 @@ extension Tool {
     private static let setSandbox = Tool(
         "set_sandbox", title: "Choose what a bottle's programs can reach", .changes,
         """
-        Chooses what programs in a bottle can reach. The sandbox alone: no internet, and none of the person's files. With internet: also the internet and the \
+        Chooses what programs in a bottle can reach. The sandbox alone: no internet, and none of the person's files. With local connections: its programs also \
+        connect to each other over TCP on this Mac, which a launcher such as the EA app needs to start games offline. With internet: also the internet and the \
         home network, which is enough for online games and most downloads. Without the sandbox: everything. Give no more than needed. The person is asked \
         before a bottle gets more, and nothing may be running in it.
         """,
-        parameters: [.bottle, .flag("on", "true for the sandbox, false to turn it off.").required, .internet]
+        parameters: [.bottle, .flag("on", "true for the sandbox, false to turn it off.").required, .internet, .localConnections]
     ) { call in
         let bottle = try call.bottle(), now = bottle.settings.sandboxLevel, level = try call.sandboxLevel("on") ?? .on
-        let result: JSON = ["bottle": .name(bottle.name), "sandbox": .bool(level.isSandboxed), "internet": .bool(level.hasInternet)]
-        if now == level { return .fields(["bottle": .name(bottle.name), "sandbox": .bool(level.isSandboxed), "internet": .bool(level.hasInternet), "note": "It was already so."]) }
+        let result = JSON.fields([
+            "bottle": .name(bottle.name), "sandbox": .bool(level.isSandboxed), "internet": .bool(level.hasInternet), "local_connections": .bool(level.hasLocalConnections),
+            "note": now == level ? "It was already so." : nil,
+        ])
+        if now == level { return result }
         return try await call.job("Change \(bottle.name) to: \(level.name)") { job in
             if level > now {
-                let title = level == .off ? "Turn off the sandbox for \"\(bottle.name)\"?" : "Let \"\(bottle.name)\" use the internet?"
+                let title = switch level {
+                case .off: "Turn off the sandbox for \"\(bottle.name)\"?"
+                case .withInternet: "Let \"\(bottle.name)\" use the internet?"
+                case .on, .withLocalConnections: "Let programs in \"\(bottle.name)\" connect to each other?"
+                }
                 try await call.ask(job, about: bottle, title, message: level.warning
                     + " Anything that programs left behind there earlier can do this too, so only allow it if you trust all of it."
                     + call.caution(level, engine: bottle.settings.engine) + ToolCall.startsWith(bottle))

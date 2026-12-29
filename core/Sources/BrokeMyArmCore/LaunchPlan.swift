@@ -134,9 +134,9 @@ public struct LaunchPlan: Sendable, Hashable {
         if sandbox.isSandboxed {
             guard let sandboxTool, FileManager.default.isExecutableFile(atPath: sandboxTool.path) else { throw CoreError.sandboxToolMissing }
             notes.append(sandbox == bottle.settings.sandboxLevel
-                ? "This bottle always uses the sandbox\(sandbox == .withInternet ? ", with internet" : "")."
+                ? "This bottle always uses the sandbox\(sandbox.addition)."
                 : "From now on, this bottle always uses the sandbox, without internet, because the program could change its Windows files.")
-            if sandbox == .withInternet && !engine.checksCertificatesInSandbox { notes.append(Engine.certificateCaution) }
+            if let caution = sandbox.caution(engine) { notes.append(caution) }
             var arguments = ["--engine", engine.directory.path, "--run-dir", paths.data.path] + sandbox.toolArguments + (ports?.toolArguments ?? [])
             for (drive, state) in drives where state.isUsable {
                 // The settings can be edited by hand, so check again.

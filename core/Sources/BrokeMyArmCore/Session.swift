@@ -7,6 +7,7 @@ public struct BottleSession: Hashable, Sendable, Codable {
     public let isSandboxed: Bool
     /// Nil in the record of an older version, which had no such choice.
     private let hasInternet: Bool?
+    private let hasLocalConnections: Bool?
     /// Outside the bottle, what its programs can open in the sandbox. Nil without the
     /// sandbox, and in the record of an older version.
     let folders: [String]?
@@ -23,6 +24,7 @@ public struct BottleSession: Hashable, Sendable, Codable {
         self.engine = engine
         isSandboxed = sandbox.isSandboxed
         hasInternet = sandbox == .withInternet
+        hasLocalConnections = sandbox == .withLocalConnections
         self.folders = folders
         self.started = started
         self.program = program
@@ -30,7 +32,7 @@ public struct BottleSession: Hashable, Sendable, Codable {
     }
 
     /// What Wine's server was started with, which counts for all that runs now.
-    public var sandbox: SandboxLevel { SandboxLevel(isSandboxed: isSandboxed, hasInternet: hasInternet == true) }
+    public var sandbox: SandboxLevel { SandboxLevel(isSandboxed: isSandboxed, hasInternet: hasInternet, hasLocalConnections: hasLocalConnections) }
 
     /// The first of these folders that the programs that run now can't open. Wine's server
     /// opens files for all of them, and it keeps the sandbox that it was started with.

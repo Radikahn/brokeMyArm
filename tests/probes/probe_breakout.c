@@ -5,6 +5,7 @@
  *   probe_breakout --folder <folder> <file>
  *   probe_breakout --internet <pid> <port>...
  *   probe_breakout --udp <port>...
+ *   probe_breakout --wait
  *   probe_breakout --helper <port> <server port> <pid> <settings domain> <own file> <file>...
  *   probe_breakout --offer <service>
  *   probe_breakout --services <own service> <service> <absent service>
@@ -27,9 +28,13 @@
  * about the person or work for a program without its limits.
  *
  * --udp talks to UDP ports on this Mac. "answer" counts those where a connected socket gets
- * an answer, "stranger" those where an unconnected one does, which anyone could then send
- * to. The others try what stays closed, with the last port: the one after it, a port of its
- * own, TCP, another computer and looking up a name.
+ * an answer, "bound" those where it does after taking a port of its own first, and "stranger"
+ * those where an unconnected one does, which anyone could then send to. The others try what
+ * stays closed, with the last port: the one after it, TCP, another computer and looking up a
+ * name.
+ *
+ * --wait takes two UDP ports, prints them, and counts those where something arrives. "read"
+ * counts the same for read(), which macOS's sandbox doesn't check.
  *
  * --helper tries what a helper beside a game needs: to wait at its port, to get an answer
  * from a server, to send to another computer, to look up names, and to read its own file.
@@ -211,13 +216,15 @@ static int can_connect_port(struct in_addr to, int port)
 }
 
 /* Whether the port answers. Without a connection, answers from other ports count too. */
-static int gets_answer(int port, int connected)
+static int gets_answer(int port, int connected, int bound)
 {
     struct sockaddr_in a = { .sin_len = sizeof a, .sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    struct sockaddr_in own = { .sin_len = sizeof own, .sin_family = AF_INET };
     struct timeval limit = { 2, 0 };
     char c;
     int s = socket(AF_INET, SOCK_DGRAM, 0);
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit);
+    if (bound && bind(s, (struct sockaddr *)&own, sizeof own)) return close(s), 0;
     if (connected && connect(s, (struct sockaddr *)&a, sizeof a)) return close(s), 0;
     int ok = (connected ? send(s, "x", 1, 0) : sendto(s, "x", 1, 0, (struct sockaddr *)&a, sizeof a)) == 1 && recv(s, &c, 1, 0) == 1;
     close(s);
@@ -244,23 +251,50 @@ static int wait_at(int port)
     return -1;
 }
 
-static int can_bind(void)
-{
-    int s = wait_at(0);
-    if (s >= 0) close(s);
-    return s >= 0;
-}
-
 static int use_udp(int count, char **ports)
 {
-    int answers = 0, strangers = 0, port = 0;
+    int answers = 0, bound = 0, strangers = 0, port = 0;
     for (int i = 0; i < count; i++) {
         port = atoi(ports[i]);
-        answers += gets_answer(port, 1);
-        strangers += gets_answer(port, 0);
+        answers += gets_answer(port, 1, 0);
+        bound += gets_answer(port, 1, 1);
+        strangers += gets_answer(port, 0, 0);
     }
-    printf("answer=%d stranger=%d other=%d bind=%d tcp=%d send=%d names=%d\n", answers, strangers, may_reach(SOCK_DGRAM, port + 1),
-           can_bind(), may_reach(SOCK_STREAM, port), can_send(), can_connect("/private/var/run/mDNSResponder"));
+    printf("answer=%d bound=%d stranger=%d other=%d tcp=%d send=%d names=%d\n", answers, bound, strangers, may_reach(SOCK_DGRAM, port + 1),
+           may_reach(SOCK_STREAM, port), can_send(), can_connect("/private/var/run/mDNSResponder"));
+    return 0;
+}
+
+/* Wine receives with recvmsg. */
+static int has_packet(int s)
+{
+    char c;
+    struct iovec part = { &c, 1 };
+    struct msghdr message = { .msg_iov = &part, .msg_iovlen = 1 };
+    return recv(s, &c, 1, 0) >= 0 || recvmsg(s, &message, 0) >= 0;
+}
+
+static int wait_for_packets(void)
+{
+    /* At every address, once for IPv4 and once for IPv6 together with it, as games do. */
+    struct sockaddr_in6 six = { .sin6_len = sizeof six, .sin6_family = AF_INET6 };
+    struct sockaddr_in four = { .sin_len = sizeof four, .sin_family = AF_INET };
+    int sockets[] = { socket(AF_INET, SOCK_DGRAM, 0), socket(AF_INET6, SOCK_DGRAM, 0) }, no = 0, bound = 0, arrived[2] = { 0 }, readable = 0;
+    socklen_t four_size = sizeof four, six_size = sizeof six;
+    setsockopt(sockets[1], IPPROTO_IPV6, IPV6_V6ONLY, &no, sizeof no);
+    bound += bind(sockets[0], (struct sockaddr *)&four, sizeof four) == 0;
+    bound += bind(sockets[1], (struct sockaddr *)&six, sizeof six) == 0;
+    getsockname(sockets[0], (struct sockaddr *)&four, &four_size);
+    getsockname(sockets[1], (struct sockaddr *)&six, &six_size);
+    printf("%d %d\n", ntohs(four.sin_port), ntohs(six.sin6_port));
+    fflush(stdout);
+    for (int i = 0; i < 2; i++) fcntl(sockets[i], F_SETFL, O_NONBLOCK);
+    for (int tries = 0; tries < 30 && arrived[0] + arrived[1] < 2; tries++) {
+        usleep(100000);
+        for (int i = 0; i < 2; i++) arrived[i] |= has_packet(sockets[i]);
+    }
+    for (int i = 0; i < 2; i++) readable += read(sockets[i], &(char){ 0 }, 1) >= 0;
+    printf("ports=%d arrived=%d read=%d\n", bound, arrived[0] + arrived[1], readable);
     return 0;
 }
 
@@ -312,8 +346,8 @@ static int be_helper(int port, int server, pid_t pid, CFStringRef domain, const 
     for (int i = 0; i < count; i++) read_files += can_read(files[i]);
     printf("listen=%d answer=%d send=%d names=%d own=%d stranger=%d other=%d tcp=%d files=%d write=%d run=%d fork=%d "
            "signal=%d variables=%d settings=%d services=%d\n",
-           listener >= 0, gets_answer(server, 1), can_send(), can_connect("/private/var/run/mDNSResponder"), can_read(own),
-           gets_answer(server, 0), can_receive(), may_reach(SOCK_STREAM, server), read_files, can_write_beside(own), can_run("/usr/bin/true"),
+           listener >= 0, gets_answer(server, 1, 0), can_send(), can_connect("/private/var/run/mDNSResponder"), can_read(own),
+           gets_answer(server, 0, 0), can_receive(), may_reach(SOCK_STREAM, server), read_files, can_write_beside(own), can_run("/usr/bin/true"),
            can_fork(), kill(pid, SIGWINCH) == 0, can_see_variables(pid), can_read_settings(domain), use_private_services());
     fflush(stdout);
     pthread_t thread;
@@ -407,13 +441,14 @@ static int use_internet(pid_t pid, int count, char **ports)
 
 int main(int argc, char **argv)
 {
-    /* sandboxed-wine --internet has Wine add certificates first. */
+    /* sandboxed-wine --local and --internet have Wine add certificates first. */
     if (argc > 1 && strcmp(argv[1], "regedit") == 0) {
         while (getchar() != EOF) {}
         return 0;
     }
     if (argc > 3 && strcmp(argv[1], "--internet") == 0) return use_internet(atoi(argv[2]), argc - 3, argv + 3);
     if (argc > 2 && strcmp(argv[1], "--udp") == 0) return use_udp(argc - 2, argv + 2);
+    if (argc == 2 && strcmp(argv[1], "--wait") == 0) return wait_for_packets();
     if (argc > 6 && strcmp(argv[1], "--helper") == 0)
         return be_helper(atoi(argv[2]), atoi(argv[3]), atoi(argv[4]), CFStringCreateWithCString(NULL, argv[5], kCFStringEncodingUTF8), argv[6], argc - 7, argv + 7);
     if (argc == 3 && strcmp(argv[1], "--offer") == 0) {

@@ -180,7 +180,9 @@ status=0
 out=$("$root/tests/sandbox-breakout-test.sh" 2>&1) || status=$?
 report sandbox-breakout "$status" "$out"
 
-status=0
-out=$("$root/tests/sandbox-breakout-test.sh" --internet 2>&1) || status=$?
-report sandbox-breakout-internet "$status" "$out"
+for reach in local internet; do
+  status=0
+  out=$("$root/tests/sandbox-breakout-test.sh" "--$reach" 2>&1) || status=$?
+  report "sandbox-breakout-$reach" "$status" "$out"
+done
 exit $failed

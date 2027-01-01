@@ -7,7 +7,12 @@
 // it's also sent through a small function before it goes on, as programs do that switch between
 // their own threads. It has to run exactly once, and nothing may get lost.
 //
-//   probe_suspend [SECONDS]       for each of the three parts; 0 if all answers were right
+//   probe_suspend [SECONDS]       for each part; 0 if all answers were right
+//
+// Compiled with -DTWO_SIGNALS, the thread does what raises a signal on macOS, so that it often comes
+// together with the one that stops the thread: it reads from an address where nothing is, runs into a
+// breakpoint, or calls Windows without ntdll, as some protected programs do. Nothing of that may get
+// lost either, and not in three more threads that do the same all the time.
 #include <windows.h>
 #include <winternl.h>
 #include <stdio.h>
@@ -27,6 +32,13 @@ struct watched // the assembly below knows these places
     LONG64 lost_registers; // 40
     LONG64 visits;         // 48: how often the small function has run
 } watched;
+
+// How long the thread runs before it's stopped again. What raises a signal takes longer than a call.
+#ifdef TWO_SIGNALS
+#define PAUSE (samples % 32 * 1000)
+#else
+#define PAUSE 2000
+#endif
 
 // What rbx, rbp, rsi, rdi, r12, r13, r14, r15 and xmm6 to xmm15 hold.
 __attribute__((aligned(16))) const ULONG64 values[8] = {
@@ -107,6 +119,13 @@ __asm__(".text\n"
         "pushfq\n\t"
         "incq watched+0x48(%rip)\n\t"
         "popfq\n\t"
+        "ret\n"
+
+        ".globl fault, breakpoint\n"
+        "fault:\n\t"
+        "movl 0,%eax\n"
+        "breakpoint:\n\t"
+        "int3\n\t"
         "ret\n");
 
 static int wrong_registers(const CONTEXT *c)
@@ -120,8 +139,10 @@ static int wrong_registers(const CONTEXT *c)
     return wrong;
 }
 
-// ROOM is how much of the stack the called functions may use, in bytes.
-static int part(const char *name, void *first, void *second, double seconds, ULONG64 room)
+// ROOM is how much of the stack the called functions may use, in bytes. With ONLY_AT, they're C functions
+// that may use all registers for a while, and the thread is sent elsewhere only when it's found at this
+// place. Windows doesn't promise more than that for a thread that is busy with an exception.
+static int part(const char *name, void *first, void *second, double seconds, ULONG64 room, const void *only_at)
 {
     static const char *const names[] = { "rbx", "rbp", "rsi", "rdi", "r12", "r13", "r14", "r15" };
     LONG64 samples = 0, wrong_stack = 0, wrong_register = 0, sent = 0, outside = 0;
@@ -153,7 +174,7 @@ static int part(const char *name, void *first, void *second, double seconds, ULO
         {
             if (!wrong_stack++) printf("%s: the stack pointer is %p, and the program has %p\n", name, (void *)context.Rsp, (void *)watched.stack);
         }
-        else if ((wrong = wrong_registers(&context)))
+        else if (!only_at && (wrong = wrong_registers(&context)))
         {
             if (!wrong_register++)
             {
@@ -163,7 +184,7 @@ static int part(const char *name, void *first, void *second, double seconds, ULO
                 printf("\n");
             }
         }
-        if (samples & 1)
+        if (only_at ? context.Rip == (ULONG64)only_at : samples & 1)
         {
             context.Rsp -= 8;
             *(ULONG64 *)context.Rsp = context.Rip;
@@ -173,7 +194,7 @@ static int part(const char *name, void *first, void *second, double seconds, ULO
             sent++;
         }
         ResumeThread(thread);
-        for (volatile int i = 0; i < 2000; i++) ;
+        for (volatile int i = 0; i < PAUSE; i++) ;
         QueryPerformanceCounter(&now);
     } while (now.QuadPart - start.QuadPart < seconds * frequency.QuadPart);
     watched.stop = 1;
@@ -185,6 +206,82 @@ static int part(const char *name, void *first, void *second, double seconds, ULO
     return wrong_stack || wrong_register || sent != watched.visits || watched.wrong_results || watched.lost_registers;
 }
 
+#ifdef TWO_SIGNALS
+extern const char fault[], breakpoint[];
+static LONG64 exceptions, other_rounds, other_wrong;
+static volatile LONG stop_others;
+typedef ULONG (WINAPI *write_watch)(void *, ULONG, void *, SIZE_T, void *, void *, void *);
+
+static LONG CALLBACK handle_exception(EXCEPTION_POINTERS *e)
+{
+    DWORD code = e->ExceptionRecord->ExceptionCode;
+    ULONG64 *rip = &e->ContextRecord->Rip;
+
+    if (code == EXCEPTION_ACCESS_VIOLATION && *rip == (ULONG64)fault) *rip = (ULONG64)breakpoint;
+    else if (code == EXCEPTION_BREAKPOINT && *rip == (ULONG64)breakpoint) *rip += 1;
+    else
+    {
+        printf("exception %08lx at %p, and only %p and %p are expected\n", code, (void *)*rip, fault, breakpoint);
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    InterlockedIncrement64(&exceptions);
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+
+// The same call as ntdll's NAME, in a function of our own: movq %rcx,%r10; movl $number,%eax; syscall; ret
+static void *direct(const char *name)
+{
+    static BYTE *room;
+    const BYTE *original = (const BYTE *)GetProcAddress(GetModuleHandleA("ntdll"), name);
+    BYTE *function = room;
+
+    if (!function) function = VirtualAlloc(NULL, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+    if (!function || memcmp(original, "\x4c\x8b\xd1\xb8", 4))
+    {
+        printf("there's no number for %s\n", name);
+        exit(2);
+    }
+    memcpy(function, original, 8);
+    memcpy(function + 8, "\x0f\x05\xc3", 3);
+    room = function + 16;
+    return function;
+}
+
+static DWORD WINAPI other(void *function)
+{
+    write_watch call = function;
+    ULONG expected = call(0, 0, 0, 0, 0, 0, 0);
+
+    while (!stop_others)
+    {
+        ((void (*)(void))fault)();
+        if (call(0, 0, 0, 0, 0, 0, 0) != expected) InterlockedIncrement64(&other_wrong);
+        InterlockedIncrement64(&other_rounds);
+    }
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    double seconds = argc > 1 ? atof(argv[1]) : 3;
+    void *query_time = direct("NtQuerySystemTime"), *get_write_watch = direct("NtGetWriteWatch");
+    HANDLE others[3];
+    LONG64 rounds;
+    int wrong = 0;
+
+    setvbuf(stdout, NULL, _IONBF, 0);
+    AddVectoredExceptionHandler(1, handle_exception);
+    for (int i = 0; i < 3; i++) others[i] = CreateThread(NULL, 0, other, get_write_watch, 0, NULL);
+    wrong |= part("exceptions", (void *)fault, NULL, seconds, 0x8000, fault);
+    rounds = watched.rounds;
+    wrong |= part("direct system calls", query_time, get_write_watch, seconds, 32, NULL);
+    stop_others = 1;
+    if (WaitForMultipleObjects(3, others, TRUE, 5000)) return printf("the other threads don't end\n"), 1;
+    rounds += other_rounds;
+    printf("%lld exceptions in %lld rounds of all threads, %lld wrong results in the others\n", exceptions, rounds, other_wrong);
+    return wrong || exceptions != 2 * rounds || other_wrong;
+}
+#else
 int main(int argc, char **argv)
 {
     HMODULE ntdll = GetModuleHandleA("ntdll");
@@ -192,9 +289,10 @@ int main(int argc, char **argv)
     int wrong = 0;
 
     setvbuf(stdout, NULL, _IONBF, 0);
-    wrong |= part("own code", NULL, NULL, seconds, 32);
-    wrong |= part("system calls", (void *)GetProcAddress(ntdll, "NtQuerySystemTime"), (void *)GetProcAddress(ntdll, "NtGetWriteWatch"), seconds, 32);
+    wrong |= part("own code", NULL, NULL, seconds, 32, NULL);
+    wrong |= part("system calls", (void *)GetProcAddress(ntdll, "NtQuerySystemTime"), (void *)GetProcAddress(ntdll, "NtGetWriteWatch"), seconds, 32, NULL);
     // Wine goes to macOS here by a way of its own, without a system call of Windows.
-    wrong |= part("Unix calls", (void *)GetProcAddress(ntdll, "RtlGetSystemTimePrecise"), NULL, seconds, 1024);
+    wrong |= part("Unix calls", (void *)GetProcAddress(ntdll, "RtlGetSystemTimePrecise"), NULL, seconds, 1024, NULL);
     return wrong;
 }
+#endif

@@ -48,7 +48,7 @@ The same bug looks different depending on where it strikes:
 | Bad read in `wow64cpu.dll`, at +0x1135 or +0x1239 on Wine 11.23 and at +0x1135 or +0x1245 on Wine 12.0-rc3 | 64-bit code ran as 32-bit code, on the way into Wine |
 | `invalid frame`, then `Exception frame is not in stack limits` | 32-bit code ran as 64-bit code, on the way back. We traced two of these |
 | The program hangs | The first kind, and then the exception handler faults forever. We traced one |
-| `nested exception on signal stack` | Probably the first kind too: it leaves a stack pointer that Wine may not be able to write to. Not confirmed |
+| `nested exception on signal stack` | Probably the first kind too: it leaves a stack pointer that Wine may not be able to write to. Not confirmed. There was another cause, for 64-bit programs as well: see `two-signals-at-once` [in the engine's README](../engine/README.md#enginejson) |
 
 ### Fix
 

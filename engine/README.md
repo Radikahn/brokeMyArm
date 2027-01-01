@@ -79,6 +79,7 @@ These faults are in code that we imported, and we haven't reported them. **When 
 | Wine: it says that a network with internet is connected as long as the Mac has an address, even when macOS refuses every connection of the program, as our sandbox without internet does. A launcher then looks for its servers, fails and stops, instead of opening its offline page | #143 | "Offline" in `tests/connections-test.sh` | No: not in Wine (`master` at `4b6832c7`, looked at on 28 December) |
 | Wine: a program can crash when it deletes an OpenGL context in any thread but the main one. macOS clears the context's drawable at its end, and Wine's Mac driver hands that to the main thread in a block that holds the context. The main thread lets go of it only after the other thread may have freed it | #147 | `gl-end-64` in `tests/run-probes.sh` | No: not in Wine (`master` at `4b6832c7`, looked at on 29 December) |
 | Wine: a thread that is suspended on its way out of a system call is shown with registers of Wine's own, such as a stack pointer to a stack the program doesn't know. The way out holds a call to macOS, so on a Mac it happens often. And when a signal interrupts such a call, Rosetta can make it again without its number. macOS refuses that with a signal of its own (SIGSYS), and Wine takes it for a system call of the program | #151 | `suspend-64` in `tests/run-probes.sh` | No: not in Wine (`master` at `4b6832c7`, looked at on 31 December) |
+| Wine: a thread ends with "nested exception on signal stack" when another one suspends it at the very moment when it raises an exception. Rosetta then hands out the signal that suspends it (SIGUSR1) first and the exception's on top of it, with registers from inside macOS's signal trampoline. A system call that a program makes without ntdll is a signal on a Mac, too (SIGSYS). It fails the same way, or gets lost | #153 | `two-signals-64` in `tests/run-probes.sh` | No: not in Wine (`master` at `4b6832c7`, looked at on 1 January) |
 | Wine: a thread killed during a call to the server keeps `fd_cache_mutex` | `452ad4fa` | `terminated` | Not in Wine (`master` at `8233e7e4`). Yes in Mach9 0.8.1, by `ad4ab964` |
 
 msync has no releases of its own. Our copy comes from the branch `arm64-patched` of [athei/wine](https://github.com/athei/wine), and the same author releases it in [Mach9](https://github.com/athei/mach9/releases). The Wine source of each release has a tag such as `mach9-v0.8.1`. In 0.8.1 and 0.9.0-rc.1, both `msync.c` files are the same as the ones we imported. The branch gets rewritten, so look for a commit by its title:
@@ -185,7 +186,7 @@ Every engine has this file at its root, next to `bin/`:
   "hostArchitecture": "x86_64",
   "windowsArchitectures": ["i386", "x86_64"],
   "graphicsMethods": ["dxmt", "wine"],
-  "fixes": ["wow64-mode-switch", "desktop-output", "late-local-port", "many-com-servers", "low-priority-threads", "default-frame-latency", "even-display-rates", "past-constants", "keeps-full-screen", "offline-answer", "whole-program-desktop", "test-window-title", "opengl-context-end", "suspended-registers"],
+  "fixes": ["wow64-mode-switch", "desktop-output", "late-local-port", "many-com-servers", "low-priority-threads", "default-frame-latency", "even-display-rates", "past-constants", "keeps-full-screen", "offline-answer", "whole-program-desktop", "test-window-title", "opengl-context-end", "suspended-registers", "two-signals-at-once"],
   "features": ["browser-arguments", "resizable-desktop", "cross-process-windows", "fast-sync", "launchers-step-back"]
 }
 ```
@@ -221,6 +222,7 @@ In this engine, DXMT's `d3d10core`, `d3d11` and `dxgi` DLLs replace Wine's. So `
 | `test-window-title` | A test of a game has the game's own title, so someone may play in it and lose what they did. With it, the window has the name of the Wine desktop if that begins with `TEST-` |
 | `opengl-context-end` | A program can crash at random when it deletes an OpenGL context. Direct3D 9 uses OpenGL here, too, and many launchers only try at their start what this computer can draw. In about 40 starts of the EA app, a helper of it crashed three times, and once the app itself did, before it showed a window |
 | `suspended-registers` | A program that suspends a thread to look at its registers can get Wine's own instead of the thread's. Garbage collectors do that to find the objects in use (Unity's, for example), and Chromium does it to see what its threads are busy with. They then miss an object or read memory that isn't there, and crash at random. The EA app did, in about one of seven starts |
+| `two-signals-at-once` | A program can crash when one of its threads suspends another at the very moment when that one raises an exception, or calls Windows without ntdll, as some protected programs do. In our tests, a thread that did nothing else was gone after it had been suspended 5 to 642 times |
 
 | Feature | What it does |
 |---|---|

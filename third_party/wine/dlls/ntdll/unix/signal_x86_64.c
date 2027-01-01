@@ -476,6 +476,7 @@ struct amd64_thread_data
     DWORD                 fs;            /* 0338 WOW TEB selector */
     DWORD                 mxcsr;         /* 033c Unix-side mxcsr register */
     char                  syscall_dispatch; /* 0340 */
+    int                   own_signal;    /* 0344 see postpone_own_signal() */
 };
 
 C_ASSERT( sizeof(struct amd64_thread_data) <= sizeof(((struct teb_data *)0)->cpu_data) );
@@ -764,6 +765,31 @@ static inline struct thread_data *init_handler( void *sigcontext )
         CS_sig((ucontext_t *)sigcontext) = cs64_sel;
 #endif
     return data;
+}
+
+
+#ifdef __APPLE__
+/* signals that a thread's own instructions raise */
+#define OWN_SIGNALS (sigmask( SIGSYS ) | sigmask( SIGSEGV ) | sigmask( SIGBUS ) | sigmask( SIGILL ) | \
+                     sigmask( SIGFPE ) | sigmask( SIGTRAP ))
+#endif
+
+/***********************************************************************
+ *           is_postponed_signal
+ *
+ * Check for a signal that postpone_own_signal() lets in, which has to be dropped.
+ */
+static inline BOOL is_postponed_signal( struct thread_data *data, int signal )
+{
+#ifdef __APPLE__
+    struct amd64_thread_data *amd64_data = amd64_thread_data( data );
+
+    if (!amd64_data || amd64_data->own_signal != -1) return FALSE;
+    amd64_data->own_signal = signal;
+    return TRUE;
+#else
+    return FALSE;
+#endif
 }
 
 
@@ -2283,6 +2309,8 @@ static void segv_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
     struct xcontext context;
     EXCEPTION_RECORD rec = { .ExceptionAddress = (void *)RIP_sig(sigcontext) };
 
+    if (is_postponed_signal( data, signal )) return;
+
     save_context( data, &context, sigcontext );
 
     switch(TRAP_sig(sigcontext))
@@ -2421,6 +2449,8 @@ static void fpe_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
     struct xcontext context;
     EXCEPTION_RECORD rec = { .ExceptionAddress = (void *)RIP_sig(sigcontext) };
 
+    if (is_postponed_signal( data, signal )) return;
+
     save_context( data, &context, sigcontext );
 
     switch (siginfo->si_code)
@@ -2541,6 +2571,50 @@ static void quit_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
 
 #ifdef __APPLE__
 /***********************************************************************
+ *           is_lost_syscall
+ *
+ * When a program makes a system call of its own, macOS refuses it with SIGSYS, and sigsys_handler() makes it.
+ * If SIGUSR1 comes at the same moment, the SIGSYS can get lost. The thread is then behind the instruction, with
+ * the number of the call still in %rax. Nearly no call returns its own number, so this one hasn't been made.
+ */
+static BOOL is_lost_syscall( struct thread_data *data, const ucontext_t *sigcontext )
+{
+    BYTE code[7];  /* movl $number,%eax; syscall */
+    DWORD number = RAX_sig(sigcontext);
+
+    if (!number || number >= 0x4000 || is_inside_syscall( data, RSP_sig(sigcontext) )) return FALSE;
+    if (virtual_uninterrupted_read_memory( (BYTE *)RIP_sig(sigcontext) - sizeof(code), code,
+                                           sizeof(code) ) != sizeof(code)) return FALSE;
+    return code[0] == 0xb8 && !memcmp( code + 1, &number, sizeof(number) ) && code[5] == 0x0f && code[6] == 0x05;
+}
+
+
+/***********************************************************************
+ *           postpone_own_signal
+ *
+ * When an instruction raises a signal at the very moment when SIGUSR1 comes, Rosetta hands out SIGUSR1 first,
+ * and the other one on top of it, with a context inside the signal trampoline. So usr1_handler() starts with
+ * those signals blocked. If one is waiting, it comes when they are unblocked here, and its handler drops it.
+ * The thread raises it again when it goes on with the same instruction. That's also right when somebody sends
+ * it elsewhere first. (sigwait() can't take the signal: it also takes those of other threads.)
+ */
+static void postpone_own_signal( struct thread_data *data, ucontext_t *sigcontext )
+{
+    /* a trap wouldn't be raised again, so that one stays blocked until usr1_handler() is done */
+    static const sigset_t signals = OWN_SIGNALS & ~sigmask( SIGTRAP );
+    struct amd64_thread_data *amd64_data = amd64_thread_data( data );
+    int signal;
+
+    if (amd64_data) amd64_data->own_signal = -1;
+    pthread_sigmask( SIG_UNBLOCK, &signals, NULL );
+    if (!amd64_data) return;
+    signal = amd64_data->own_signal;
+    amd64_data->own_signal = 0;
+    if (signal == SIGSYS || (signal == -1 && is_lost_syscall( data, sigcontext ))) RIP_sig(sigcontext) -= 2;
+}
+
+
+/***********************************************************************
  *           fixup_interrupted_syscall
  *
  * When a signal interrupts a macOS system call, Rosetta can go back to the syscall instruction with %rax
@@ -2607,6 +2681,7 @@ static void usr1_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
     struct thread_data *data = init_handler( sigcontext );
 
 #ifdef __APPLE__
+    postpone_own_signal( data, sigcontext );
     fixup_interrupted_syscall( sigcontext );
 #endif
     if (data->teb) restart_syscall_return( data, sigcontext );
@@ -2684,6 +2759,8 @@ static void sigsys_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
 {
     ucontext_t *sigcontext = _sigcontext;
     struct thread_data *data = init_handler( sigcontext );
+
+    if (is_postponed_signal( data, signal )) return;
 
 #ifdef __linux__
     if (!syscall_dispatch_enabled)
@@ -2879,6 +2956,9 @@ void signal_init_process( TEB *teb )
     signal_alloc_thread( teb );
 
     sig_act.sa_mask = server_block_set;
+#ifdef __APPLE__
+    sig_act.sa_mask |= sigmask( SIGSYS );  /* it can't be handled on the signal stack */
+#endif
     sig_act.sa_flags = SA_SIGINFO | SA_RESTART | SA_ONSTACK;
 
     sig_act.sa_sigaction = int_handler;
@@ -2889,8 +2969,6 @@ void signal_init_process( TEB *teb )
     if (sigaction( SIGABRT, &sig_act, NULL ) == -1) goto error;
     sig_act.sa_sigaction = quit_handler;
     if (sigaction( SIGQUIT, &sig_act, NULL ) == -1) goto error;
-    sig_act.sa_sigaction = usr1_handler;
-    if (sigaction( SIGUSR1, &sig_act, NULL ) == -1) goto error;
     sig_act.sa_sigaction = trap_handler;
     if (sigaction( SIGTRAP, &sig_act, NULL ) == -1) goto error;
     sig_act.sa_sigaction = segv_handler;
@@ -2901,6 +2979,11 @@ void signal_init_process( TEB *teb )
     sig_act.sa_sigaction = sigsys_handler;
     if (sigaction( SIGSYS, &sig_act, NULL ) == -1) goto error;
 #endif
+#ifdef __APPLE__
+    sig_act.sa_mask |= OWN_SIGNALS;  /* until postpone_own_signal() */
+#endif
+    sig_act.sa_sigaction = usr1_handler;
+    if (sigaction( SIGUSR1, &sig_act, NULL ) == -1) goto error;
 
 #ifdef __linux__
     if (syscall_dispatch_enabled)

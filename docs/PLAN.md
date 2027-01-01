@@ -131,7 +131,7 @@ Still open:
 Found by a second look at our changes to Wine and DXMT, and not fixed:
 
 - **A window made visible with `SetWindowLong` alone** after it was hidden keeps its Direct3D 11 picture hidden until it moves or is shown properly. This is only about child windows and what another process draws.
-- **An exception in a thread at the moment when another thread suspends it** can end that thread, with "nested exception on signal stack" in the log. It takes thousands of both every second; programs that do only one of them were fine (`tests/avx-test.sh`). Wine 11.23 does the same.
+- **A thread that steps through its own code while another thread suspends it** can hang or end its program. Rosetta itself stops there with a failed assertion, in a small Mac program without Wine, too. Only debuggers and some protected programs step like that.
 - **`wineboot -k` crashes Wine's server** on every engine, the ready-made ones too. Nothing of ours uses it: BrokeMyArm stops a bottle with `wineserver -k`.
 - **Fast sync** has two differences that nobody has met in a program. They're [in the engine's README](../engine/README.md#fast-sync).
 - **Changing the display to an uneven rate while Wine runs** can make a game's return to the old mode fail, until the bottle's Wine server has started again.

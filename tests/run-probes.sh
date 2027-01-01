@@ -50,6 +50,7 @@ src=$root/tests/probes
 "$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/constants-64.exe" "$src/probe_constants.c" -ld3d11 -ld3dcompiler -ldxguid -luuid
 "$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/gl-end-64.exe" "$src/probe_gl_end.c" -lopengl32 -lgdi32 -luser32
 "$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/suspend-64.exe" "$src/probe_suspend.c" -lntdll
+"$cc/x86_64-w64-mingw32-clang" -O2 -DTWO_SIGNALS -o "$work/bin/two-signals-64.exe" "$src/probe_suspend.c" -lntdll
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/sandbox-32.exe" "$src/probe_sandbox.c" -lws2_32
 
 # Without winedbg, a probe that crashes just ends, instead of opening a dialog.
@@ -178,6 +179,15 @@ if [ "$status" -ne 0 ] && ! grep -q '"suspended-registers"' "$engine/engine.json
   echo "KNOWN suspend-64: programs that suspend their threads can crash at random with this Wine, as browsers, launchers and garbage collectors do"
 else
   report suspend-64 "$status" "$out"
+fi
+
+# Without our change to Wine, a thread can't be suspended at the very moment when it raises a signal of its own.
+status=0
+out=$(run_probe two-signals-64 60 2>"$work/two-signals-64.err") || status=$?
+if [ "$status" -ne 0 ] && ! grep -q '"two-signals-at-once"' "$engine/engine.json" 2>/dev/null; then
+  echo "KNOWN two-signals-64: programs that suspend their threads can crash with this Wine when those also use exceptions"
+else
+  report two-signals-64 "$status" "$out"
 fi
 
 # DXMT says why it can't open a window on stderr, so keep that and let it speak.

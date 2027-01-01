@@ -49,6 +49,7 @@ src=$root/tests/probes
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/constants-32.exe" "$src/probe_constants.c" -ld3d11 -ld3dcompiler -ldxguid -luuid
 "$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/constants-64.exe" "$src/probe_constants.c" -ld3d11 -ld3dcompiler -ldxguid -luuid
 "$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/gl-end-64.exe" "$src/probe_gl_end.c" -lopengl32 -lgdi32 -luser32
+"$cc/x86_64-w64-mingw32-clang" -O2 -o "$work/bin/suspend-64.exe" "$src/probe_suspend.c" -lntdll
 "$cc/i686-w64-mingw32-clang" -O2 -o "$work/bin/sandbox-32.exe" "$src/probe_sandbox.c" -lws2_32
 
 # Without winedbg, a probe that crashes just ends, instead of opening a dialog.
@@ -168,6 +169,15 @@ if [ "$status" -ne 0 ] && ! grep -q '"opengl-context-end"' "$engine/engine.json"
   echo "KNOWN gl-end-64: programs can crash at random with this Wine when they delete an OpenGL context, mostly at their start"
 else
   report gl-end-64 "$status" "$out"
+fi
+
+# Without our change to Wine, a thread that is suspended on its way out of a system call is shown with registers of Wine's own.
+status=0
+out=$(run_probe suspend-64 60 2>"$work/suspend-64.err") || status=$?
+if [ "$status" -ne 0 ] && ! grep -q '"suspended-registers"' "$engine/engine.json" 2>/dev/null; then
+  echo "KNOWN suspend-64: programs that suspend their threads can crash at random with this Wine, as browsers, launchers and garbage collectors do"
+else
+  report suspend-64 "$status" "$out"
 fi
 
 # DXMT says why it can't open a window on stderr, so keep that and let it speak.

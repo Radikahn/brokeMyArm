@@ -453,7 +453,7 @@ struct syscall_frame
     void                 *syscall_cfa;   /* 00a8 */
     DWORD                 syscall_id;    /* 00b0 */
     DWORD                 restore_flags; /* 00b4 */
-    DWORD                 align[2];      /* 00b8 */
+    ULONG64               retval;        /* 00b8 what the call returns, once it is on its way back */
     XSAVE_FORMAT          xsave;         /* 00c0 */
     DECLSPEC_ALIGN(64) XSAVE_AREA_HEADER xstate;    /* 02c0 */
 };
@@ -2539,6 +2539,63 @@ static void quit_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
 }
 
 
+#ifdef __APPLE__
+/***********************************************************************
+ *           fixup_interrupted_syscall
+ *
+ * When a signal interrupts a macOS system call, Rosetta can go back to the syscall instruction with %rax
+ * already overwritten. The dispatchers' own calls would then be made again without their number, and the
+ * SIGSYS for that looks like a system call of the program. So put the number back.
+ */
+static void fixup_interrupted_syscall( ucontext_t *sigcontext )
+{
+    static const BYTE code[] = { 0xb8, 0x03, 0x00, 0x00, 0x03,  /* movl $0x3000003,%eax */
+                                 0x0f, 0x05 };                  /* syscall */
+    extern const BYTE text_start[] __asm__( "section$start$__TEXT$__text" );
+    extern const BYTE text_end[] __asm__( "section$end$__TEXT$__text" );
+    const BYTE *rip = (const BYTE *)RIP_sig(sigcontext);
+
+    if (rip < text_start + 5 || rip + 2 > text_end) return;
+    if (!memcmp( rip - 5, code, sizeof(code) )) RAX_sig(sigcontext) = 0x3000003;  /* _thread_set_tsd_base */
+}
+#endif
+
+
+/***********************************************************************
+ *           restart_syscall_return
+ *
+ * On its way back to user mode, a thread has already left the syscall for the signal handlers, but its
+ * registers are still a mixture of both sides, and it can still be on the kernel stack. Nobody may see
+ * that when it's suspended. The syscall frame has everything until the end, so let the thread start
+ * its way back again, which begins inside the syscall.
+ */
+static void restart_syscall_return( struct thread_data *data, ucontext_t *sigcontext )
+{
+    extern const char *__wine_syscall_dispatcher_leave_ptr;
+    extern const char *__wine_syscall_dispatcher_leave_r15_ptr;
+    extern const char *__wine_syscall_dispatcher_leave_end_ptr;
+    extern const char *__wine_unix_call_dispatcher_leave_ptr;
+    extern const char *__wine_unix_call_dispatcher_leave_end_ptr;
+    const char *rip = (const char *)RIP_sig(sigcontext);
+    struct syscall_frame *frame = get_syscall_frame( data );
+
+    if (rip >= __wine_syscall_dispatcher_leave_ptr && rip < __wine_syscall_dispatcher_leave_end_ptr)
+    {
+        /* the flags may have been pushed over it */
+        if (rip >= __wine_syscall_dispatcher_leave_r15_ptr) frame->r15 = R15_sig(sigcontext);
+    }
+    else if (rip < __wine_unix_call_dispatcher_leave_ptr || rip >= __wine_unix_call_dispatcher_leave_end_ptr)
+        return;
+
+    RAX_sig(sigcontext) = frame->retval;
+    RCX_sig(sigcontext) = (ULONG_PTR)frame;
+    R13_sig(sigcontext) = (ULONG_PTR)data->teb;
+    RSP_sig(sigcontext) = (ULONG_PTR)frame;
+    RIP_sig(sigcontext) = (ULONG_PTR)__wine_syscall_dispatcher_leave_ptr;
+    EFL_sig(sigcontext) &= ~0x40100;  /* clear single-step and alignment flags */
+}
+
+
 /**********************************************************************
  *		usr1_handler
  *
@@ -2548,6 +2605,11 @@ static void usr1_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
 {
     ucontext_t *sigcontext = _sigcontext;
     struct thread_data *data = init_handler( sigcontext );
+
+#ifdef __APPLE__
+    fixup_interrupted_syscall( sigcontext );
+#endif
+    if (data->teb) restart_syscall_return( data, sigcontext );
 
     if (!data->teb)
     {
@@ -3038,7 +3100,9 @@ __ASM_GLOBAL_FUNC( __wine_syscall_dispatcher,
                    "movw %ss,0x90(%rcx)\n\t"
                    "movq %rbp,0x98(%rcx)\n\t"
                    __ASM_CFI_REG_IS_AT2(rbp, rcx, 0x98, 0x01)
-                   "movq %gs:0x30,%r13\n\t"        /* teb */
+                   /* If the thread gets suspended here, its registers are taken as they are.
+                    * So nonvolatile ones can't be used before we are on the kernel stack. */
+                   "movq %gs:0x30,%r11\n\t"        /* teb */
                    "movl %eax,0xb0(%rcx)\n\t"      /* frame->syscall_id */
                    /* Legends of Runeterra hooks the first system call return instruction, and
                     * depends on us returning to it. Adjust the return address accordingly. */
@@ -3048,17 +3112,16 @@ __ASM_GLOBAL_FUNC( __wine_syscall_dispatcher,
                    "movl 0x7ffe03d8,%eax\n\t"      /* user_shared_data->XState.EnabledFeatures */
                    "xorl %edx,%edx\n\t"
                    "andl $7,%eax\n\t"
-                   "xorq %rbp,%rbp\n\t"
-                   "movq %rbp,0x2c0(%rcx)\n\t"
-                   "movq %rbp,0x2c8(%rcx)\n\t"
-                   "movq %rbp,0x2d0(%rcx)\n\t"
+                   "movq %rdx,0x2c0(%rcx)\n\t"
+                   "movq %rdx,0x2c8(%rcx)\n\t"
+                   "movq %rdx,0x2d0(%rcx)\n\t"
                    "testl $2,0x7ffe03ec\n\t"       /* user_shared_data->XState.CompactionEnabled */
                    "jz 1f\n\t"
-                   "movq %rbp,0x2d8(%rcx)\n\t"
-                   "movq %rbp,0x2e0(%rcx)\n\t"
-                   "movq %rbp,0x2e8(%rcx)\n\t"
-                   "movq %rbp,0x2f0(%rcx)\n\t"
-                   "movq %rbp,0x2f8(%rcx)\n\t"
+                   "movq %rdx,0x2d8(%rcx)\n\t"
+                   "movq %rdx,0x2e0(%rcx)\n\t"
+                   "movq %rdx,0x2e8(%rcx)\n\t"
+                   "movq %rdx,0x2f0(%rcx)\n\t"
+                   "movq %rdx,0x2f8(%rcx)\n\t"
                    /* The xsavec instruction is not supported by
                     * binutils < 2.25. */
                    ".byte 0x48, 0x0f, 0xc7, 0xa1, 0xc0, 0x00, 0x00, 0x00\n\t" /* xsavec64 0xc0(%rcx) */
@@ -3079,7 +3142,10 @@ __ASM_GLOBAL_FUNC( __wine_syscall_dispatcher,
                    "1:\txsave64 0xc0(%rcx)\n\t"
                    "jmp 3f\n"
                    "2:\tfxsave64 0xc0(%rcx)\n"
-                   "3:\tleaq 0x98(%rcx),%rbp\n\t"
+                   /* switch to kernel stack */
+                   "3:\tmovq %rcx,%rsp\n\t"
+                   "movq %r11,%r13\n\t"            /* teb */
+                   "leaq 0x98(%rcx),%rbp\n\t"
                    __ASM_CFI_CFA_IS_AT1(rbp, 0x70)
                    __ASM_CFI_REG_IS_AT1(rip, rbp, 0x58)
                    __ASM_CFI_REG_IS_AT2(rbx, rbp, 0xf0, 0x7e)
@@ -3090,9 +3156,8 @@ __ASM_GLOBAL_FUNC( __wine_syscall_dispatcher,
                    __ASM_CFI_REG_IS_AT1(r14, rbp, 0x48)
                    __ASM_CFI_REG_IS_AT1(r15, rbp, 0x50)
                    __ASM_CFI_REG_IS_AT1(rbp, rbp, 0x00)
-                   "leaq 0x28(%rsp),%r15\n\t"      /* 5th argument */
-                   /* switch to kernel stack */
-                   "movq %rcx,%rsp\n\t"
+                   "movq 0x88(%rcx),%r15\n\t"      /* frame->rsp */
+                   "addq $0x28,%r15\n\t"           /* 5th argument */
                    /* we're now on the kernel stack, stitch unwind info with previous frame */
                    __ASM_CFI_CFA_IS_AT1(rbp, 0x10) /* frame->syscall_cfa */
                    __ASM_CFI(".cfi_offset %rip,-0x08\n\t")
@@ -3185,6 +3250,10 @@ __ASM_GLOBAL_FUNC( __wine_syscall_dispatcher,
                    "callq *%r12\n\t"
                    "leaq -0x98(%rbp),%rcx\n\t"
                    __ASM_LOCAL_LABEL("__wine_syscall_dispatcher_return") ":\n\t"
+                   "movq %rax,0xb8(%rcx)\n\t"      /* frame->retval */
+                   /* A thread that gets suspended from here on starts again at this label,
+                    * see restart_syscall_return(). So the frame has to stay as it is. */
+                   __ASM_LOCAL_LABEL("__wine_syscall_dispatcher_leave") ":\n\t"
                    /* push rbp-based kernel stack cfi */
                    __ASM_CFI(".cfi_remember_state\n\t")
                    __ASM_CFI_CFA_IS_AT2(rcx, 0xa8, 0x01) /* frame->syscall_cfa */
@@ -3238,6 +3307,7 @@ __ASM_GLOBAL_FUNC( __wine_syscall_dispatcher,
                    "3:\tfxrstor64 0xc0(%rcx)\n"
                    "4:\tmovq 0x98(%rcx),%rbp\n\t"
                    "movq 0x68(%rcx),%r15\n\t"
+                   __ASM_LOCAL_LABEL("__wine_syscall_dispatcher_leave_r15") ":\n\t"
                    "movq 0x60(%rcx),%r14\n\t"
                    "movq 0x58(%rcx),%r13\n\t"
                    "movq 0x50(%rcx),%r12\n\t"
@@ -3305,6 +3375,7 @@ __ASM_GLOBAL_FUNC( __wine_syscall_dispatcher,
                    "testl $0x2,%edx\n\t"          /* CONTEXT_INTEGER */
                    "jnz 1b\n\t"
                    "xchgq %r10,(%rsp)\n\t"
+                   __ASM_LOCAL_LABEL("__wine_syscall_dispatcher_leave_end") ":\n\t"
                    "pushq %r11\n\t"
                    /* make sure that if trap flag is set the trap happens on the first instruction after iret */
                    "andq $~0x4000,(%rsp)\n\t" /* make sure NT flag is not set, or iretq will fault */
@@ -3399,7 +3470,7 @@ __ASM_GLOBAL_FUNC( __wine_unix_call_dispatcher,
                    __ASM_CFI_CFA_IS_AT2(rcx, 0x88, 0x01)
                    "movq %rbp,0x98(%rcx)\n\t"
                    __ASM_CFI_REG_IS_AT2(rbp, rcx, 0x98, 0x01)
-                   "movq %gs:0x30,%r13\n\t"
+                   "movq %gs:0x30,%r11\n\t"        /* teb, not in %r13 yet, as above */
                    "stmxcsr 0xd8(%rcx)\n\t"        /* frame->xsave.MxCsr */
                    "movdqa %xmm6,0x1c0(%rcx)\n\t"
                    "movdqa %xmm7,0x1d0(%rcx)\n\t"
@@ -3413,6 +3484,7 @@ __ASM_GLOBAL_FUNC( __wine_unix_call_dispatcher,
                    "movdqa %xmm15,0x250(%rcx)\n\t"
                    /* switch to kernel stack */
                    "movq %rcx,%rsp\n\t"
+                   "movq %r11,%r13\n\t"            /* teb */
                    /* we're now on the kernel stack, stitch unwind info with previous frame */
                    __ASM_CFI(".cfi_remember_state\n\t")
                    __ASM_CFI_CFA_IS_AT2(rsp, 0xa8, 0x01) /* frame->syscall_cfa */
@@ -3480,7 +3552,10 @@ __ASM_GLOBAL_FUNC( __wine_unix_call_dispatcher,
                    "movdqa 0x230(%rcx),%xmm13\n\t"
                    "movdqa 0x240(%rcx),%xmm14\n\t"
                    "movdqa 0x250(%rcx),%xmm15\n\t"
+                   "movq %rax,0xb8(%rcx)\n\t"      /* frame->retval */
                    "testl $0xffff,0xb4(%rcx)\n\t"  /* frame->restore_flags */
+                   /* A thread that gets suspended from here on leaves like a syscall does. */
+                   __ASM_LOCAL_LABEL("__wine_unix_call_dispatcher_leave") ":\n\t"
                    "jnz " __ASM_LOCAL_LABEL("__wine_syscall_dispatcher_return") "\n\t"
                    /* switch to user stack */
                    "movq 0x88(%rcx),%rsp\n\t"
@@ -3512,7 +3587,8 @@ __ASM_GLOBAL_FUNC( __wine_unix_call_dispatcher,
                    "movq 0x28(%rcx),%rdi\n\t"
                    "movq 0x20(%rcx),%rsi\n\t"
                    "pushq 0x70(%rcx)\n\t"          /* frame->rip */
-                   "ret" )
+                   "ret\n"
+                   __ASM_LOCAL_LABEL("__wine_unix_call_dispatcher_leave_end") ":" )
 
 __ASM_GLOBAL_POINTER( __ASM_NAME("__wine_syscall_dispatcher_prolog_end_ptr"),
                       __ASM_LOCAL_LABEL("__wine_syscall_dispatcher_prolog_end") )
@@ -3522,5 +3598,15 @@ __ASM_GLOBAL_POINTER( __ASM_NAME("__wine_unix_call_dispatcher_prolog_end_ptr"),
                       __ASM_LOCAL_LABEL("__wine_unix_call_dispatcher_prolog_end") )
 __ASM_GLOBAL_POINTER( __ASM_NAME("__wine_unix_call_dispatcher_gs_load_ptr"),
                       __ASM_LOCAL_LABEL("__wine_unix_call_dispatcher_gs_load") )
+__ASM_GLOBAL_POINTER( __ASM_NAME("__wine_syscall_dispatcher_leave_ptr"),
+                      __ASM_LOCAL_LABEL("__wine_syscall_dispatcher_leave") )
+__ASM_GLOBAL_POINTER( __ASM_NAME("__wine_syscall_dispatcher_leave_r15_ptr"),
+                      __ASM_LOCAL_LABEL("__wine_syscall_dispatcher_leave_r15") )
+__ASM_GLOBAL_POINTER( __ASM_NAME("__wine_syscall_dispatcher_leave_end_ptr"),
+                      __ASM_LOCAL_LABEL("__wine_syscall_dispatcher_leave_end") )
+__ASM_GLOBAL_POINTER( __ASM_NAME("__wine_unix_call_dispatcher_leave_ptr"),
+                      __ASM_LOCAL_LABEL("__wine_unix_call_dispatcher_leave") )
+__ASM_GLOBAL_POINTER( __ASM_NAME("__wine_unix_call_dispatcher_leave_end_ptr"),
+                      __ASM_LOCAL_LABEL("__wine_unix_call_dispatcher_leave_end") )
 
 #endif  /* __x86_64__ */

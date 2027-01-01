@@ -392,7 +392,7 @@ What to know before you count on it:
 - **Each start with the internet syncs the saved games in the cloud,** and there is no switch for that in the offline page. So a duplicate that plays online writes to the same saved games as the original.
 - **Only one EA app can run at a time,** also in different bottles, because each waits at port 3216.
 - **Games with Denuvo count computers,** and a new version of Wine can count as another one. People report five in 24 hours. Don't try one game on many engines on the same day.
-- **The EA app crashes now and then** a few seconds after an offline game has started. The game goes on. The cause is in Wine: the app's built-in browser suspends its own threads to see what they are busy with, and Wine could show it a stack that isn't theirs. Engines with the fix `suspended-registers` don't have that fault, but nobody has tried the EA app with one yet.
+- **The EA app crashes now and then** a few seconds after an offline game has started. The game goes on. The cause is in Wine: the app's built-in browser suspends its own threads to see what they are busy with, and Wine could show it a stack that isn't theirs. The newest engine in Settings > Engines doesn't have that fault (its `engine.json` lists `suspended-registers`), but nobody has tried the EA app with it yet.
 
 ## In the sandbox
 

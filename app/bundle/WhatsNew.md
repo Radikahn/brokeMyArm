@@ -11,7 +11,7 @@ What people notice about each version, the newest first. The app shows the lines
 - With the newest engine, a game stays in full screen when you click on something else.
 - With the newest engine, the cars in Need for Speed: Most Wanted keep all their parts: bonnets and wings no longer vanish for a moment.
 - Programs that belong together can connect to each other without getting the internet: choose Sandbox with local connections.
-- With the newest engine, launchers such as the EA app no longer crash now and then when they start.
+- With the newest engine, two faults are gone that made launchers such as the EA app crash now and then.
 - With the newest engine, the EA app opens its offline page when it has no internet, and doesn't stop with "Couldn't connect to servers".
 - With the newest engine, Need for Speed: Hot Pursuit Remastered hears the keyboard when it has a window of its own.
 - With the newest engine, Stop Everything doesn't lose the settings that a program saved just before.

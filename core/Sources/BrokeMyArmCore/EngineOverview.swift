@@ -35,7 +35,11 @@ extension Engine {
         if manifest?.fixes?.contains(Self.modeSwitchFix) == true { result.append("stable 32-bit programs") }
         if manifest?.fixes?.contains("low-priority-threads") == true { result.append("steady sound in more games") }
         if manifest?.fixes?.contains("keeps-full-screen") == true { result.append("full screen that stays when you click elsewhere") }
-        if manifest?.fixes?.contains("opengl-context-end") == true { result.append("launchers that start reliably") }
+        if manifest?.fixes?.contains("suspended-registers") == true {
+            result.append("launchers that start reliably and keep running")
+        } else if manifest?.fixes?.contains("opengl-context-end") == true {
+            result.append("launchers that start reliably")
+        }
         return result
     }
 }
